@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -617,7 +618,76 @@ internal partial class ManagerWindow : Window
         object item = _pressed;
         _pressed = null;
         element.ReleaseMouseCapture();
-        DragDrop.DoDragDrop(element, new DataObject(format, item), DragDropEffects.Move);
+
+        // Like dragging an icon in Windows' tray: the thing stays where it is, faded, and a copy follows the
+        // pointer. Where it would land is shown by a bar; nothing moves before the button is let go.
+        FrameworkElement? stays = item is FolderCard ? (FindParent<Grid>(element)?.Children[0] as FrameworkElement) : element;
+        DragGhost? ghost = null;
+        try
+        {
+            if (item is FolderCard card) ghost = CarryFolder(card);
+            else
+            {
+                var corner = element.TranslatePoint(new Point(0, 0), this);
+                ghost = DragGhost.Carry(element, new Point(_pressedAt.X - corner.X, _pressedAt.Y - corner.Y), 0.95);
+            }
+        }
+        catch { }   // then it is dragged without a copy
+        GiveFeedbackEventHandler feedback = (_, _) => ghost?.Follow();
+        QueryContinueDragEventHandler asked = (_, _) => ghost?.Follow();
+        element.GiveFeedback += feedback;
+        element.QueryContinueDrag += asked;
+        stays?.SetCurrentValue(OpacityProperty, 0.35);
+        try
+        {
+            ghost?.Follow();
+            DragDrop.DoDragDrop(element, new DataObject(format, item), DragDropEffects.Move);
+        }
+        finally
+        {
+            element.GiveFeedback -= feedback;
+            element.QueryContinueDrag -= asked;
+            ghost?.Close();
+            if (stays != null)
+            {
+                // back to what it was: the binding's value where there is one (an icon whose app is not running is faded).
+                // After a drop the list has been drawn anew and this element is no longer part of it.
+                try
+                {
+                    if (BindingOperations.GetBindingExpression(stays, OpacityProperty) is { } binding) binding.UpdateTarget();
+                    else stays.ClearValue(OpacityProperty);
+                }
+                catch { }
+            }
+        }
+    }
+
+    /// <summary>What is carried for a folder: a small label with its icon and name, not the whole card.</summary>
+    private DragGhost? CarryFolder(FolderCard card)
+    {
+        var name = new TextBlock
+        {
+            Text = card.Name, Margin = new Thickness(9, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = FontFamily, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Themes.Brush("Ink"),
+            MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var picture = new Border
+        {
+            Width = 32, Height = 32, CornerRadius = new CornerRadius(6), Background = Themes.Brush("IconBackdrop"),
+            Child = new Image { Source = card.Preview, Width = 24, Height = 24 },
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(picture);
+        row.Children.Add(name);
+        var label = new Border
+        {
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 6, 14, 6), Child = row, UseLayoutRounding = true,
+            Background = Themes.Brush("PanelBg"), BorderBrush = Themes.Brush("Accent"), BorderThickness = new Thickness(1),
+        };
+        label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        label.Arrange(new Rect(label.DesiredSize));
+        label.UpdateLayout();
+        return DragGhost.Carry(label, new Point(14, label.DesiredSize.Height / 2), 0.95, VisualTreeHelper.GetDpi(this));
     }
 
     /// <summary>Which half of an element the pointer is over: "before" (top or left) or "after".</summary>

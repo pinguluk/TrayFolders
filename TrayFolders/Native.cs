@@ -28,7 +28,8 @@ internal static class Native
     public const int GWL_STYLE = -16;
     public const long WS_CAPTION = 0x00C00000;
     public const int GWL_EXSTYLE = -20;
-    public const long WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
+    public const long WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000,
+                      WS_EX_NOACTIVATE = 0x08000000;
     public const uint LWA_ALPHA = 0x2;
 
     public const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_SHOWWINDOW = 0x40;

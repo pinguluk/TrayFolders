@@ -84,19 +84,26 @@ Again without the mouse:
 - **Folder pop-up**, laid out in memory and looked at: 16 to 32 px icons, with and without names, automatic
   and fixed rows; the icon area is exactly rows × columns of cells. Automatic folder icons with and without
   the tile for zero to four members, on a dark and a light taskbar
-- **Reordering, the logic**: in the pop-up, moving the pressed icon to a cell (also past the corners), that
-  nothing is saved before the button is released, that a press without a move changes nothing, and that a
-  drag is dropped if the folder was edited meanwhile; in the window, an icon dropped before or after another
-  one, into another folder, onto a card, onto its own place, a stale drag, and folders dropped above and
-  below each other; the cards and the saved file follow. The drop marks appear for "before" and "after"
+- **Reordering, with the mouse, by the user**: dragging worked in its first form, where the dragged icon
+  moved from cell to cell. It was then changed to behave like Windows' tray: the icon stays, faded, a copy
+  follows the pointer, a bar marks the place, and the others move on release
+- **Reordering, the new form, by script**: in the pop-up, where the bar stands and where the icon lands for
+  pointer positions in and around the grid (ends of rows, a short last row, past the corners); that nothing
+  moves or is saved before release; that a press without a move, a drop beside its own place and a
+  broken-off drag change nothing; that a drop is ignored if the folder was edited meanwhile. The carried
+  copy: its picture, its grab point, and that its window lets the mouse through and takes no focus. In the
+  window, an icon dropped before or after another one, into another folder, onto a card, onto its own place,
+  a stale drag, and folders dropped above and below each other; the cards and the saved file follow. The
+  faded icon, the bars and the carried copies were looked at in pictures drawn off-screen
 - **Category list**: the built-in file holds the same 12 categories and 285 names the code had; sample apps
   land in the expected categories; a list of the user's own is asked first, can add to a built-in category,
   and a broken one is reported without breaking Auto-group. An older settings file loads with the new
   defaults, and values out of range are brought back
 
-Not tested yet from that round, because nothing was dragged or clicked with the mouse: the drag gestures
-themselves in the window and in the pop-up (starting a drag, the marks while moving, scrolling the list while
-dragging, the pop-up staying open during a drag); how the windows look on a real screen (title bar colour);
+Not tested yet from that round, because nothing was dragged or clicked with the mouse since: the new form of
+dragging on a real screen (the copy following the pointer, in the pop-up and during a drag in the window,
+which runs inside Windows' own drag-and-drop loop; scrolling the list while dragging); how the windows look
+on a real screen (title bar colour);
 a real switch of Windows between light and dark; the two buttons that go online (the repository did not
 exist yet); **Edit my own list…** opening Notepad.
 

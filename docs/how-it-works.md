@@ -99,6 +99,8 @@ fallback.
   by `Categories.cs`: the copy built into the exe, a newer one fetched from this repository if the user asked
   for it (`%AppData%\TrayFolders\categories.json`, used only when its `updated` date is later), and the
   user's own `my-categories.json`, which is asked first.
+- `DragGhost.cs`: the copy that follows the pointer while an icon or a folder is dragged to another place. A
+  small window of its own that lets the mouse through, so drops reach what is under it.
 - `Themes.cs`: the themes. The chosen one becomes a set of named brushes in the application's resources;
   both windows refer to them dynamically, so a change shows at once. Text colours are derived so that they
   stay readable on whatever highlight colour was picked.

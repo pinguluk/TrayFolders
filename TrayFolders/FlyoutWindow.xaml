@@ -28,9 +28,10 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TilePressed}"/>
                             </Trigger>
-                            <!-- the icon being dragged to a new place -->
+                            <!-- the icon being dragged stays in its place, faded; a copy follows the pointer -->
                             <DataTrigger Binding="{Binding Dragging}" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TileDrag}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="Transparent"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.35"/>
                             </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -50,6 +51,7 @@
             <TextBlock x:Name="Header" FontSize="11" Margin="6,1,6,5" Opacity="0.75" TextAlignment="Center"
                        TextTrimming="CharacterEllipsis" Foreground="{DynamicResource FlyInk}"/>
             <!-- an icon can be dragged to another place in the folder: the mouse handlers here do that -->
+            <Grid HorizontalAlignment="Center">
             <ItemsControl x:Name="Tiles" HorizontalAlignment="Center" Background="Transparent"
                           PreviewMouseMove="Tiles_MouseMove" PreviewMouseLeftButtonUp="Tiles_MouseUp"
                           LostMouseCapture="Tiles_LostCapture">
@@ -79,6 +81,12 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <!-- while an icon is dragged: the bar between two icons where it would land -->
+            <Canvas IsHitTestVisible="False">
+                <Rectangle x:Name="DropBar" Width="3" Height="30" RadiusX="1.5" RadiusY="1.5"
+                           Fill="{DynamicResource FlyInk}" Visibility="Collapsed"/>
+            </Canvas>
+            </Grid>
             <TextBlock x:Name="EmptyText" Margin="6,2,6,6" FontSize="12" Opacity="0.75" Visibility="Collapsed"
                        Text="Empty folder. Right-click its icon, then Folder settings."
                        MaxWidth="200" TextWrapping="Wrap" Foreground="{DynamicResource FlyInk}"/>

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -59,8 +60,11 @@ internal partial class FlyoutWindow : Window
 
     // dragging an icon to another place in the folder
     private FlyoutTile? _pressTile;               // the icon the left button went down on
-    private Point _pressAt;
-    private bool _dragging, _reordered;
+    private FrameworkElement? _pressElement;      // ... and its button
+    private Point _pressAt;                       // where it went down, measured from the icons' top left
+    private bool _dragging;
+    private int _dropAt = -1;                     // while dragging: it would land in front of the icon with this number
+    private DragGhost? _ghost;                    // the copy that follows the pointer
 
     // After a right click the clicked app's menu counts as part of the folder (see MenuUp).
     private const int MenuPatienceMs = 3000;      // how long an app may take to put its menu up
@@ -384,20 +388,24 @@ internal partial class FlyoutWindow : Window
 
     // ---- dragging an icon to another place in the folder -----------------------------------------------------
     //
-    // Press an icon and move: the icon follows the pointer from cell to cell, the others make room, and letting
-    // go keeps the new order. A press that does not move stays an ordinary click.
+    // It works like dragging an icon in Windows' own tray. Press an icon and move: the icon stays where it is,
+    // faded, a copy of it follows the pointer, and a bar between two icons shows where it would land. Nothing
+    // moves until the button is let go; then the icon goes there and the others close up. A press that does not
+    // move stays an ordinary click.
 
     private void Tile_Down(object sender, MouseButtonEventArgs e)
     {
-        _pressTile = (sender as FrameworkElement)?.DataContext as FlyoutTile;
+        _pressElement = sender as FrameworkElement;
+        _pressTile = _pressElement?.DataContext as FlyoutTile;
         _pressAt = e.GetPosition(Tiles);
-        _dragging = _reordered = false;
+        _dragging = false;
+        _dropAt = -1;
     }
 
     private void Tiles_MouseMove(object sender, MouseEventArgs e)
     {
         if (_pressTile == null) return;
-        if (e.LeftButton != MouseButtonState.Pressed) { EndDrag(); return; }
+        if (e.LeftButton != MouseButtonState.Pressed) { EndDrag(drop: true); return; }   // let go without our seeing it
         var p = e.GetPosition(Tiles);
         if (!_dragging)
         {
@@ -406,34 +414,71 @@ internal partial class FlyoutWindow : Window
             BeginDrag();
         }
         DragTo(p);
+        _ghost?.Follow();
     }
 
     private void BeginDrag()
     {
-        if (_pressTile == null) return;
-        Tiles.CaptureMouse();   // takes the press away from the icon's button, so letting go is not a click
+        if (_pressTile == null || _dragging) return;
         _dragging = true;
+        _ghost = CarryIcon();   // before the icon fades
         _pressTile.Dragging = true;
         _closeTimer?.Stop();
         Header.Text = "Drop where it should go";
+        // Last, with everything in place: taking the mouse makes WPF report a mouse move at once, which comes
+        // back into Tiles_MouseMove before this call returns. It also takes the press away from the icon's
+        // button, so letting go is not a click.
+        Tiles.CaptureMouse();
     }
 
-    /// <summary>The pointer is at <paramref name="p"/> (measured from the icons' top left): move the dragged icon to that cell.</summary>
+    /// <summary>A copy of the pressed icon's picture, held where the button went down on it.</summary>
+    private DragGhost? CarryIcon()
+    {
+        try
+        {
+            if (_pressElement == null) return null;
+            // the picture with its backdrop, not the whole cell with its hover colour
+            FrameworkElement what = _pressElement;
+            if (FirstImage(_pressElement) is { } image) what = VisualTreeHelper.GetParent(image) as FrameworkElement ?? image;
+            var corner = what.TranslatePoint(new Point(0, 0), Tiles);
+            return DragGhost.Carry(what, new Point(_pressAt.X - corner.X, _pressAt.Y - corner.Y));
+        }
+        catch { return null; }   // then it is dragged without a copy
+    }
+
+    private static Image? FirstImage(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is Image image) return image;
+            if (FirstImage(child) is { } deeper) return deeper;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// The pointer is at <paramref name="p"/> (measured from the icons' top left): find the gap between two icons
+    /// that is nearest to it, in the row it is in, and stand the bar there. Nothing moves yet.
+    /// </summary>
     private void DragTo(Point p)
     {
         if (!_dragging || _pressTile == null) return;
-        int col = Math.Clamp((int)Math.Floor(p.X / _tileW), 0, _cols - 1), row = Math.Max(0, (int)Math.Floor(p.Y / _tileH));
-        int to = Math.Clamp(row * _cols + col, 0, _tiles.Count - 1);
-        int from = _tiles.IndexOf(_pressTile);
-        if (from < 0 || to == from) return;
-        _tiles.Move(from, to);
-        _reordered = true;
+        int count = _tiles.Count, rows = (count + _cols - 1) / _cols;
+        int row = Math.Clamp((int)Math.Floor(p.Y / _tileH), 0, rows - 1);
+        int inRow = Math.Min(_cols, count - row * _cols);                    // the last row may be shorter
+        int gap = Math.Clamp((int)Math.Floor(p.X / _tileW + 0.5), 0, inRow); // 0: in front of the row's first icon
+        _dropAt = row * _cols + gap;
+        DropBar.Height = Math.Max(8, _tileH - 10);
+        Canvas.SetLeft(DropBar, gap * _tileW - DropBar.Width / 2);
+        Canvas.SetTop(DropBar, row * _tileH + 5);
+        DropBar.Visibility = Visibility.Visible;
     }
 
     private void Tiles_MouseUp(object sender, MouseButtonEventArgs e)
     {
         if (_dragging) e.Handled = true;
-        EndDrag();
+        EndDrag(drop: true);
     }
 
     private void Tiles_LostCapture(object sender, MouseEventArgs e)
@@ -441,22 +486,34 @@ internal partial class FlyoutWindow : Window
         if (_dragging && !Tiles.IsMouseCaptured) EndDrag();
     }
 
-    private void EndDrag()
+    /// <summary>The drag is over. With <paramref name="drop"/> the icon goes where the bar stands; without, it stays.</summary>
+    private void EndDrag(bool drop = false)
     {
         var tile = _pressTile;
         _pressTile = null;
+        _pressElement = null;
         if (!_dragging) return;
         _dragging = false;
+        int at = _dropAt;
+        _dropAt = -1;
+        _ghost?.Close();
+        _ghost = null;
+        DropBar.Visibility = Visibility.Collapsed;
         if (tile != null) tile.Dragging = false;
         if (Tiles.IsMouseCaptured) Tiles.ReleaseMouseCapture();
         Header.Text = Folder?.Name ?? "";
         _quietUntil = Environment.TickCount64 + 250;   // letting go outside the card is not a click elsewhere
         _outsideSince = -1;
-        if (!_reordered || Folder == null) return;
-        _reordered = false;
+        if (!drop || tile == null || Folder == null || at < 0) return;
+        int from = _tiles.IndexOf(tile);
+        if (from < 0) return;
+        int to = Math.Clamp(at > from ? at - 1 : at, 0, _tiles.Count - 1);   // taking it out moves the later ones up by one
+        if (to == from) return;                                              // dropped beside its own place
         // the folder may have changed meanwhile (the settings window is a second place to edit it)
         var order = _tiles.Select(t => t.Item).ToList();
         if (order.Count != Folder.Items.Count || !order.All(Folder.Items.Contains)) return;
+        _tiles.Move(from, to);
+        order = _tiles.Select(t => t.Item).ToList();
         Folder.Items.Clear();
         Folder.Items.AddRange(order);
         if (Log.On) Log.Write($"folder '{Folder.Name}': icons put in a new order by dragging");

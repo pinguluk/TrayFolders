@@ -308,6 +308,15 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
+        <!-- the upright bar that shows where a dragged icon would land -->
+        <Style x:Key="DropBar" TargetType="Border">
+            <Setter Property="Width" Value="3"/>
+            <Setter Property="CornerRadius" Value="1.5"/>
+            <Setter Property="Margin" Value="-1.5,1"/>
+            <Setter Property="Background" Value="{DynamicResource Accent}"/>
+            <Setter Property="IsHitTestVisible" Value="False"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
         <!-- the bar that shows where a dragged folder would land -->
         <Style x:Key="DropLine" TargetType="Border">
             <Setter Property="Height" Value="3"/>
@@ -459,29 +468,16 @@
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
                                                             <!-- one icon of the folder. It can be dragged: within the folder to reorder,
-                                                                 onto another folder to move. Tag marks where a dragged one would land. -->
-                                                            <Border CornerRadius="14" Padding="4,3,4,3" Margin="0,8,6,0" Opacity="{Binding ChipOpacity}"
-                                                                    ToolTip="{Binding Tip}" AllowDrop="True" Cursor="SizeAll"
+                                                                 onto another folder to move. The grid's Tag says where a dragged one
+                                                                 would land: "before" or "after" this one. -->
+                                                            <Grid Margin="-3,8,3,0" Background="Transparent" AllowDrop="True"
+                                                                  DragOver="Chip_DragOver" DragLeave="Drop_Leave" Drop="Chip_Drop">
+                                                            <Border CornerRadius="14" Padding="4,3,4,3" Margin="3,0" Opacity="{Binding ChipOpacity}"
+                                                                    ToolTip="{Binding Tip}" Cursor="SizeAll"
+                                                                    Background="{DynamicResource SunkenBg}" BorderBrush="{DynamicResource Edge}"
+                                                                    BorderThickness="1"
                                                                     MouseLeftButtonDown="Chip_MouseDown" MouseMove="Chip_MouseMove"
-                                                                    MouseLeftButtonUp="Drag_MouseUp"
-                                                                    DragOver="Chip_DragOver" DragLeave="Drop_Leave" Drop="Chip_Drop">
-                                                                <Border.Style>
-                                                                    <Style TargetType="Border">
-                                                                        <Setter Property="Background" Value="{DynamicResource SunkenBg}"/>
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
-                                                                        <Setter Property="BorderThickness" Value="1"/>
-                                                                        <Style.Triggers>
-                                                                            <Trigger Property="Tag" Value="before">
-                                                                                <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                                                                <Setter Property="BorderThickness" Value="4,1,1,1"/>
-                                                                            </Trigger>
-                                                                            <Trigger Property="Tag" Value="after">
-                                                                                <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                                                                <Setter Property="BorderThickness" Value="1,1,4,1"/>
-                                                                            </Trigger>
-                                                                        </Style.Triggers>
-                                                                    </Style>
-                                                                </Border.Style>
+                                                                    MouseLeftButtonUp="Drag_MouseUp">
                                                                 <StackPanel Orientation="Horizontal">
                                                                     <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource IconBackdrop}"
                                                                             VerticalAlignment="Center">
@@ -494,6 +490,30 @@
                                                                             Cursor="Arrow" ToolTip="Remove from this folder"/>
                                                                 </StackPanel>
                                                             </Border>
+                                                            <!-- the bar in the gap where a dragged icon would land -->
+                                                            <Border HorizontalAlignment="Left">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border" BasedOn="{StaticResource DropBar}">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Grid}}" Value="before">
+                                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                            </Border>
+                                                            <Border HorizontalAlignment="Right">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border" BasedOn="{StaticResource DropBar}">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Grid}}" Value="after">
+                                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                            </Border>
+                                                            </Grid>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>

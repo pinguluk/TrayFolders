@@ -187,7 +187,6 @@ internal static class Themes
             ["FlyStatus"] = Parse(flyLight ? "#A14A00" : "#FFB36B"),
             ["TileHover"] = Alpha(flyInk, 0x26),
             ["TilePressed"] = Alpha(flyInk, 0x14),
-            ["TileDrag"] = Alpha(accent, 0x70),
             // a light pop-up over a dark taskbar's white icons (or the other way round) needs something behind them
             ["TileBackdrop"] = flyLight == taskbarLight ? Colors.Transparent : Parse(taskbarLight ? "#E9E9EE" : "#2B2B30"),
         };

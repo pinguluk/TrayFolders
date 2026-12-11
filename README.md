@@ -50,8 +50,10 @@ Windows 10 is not supported: its tray works differently.
    applies within a few seconds.
 5. Put things in the order you like. In the app's window, drag a folder by the handle at its left to move it
    up or down, and drag an icon to another place in its folder or onto another folder. In an open folder in
-   the tray you can drag an icon to another place as well. (The order of the folder icons in the tray itself
-   is kept by Windows: drag them there, like any tray icon.)
+   the tray you can drag an icon to another place as well. Dragging works as it does in Windows' own tray:
+   the icon stays where it is, faded, a copy of it follows the pointer, a bar marks where it will land, and
+   the others move when you let go. (The order of the folder icons in the tray itself is kept by Windows:
+   drag them there, like any tray icon.)
 
 Exiting the app puts the grouped icons back in the tray, in the places they had; the next start groups them
 again.
