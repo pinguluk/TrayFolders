@@ -1,0 +1,81 @@
+# What is tested
+
+There are no automated tests: nearly everything the app does happens between Explorer, other programs'
+tray icons and the mouse. This is the record of what was tried by hand, and of what was not.
+
+All of it on one machine: Windows 11 23H2 (build 22631), one 3840×2160 display at 150 %, taskbar at the
+bottom, with the published `TrayFolders.exe` started from File Explorer and checked against the registry.
+
+Round of 11 December 2026:
+
+- **Auto-group**: the preview listed what it would do; after OK the folder "Remote access" held NoMachine and
+  Apollo and both left the tray within seconds
+- **Hide / un-hide, live**: removing an icon from a folder put it back in the tray within about seven
+  seconds, adding it again hid it; deleting a folder works; each time the registry switch matched
+- **Forwarding to real icons**: NoMachine, hidden, right click: its menu opened and stayed until dismissed,
+  then the `^` flyout closed. f.lux and Cloudflare One Client, hidden, left click: the app's window opened in
+  front and stayed. NoMachine, left click: delivered according to the app's log; NoMachine shows nothing on a
+  left click, so there was nothing to see
+- **Forwarding to a throwaway icon that logs every event**: left click → one click; right click → its menu
+  opened and stayed open; double click → click, click, double click
+- **Clicking while a tooltip is showing**: works (this was the "Couldn't reach …" bug)
+- **Folder icon menu**: **Manage folders…** (now **App settings…**) opened the manager from closed, and
+  **Exit Tray Folders** quit the app (at that time leaving the grouped icons in `^`). The menu was opened by
+  posting the app the message Explorer sends for a right click, and the items were chosen with key
+  messages. **Open on hover** was clicked with the mouse in an earlier round
+- **Start with Windows**: the `Run` entry (`"…\dist\TrayFolders.exe" --background`) is written and removed
+- **`--restore`** (run from a shortcut): the message appeared and all grouped icons were back in the tray
+  within seconds; ticking **Hide grouped icons** again hid them again
+- a second launch opens the manager of the running copy
+- Bitdefender did not interfere during this round (see "Antivirus" in the README)
+
+Direct clicks, night of 11 to 12 December 2026 (15 grouped programs):
+
+- **Learning**, read from the app's log after a start: all 15 are known. Eleven answered within a second
+  (SoundSwitch, Apollo, f.lux, Cloudflare One Client, Big Stretch Reminder, NoMachine, qBittorrent, NVIDIA
+  Broadcast, BlueStacks, Razer, Wallpaper Engine). DesktopOK was read from its own icon updates, CompactGUI
+  and Intel Driver & Support Assistant recognised by their tray libraries, and NVIDIA Settings (a system
+  process) found as the one message number Windows lets through. For Apollo, which also runs with higher
+  rights but does answer, that method gave the same number as its own answer. The library numbers were
+  checked against the libraries themselves (decompiled) and, for Intel, against its own once-a-minute
+  registration seen in two runs
+- **Right click, direct** (f.lux, Wallpaper Engine): the menu appeared 30 to 100 ms after the click with
+  its corner exactly at the mouse pointer
+- **Double click, direct** (f.lux): its window opened
+- **Wallpaper Engine** moves its icon to a new window each time it registers; the app followed it
+- **Fallback** still works for a program the app knows nothing about (Intel, before the fix): menu after
+  about 1.1 s
+
+Round of 12 December 2026 (folder stays open after a right click, folder icons, new menu entries). The
+mouse was not used for this round, so it rests on the app's log and on drawing things off-screen:
+
+- **Right clicks made by the user on the build before this one, read from the log**: NVIDIA Settings, Intel
+  Driver & Support Assistant and CompactGUI each answered a direct right click (`the app reacted`). NVIDIA
+  Settings ignored the version 4 layout and reacted to the classic one. DesktopOK was not clicked
+- **Folder icons**: all 48 symbols were drawn at 16, 20, 24 and 32 px without a failure and looked at, at
+  24 px, in white and in black. From files: an `.ico` holding four sizes gave its 16 px picture for 16, 24 for
+  24, 32 for 32 and 48 for both 40 and 64; a wide picture kept its shape, centred; a 1200 px picture and a
+  program worked; a missing file and an unknown symbol name both gave the automatic icon. The tray icon made
+  from a symbol keeps its transparency. A settings file from before this version loads, with automatic icons
+- **Manager window**, drawn outside the screen with five test folders and looked at: each card shows its
+  folder's icon; the icon picker opens with the current choice marked; **Folder settings…** marks that
+  folder's card and scrolls to it, also when it is what opens the window; **App settings…** removes the mark
+- **Start**: the new build learned all 15 grouped programs again in 2.3 s
+
+Not tested yet, because nothing has been clicked since the change: the folder staying open after a right
+click and following the app's menu (and stepping behind it); the two new entries in the folder icon's menu;
+choosing an icon in the picker and seeing it in the tray; the file dialog.
+
+Not tested yet for the direct way: any click on DesktopOK; left and double clicks on Intel Driver & Support
+Assistant, CompactGUI and NVIDIA Settings (right clicks only, see above); a program started after Tray
+Folders; a program with several icons; the start after a real sign-in.
+
+From the earlier round, not repeated: dragging a row onto a folder; open on hover; click the folder icon to
+keep the flyout open; a click anywhere else closes it; an icon the app cannot find (the flyout says so and
+stays in place); **Restart Explorer…** (Explorer restarted and all tray icons came back, one app needed about
+a minute).
+
+Not tested: clicks on qBittorrent's icon, and other real apps beyond NoMachine, f.lux and Cloudflare One
+Client; a left click that opens a frameless panel rather than a window or
+a menu; a planned sign-out or reboot (autostart after sign-in, and the layout afterwards); a taskbar on
+another edge; other monitors or scaling factors; other Windows versions.

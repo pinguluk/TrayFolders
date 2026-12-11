@@ -1,0 +1,263 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace TrayFolders;
+
+/// <summary>One icon known to Explorer, as stored under HKCU\Control Panel\NotifyIconSettings.</summary>
+internal sealed class TrayRegEntry
+{
+    public required string Key { get; init; }
+    public string RawExe { get; init; } = "";
+    /// <summary>Executable path with the known-folder GUID prefix resolved.</summary>
+    public string ExePath { get; init; } = "";
+    public string Tooltip { get; init; } = "";
+    public uint? Uid { get; init; }
+    public string? IconGuid { get; init; }
+    /// <summary>true = shown in the tray, false = in the overflow, null = never set (overflow).</summary>
+    public bool? IsPromoted { get; init; }
+    public byte[]? IconPng { get; init; }
+
+    public string ExeName => Path.GetFileName(ExePath);
+
+    private string? _title;
+    /// <summary>Human readable name: first tooltip line, else the exe's file description, else the exe name.</summary>
+    public string Title => _title ??= ComputeTitle();
+
+    private string ComputeTitle()
+    {
+        string first = Matcher.FirstLine(Tooltip).Trim().TrimEnd('…', '.').Trim();
+        if (first.Length > 0) return first;
+        string desc = TrayRegistry.FileDescription(ExePath);
+        if (desc.Length > 0) return desc;
+        string name = Path.GetFileNameWithoutExtension(ExePath);
+        return name.Length > 0 ? name : "(unknown)";
+    }
+}
+
+internal static class TrayRegistry
+{
+    private const string Root = @"Control Panel\NotifyIconSettings";
+    private static readonly Dictionary<Guid, string?> KnownFolders = new();
+    private static readonly Dictionary<string, string> Descriptions = new(StringComparer.OrdinalIgnoreCase);
+
+    public static List<TrayRegEntry> ReadAll()
+    {
+        var list = new List<TrayRegEntry>();
+        using var root = Registry.CurrentUser.OpenSubKey(Root);
+        if (root == null) return list;
+        foreach (string name in root.GetSubKeyNames())
+        {
+            try
+            {
+                using var k = root.OpenSubKey(name);
+                if (k == null) continue;
+                string raw = k.GetValue("ExecutablePath") as string ?? "";
+                if (raw.Length == 0) continue;
+                object? promoted = k.GetValue("IsPromoted");
+                object? uid = k.GetValue("UID");
+                list.Add(new TrayRegEntry
+                {
+                    Key = name,
+                    RawExe = raw,
+                    ExePath = ResolvePath(raw),
+                    Tooltip = k.GetValue("InitialTooltip") as string ?? "",
+                    Uid = uid is int u ? unchecked((uint)u) : null,
+                    IconGuid = k.GetValue("IconGuid") as string,
+                    IsPromoted = promoted is int p ? p != 0 : null,
+                    IconPng = k.GetValue("IconSnapshot") as byte[],
+                });
+            }
+            catch { /* skip unreadable entries */ }
+        }
+        return list;
+    }
+
+    /// <summary>The id or GUID one record's icon was registered with.</summary>
+    public static (uint? Uid, string? Guid) Identity(string key)
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(Root + "\\" + key);
+            if (k == null) return (null, null);
+            return (k.GetValue("UID") is int u ? unchecked((uint)u) : null, k.GetValue("IconGuid") as string);
+        }
+        catch { return (null, null); }
+    }
+
+    public static bool Exists(string key)
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(Root + "\\" + key);
+            return k != null;
+        }
+        catch { return true; }   // could not look: do not conclude that it is gone
+    }
+
+    public static bool SetPromoted(string key, bool promoted)
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(Root + "\\" + key, writable: true);
+            if (k == null) return false;
+            k.SetValue("IsPromoted", promoted ? 1 : 0, RegistryValueKind.DWord);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>"{KNOWNFOLDERID}\rest\app.exe" → full path. Paths without a GUID prefix are returned unchanged.</summary>
+    public static string ResolvePath(string raw)
+    {
+        if (raw.Length < 38 || raw[0] != '{') return raw;
+        int close = raw.IndexOf('}');
+        if (close < 0 || !Guid.TryParse(raw.AsSpan(0, close + 1), out Guid id)) return raw;
+        string? folder;
+        lock (KnownFolders)
+        {
+            if (!KnownFolders.TryGetValue(id, out folder))
+            {
+                folder = null;
+                if (Native.SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out IntPtr p) == 0)
+                {
+                    folder = Marshal.PtrToStringUni(p);
+                    Marshal.FreeCoTaskMem(p);
+                }
+                KnownFolders[id] = folder;
+            }
+        }
+        return folder == null ? raw : folder.TrimEnd('\\') + raw[(close + 1)..];
+    }
+
+    public static string FileDescription(string exePath)
+    {
+        if (string.IsNullOrEmpty(exePath)) return "";
+        lock (Descriptions)
+        {
+            if (Descriptions.TryGetValue(exePath, out string? d)) return d;
+            string desc = "";
+            try
+            {
+                if (File.Exists(exePath))
+                    desc = (FileVersionInfo.GetVersionInfo(exePath).FileDescription ?? "").Trim();
+            }
+            catch { }
+            Descriptions[exePath] = desc;
+            return desc;
+        }
+    }
+
+    /// <summary>
+    /// Explorer can hold several entries for what is really one icon (old UIDs, duplicate registrations).
+    /// Treat entries with the same executable and the same title as one group.
+    /// </summary>
+    /// <summary>
+    /// Every record that stands for the item's icon: its own, the ones for the same program with the same
+    /// name, and the ones for the same program with the same icon id (Explorer starts a new record when the
+    /// program's path is spelled differently, and the tooltip it stored may differ too).
+    /// </summary>
+    public static IEnumerable<TrayRegEntry> Siblings(IEnumerable<TrayRegEntry> all, FolderItem item)
+    {
+        var list = all as IReadOnlyCollection<TrayRegEntry> ?? all.ToList();
+        var own = list.FirstOrDefault(e => e.Key == item.RegKey);
+        return list.Where(e => e.Key == item.RegKey ||
+                               (string.Equals(e.ExePath, item.ExePath, StringComparison.OrdinalIgnoreCase) &&
+                                (string.Equals(e.Title, item.Title, StringComparison.OrdinalIgnoreCase) ||
+                                 (own != null && SameIcon(e, own)))));
+    }
+
+    private static bool SameIcon(TrayRegEntry a, TrayRegEntry b)
+    {
+        bool aGuid = !string.IsNullOrEmpty(a.IconGuid), bGuid = !string.IsNullOrEmpty(b.IconGuid);
+        if (aGuid || bGuid) return aGuid && bGuid && string.Equals(a.IconGuid, b.IconGuid, StringComparison.OrdinalIgnoreCase);
+        return a.Uid != null && a.Uid == b.Uid;
+    }
+}
+
+internal static class ProcessSnapshot
+{
+    /// <summary>Process ids by full image path, for every process whose path can be learned.</summary>
+    public static Dictionary<string, List<uint>> PidsByPath()
+    {
+        var map = new Dictionary<string, List<uint>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in Process.GetProcesses())
+        {
+            try
+            {
+                string? path = Native.ProcessPath((uint)p.Id);
+                if (path == null) continue;
+                if (!map.TryGetValue(path, out var list)) map[path] = list = new List<uint>();
+                list.Add((uint)p.Id);
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        return map;
+    }
+
+    /// <summary>Full image paths of every running process whose path can be learned.</summary>
+    public static HashSet<string> RunningPaths() =>
+        new(PidsByPath().Keys, StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// Asks Explorer where a registry entry's icon is right now. An icon is registered as (owner window, id) or by
+/// GUID; the registry keeps the id or GUID, and the owner window is one of the app's own windows, so trying the
+/// app's windows finds it. This is exact, where tooltips are not: several apps show no tooltip at all, and
+/// others show status text ("You are safe", "DL speed: 0 B/s") that names nothing.
+/// </summary>
+internal static class IconLocator
+{
+    // the window that answered for an entry last time; an app keeps its icon on one window while it runs
+    private static readonly Dictionary<string, IntPtr> Owners = new();
+
+    /// <summary>Screen rectangle per registry key, for the entries Explorer has a live icon for.</summary>
+    public static Dictionary<string, Native.RECT> Locate(IReadOnlyList<TrayRegEntry> entries)
+    {
+        var found = new Dictionary<string, Native.RECT>();
+        Dictionary<string, List<uint>>? pids = null;
+        Dictionary<uint, List<IntPtr>>? windows = null;
+        foreach (var e in entries)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(e.IconGuid))
+                {
+                    if (Guid.TryParse(e.IconGuid, out Guid g) && Native.IconRect(IntPtr.Zero, 0, g, out var byGuid))
+                        found[e.Key] = byGuid;
+                    continue;
+                }
+                if (e.Uid is not uint uid) continue;
+                // Explorer's own icons hang on Explorer's hundreds of windows, and nobody groups those
+                if (string.Equals(Path.GetFileName(e.ExePath), "explorer.exe", StringComparison.OrdinalIgnoreCase)) continue;
+
+                IntPtr known;
+                lock (Owners) Owners.TryGetValue(e.Key, out known);
+                if (known != IntPtr.Zero && Native.IsWindow(known) && Native.IconRect(known, uid, Guid.Empty, out var again))
+                {
+                    found[e.Key] = again;
+                    continue;
+                }
+
+                pids ??= ProcessSnapshot.PidsByPath();
+                if (!pids.TryGetValue(e.ExePath, out var owners)) continue;
+                windows ??= Native.WindowsByProcess();
+                foreach (uint pid in owners)
+                {
+                    if (!windows.TryGetValue(pid, out var list)) continue;
+                    foreach (IntPtr h in list)
+                    {
+                        if (!Native.IconRect(h, uid, Guid.Empty, out var rect)) continue;
+                        found[e.Key] = rect;
+                        lock (Owners) Owners[e.Key] = h;
+                        break;
+                    }
+                    if (found.ContainsKey(e.Key)) break;
+                }
+            }
+            catch { /* one odd entry must not spoil the rest */ }
+        }
+        return found;
+    }
+}

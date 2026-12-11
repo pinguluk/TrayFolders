@@ -1,0 +1,157 @@
+using System.Text.Json;
+using Microsoft.Win32;
+
+namespace TrayFolders;
+
+internal sealed class FolderItem
+{
+    /// <summary>Subkey name under HKCU\Control Panel\NotifyIconSettings.</summary>
+    public string RegKey { get; set; } = "";
+    public string ExePath { get; set; } = "";
+    public string Title { get; set; } = "";
+}
+
+internal sealed class Folder
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "Folder";
+    /// <summary>Stable tray icon id; Explorer keys our own icon's settings by exe path + this id.</summary>
+    public uint Uid { get; set; }
+    /// <summary>
+    /// The folder's tray icon. Empty: made from the icons inside. "builtin:key": a symbol from the built-in
+    /// list. Anything else: the path of a picture, icon or program file (see <see cref="FolderIcons"/>).
+    /// </summary>
+    public string Icon { get; set; } = "";
+    public List<FolderItem> Items { get; set; } = new();
+}
+
+internal sealed class AppConfig
+{
+    public List<Folder> Folders { get; set; } = new();
+    public bool OpenOnHover { get; set; } = true;
+    /// <summary>Mark grouped icons as hidden (overflow) in Explorer's settings.</summary>
+    public bool HideGrouped { get; set; } = true;
+    /// <summary>Leaving the app puts the icons it hid back in the tray; the next start hides them again.</summary>
+    public bool RestoreOnExit { get; set; } = true;
+    public uint NextUid { get; set; } = 100;
+    /// <summary>Tooltip patterns seen for a registry key; lets us recognise icons whose tooltip changes.</summary>
+    public Dictionary<string, List<string>> LearnedNames { get; set; } = new();
+    /// <summary>Registry keys this app switched to "hidden", so they can be switched back.</summary>
+    public List<string> HiddenKeys { get; set; } = new();
+    /// <summary>
+    /// Which click layout (0 = classic, 4 = version 4) a program reacted to, for icons whose layout cannot be
+    /// had by asking. Key: program path, message number and icon id (see <see cref="TrayChannels"/>).
+    /// </summary>
+    public Dictionary<string, uint> ClickLayouts { get; set; } = new();
+
+    private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+    private static readonly object IoLock = new();
+
+    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrayFolders");
+    public static string FilePath => Path.Combine(Dir, "settings.json");
+
+    /// <summary>Why the last save failed, or null when it worked. Shown in the manager window.</summary>
+    public static string? SaveError { get; private set; }
+
+    public static AppConfig Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+                return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath)) ?? new AppConfig();
+        }
+        catch { /* corrupt config → start fresh, the old file is overwritten on next save */ }
+        return new AppConfig();
+    }
+
+    public void Save()
+    {
+        lock (IoLock)
+        {
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                string tmp = FilePath + ".tmp";
+                string json;
+                // both are changed from the threads that pass clicks on
+                lock (LearnedNames) lock (ClickLayouts) json = JsonSerializer.Serialize(this, JsonOpts);
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, FilePath, overwrite: true);
+                SaveError = null;
+            }
+            catch (Exception ex) { SaveError = ex.Message; }
+        }
+    }
+
+    public Folder AddFolder(string name)
+    {
+        var f = new Folder { Name = name, Uid = NextUid++ };
+        Folders.Add(f);
+        return f;
+    }
+
+    public Folder? FolderOf(string regKey) => Folders.FirstOrDefault(f => f.Items.Any(i => i.RegKey == regKey));
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<FolderItem> AllItems => Folders.SelectMany(f => f.Items);
+
+    /// <summary>Remember a tooltip pattern for a key. Returns true when something new was learned.</summary>
+    public bool Learn(string regKey, string pattern)
+    {
+        if (pattern.Length == 0) return false;
+        lock (LearnedNames)
+        {
+            if (!LearnedNames.TryGetValue(regKey, out var list)) LearnedNames[regKey] = list = new List<string>();
+            if (list.Contains(pattern)) return false;
+            list.Add(pattern);
+            if (list.Count > 8) list.RemoveAt(0);
+            return true;
+        }
+    }
+
+    public bool Knows(string regKey, string pattern)
+    {
+        lock (LearnedNames)
+            return LearnedNames.TryGetValue(regKey, out var list) && list.Contains(pattern);
+    }
+
+    public uint? ClickLayout(string key)
+    {
+        lock (ClickLayouts) return ClickLayouts.TryGetValue(key, out uint v) ? v : null;
+    }
+
+    /// <summary>Remember (or, with null, forget) a click layout. Returns true when that changed something.</summary>
+    public bool SetClickLayout(string key, uint? version)
+    {
+        lock (ClickLayouts)
+        {
+            if (version == null) return ClickLayouts.Remove(key);
+            if (ClickLayouts.TryGetValue(key, out uint v) && v == version) return false;
+            ClickLayouts[key] = version.Value;
+            return true;
+        }
+    }
+}
+
+internal static class Autostart
+{
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string ValueName = "TrayFolders";
+
+    public static bool IsEnabled
+    {
+        get
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(RunKey);
+            return k?.GetValue(ValueName) is string s && s.Contains(Environment.ProcessPath ?? "\0", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public static void Set(bool enabled)
+    {
+        using var k = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+        if (k == null) return;
+        if (enabled) k.SetValue(ValueName, $"\"{Environment.ProcessPath}\" --background");
+        else k.DeleteValue(ValueName, throwOnMissingValue: false);
+    }
+}

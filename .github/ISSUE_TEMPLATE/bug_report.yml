@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tray Folders version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build
+      description: Settings → System → About, for example "Windows 11 23H2, build 22631.4460".
+    validations:
+      required: true
+  - type: input
+    id: display
+    attributes:
+      label: Display scaling and taskbar position
+      placeholder: "150 %, taskbar at the bottom"
+  - type: input
+    id: app
+    attributes:
+      label: The tray app involved, if any
+      description: Name and version of the app whose tray icon is affected.
+  - type: textarea
+    id: log
+    attributes:
+      label: Troubleshooting log
+      description: >
+        The lines of TrayFolders.log from one try (the README says how to switch the log on). Read them before
+        posting: they name programs that run on your PC and their window titles.
+      render: text

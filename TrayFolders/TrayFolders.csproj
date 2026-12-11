@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>TrayFolders</AssemblyName>
+    <RootNamespace>TrayFolders</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Version>0.1.0</Version>
+    <Product>Tray Folders</Product>
+    <Description>Group Windows 11 system tray icons into folders</Description>
+    <Company>Tray Folders</Company>
+    <Copyright>MIT License</Copyright>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- the version shown in the app is the plain number, without the commit id .NET appends -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- Not the default obj\<configuration>\... folder: an antivirus once quarantined a freshly compiled file
+         there and has refused new files at that exact path ever since. -->
+    <IntermediateOutputPath>obj\r2\</IntermediateOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+</Project>

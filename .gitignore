@@ -1,0 +1,20 @@
+# build output
+bin/
+obj/
+dist/
+out/
+*.zip
+
+# IDE and user files
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+
+# the app's troubleshooting log, when switched on next to a local build
+TrayFolders.log
+TrayFolders.debug
+
+# local tooling
+.claude/

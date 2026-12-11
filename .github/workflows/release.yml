@@ -1,0 +1,72 @@
+name: Release
+
+# Pushing a tag like v0.2.0 builds the app and publishes a GitHub release with two downloads.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Version from the tag
+        run: |
+          $version = "$env:GITHUB_REF_NAME".TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+([-.][0-9A-Za-z.-]+)?$') { throw "Tag '$env:GITHUB_REF_NAME' is not a version like v1.2.3" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Publish (small download, needs the .NET 8 Desktop Runtime)
+        run: >
+          dotnet publish TrayFolders/TrayFolders.csproj -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true -p:DebugType=embedded -p:Version=$env:VERSION -o out/small
+
+      - name: Clean between the two builds
+        run: Remove-Item -Recurse -Force TrayFolders/bin, TrayFolders/obj
+
+      - name: Publish (self-contained, runs without installing .NET)
+        run: >
+          dotnet publish TrayFolders/TrayFolders.csproj -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=embedded -p:Version=$env:VERSION -o out/full
+
+      - name: Package
+        run: |
+          foreach ($kind in 'small', 'full') {
+            Copy-Item LICENSE, README.md "out/$kind/"
+            $name = if ($kind -eq 'small') { "TrayFolders-$env:VERSION-win-x64.zip" } else { "TrayFolders-$env:VERSION-win-x64-self-contained.zip" }
+            Compress-Archive -Path "out/$kind/TrayFolders.exe", "out/$kind/LICENSE", "out/$kind/README.md" -DestinationPath $name
+          }
+          Get-FileHash *.zip -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+
+      - name: Release notes from the changelog
+        run: |
+          $text = (Get-Content CHANGELOG.md -Raw) -replace "`r`n", "`n"
+          $m = [regex]::Match($text, "(?ms)^## \[?$([regex]::Escape($env:VERSION))\]?[^\n]*\n(.*?)(?=^## |\z)")
+          $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "See CHANGELOG.md." }
+          $notes += "`n`n**Which file?** ``TrayFolders-$env:VERSION-win-x64.zip`` is small and needs the " +
+                    "[.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0). " +
+                    "The ``self-contained`` one is larger and needs nothing installed. " +
+                    "The files are not code-signed, so Windows SmartScreen may ask before the first start."
+          Set-Content notes.md $notes
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(Get-ChildItem *.zip | ForEach-Object Name) + 'SHA256SUMS.txt'
+          gh release create $env:GITHUB_REF_NAME @files --verify-tag --title "Tray Folders $env:VERSION" --notes-file notes.md

@@ -1,0 +1,116 @@
+# How Tray Folders works
+
+This is the technical background: how grouped icons are hidden, how a click on a tile in a folder reaches the
+real tray icon, and where things are in the source. For what the app does and how to use it, see the
+[README](../README.md).
+
+## How hiding works
+
+"Hidden" uses Windows' own per-icon switch (Settings → Personalization → Taskbar → Other system tray icons):
+a grouped icon is moved into the `^` hidden-icons area, where the app still reaches it.
+
+- Windows 11 (23H2, build 22631) acts on the switch by itself within a few seconds, both ways. No Explorer
+  restart is needed.
+- Only icons that were showing in the tray are touched, and the app remembers which ones it hid. Removing an
+  icon from a folder, deleting a folder, unticking the option or `--restore` puts exactly those back; an icon
+  that already lived in `^` stays there.
+- Leaving the app (Exit in a folder icon's menu) puts them back as well, and the next start hides them
+  again. Windows keeps its own list of where each tray icon sits (`UIOrderList` in the same registry key),
+  and hiding does not change that list, so an icon returns to the place it had.
+- If the app is ended some other way (killed, or Windows shuts down while it starts with Windows), nothing is
+  lost: the grouped icons are simply in `^`, and `TrayFolders.exe --restore` puts them back.
+- If the tray still looks wrong a few seconds after a change, the manager shows a yellow banner with a
+  **Restart Explorer…** button. That has not been needed since the app is started the normal way.
+
+## How clicks are forwarded
+
+There are two ways. The direct one is used whenever the app knows how to reach an icon's owner; the one
+through Explorer is the fallback.
+
+### Directly to the app
+
+A program registers its tray icon with Windows by naming one of its windows and a private message number.
+Explorer reports every click on the icon by sending that message to that window. Tray Folders does the same:
+the program reacts at once, its menu opens at the mouse pointer, and Explorer's `^` flyout is not involved.
+
+Windows does not hand out those message numbers, so the app learns them, when it starts and when a folder
+gets a program it does not know yet:
+
+- **Asking.** For a moment a hidden window of the app stands in front of the taskbar, where icon
+  registrations arrive. The grouped programs are sent the message Windows broadcasts after an Explorer
+  restart ("TaskbarCreated"), register their icons again, and the app notes window, icon id, message number
+  and layout and passes everything on to the real taskbar unchanged. This takes one to three seconds, and
+  up to seven when a program that is asked for the first time stays silent (next point). Every window of a
+  program is asked, also message-only ones, which Explorer's own broadcast cannot reach.
+- **Reading along.** Some programs never answer but keep refreshing their icon, message number included
+  (DesktopOK, every five seconds). That is enough.
+- **Known libraries.** Two tray libraries do neither in useful time, but always use the same message number
+  and layout and can be recognised by their hidden icon window. WPF-UI (CompactGUI): window title
+  `wpfui_th_…`, message 0x800, classic layout, and it never registers again. Intel's library (Driver &
+  Support Assistant): window class `NotifyIconListenerWindowClass`, message 0x8001, version 4; it ignores
+  the question and instead registers its icon afresh once a minute, too rarely to wait for.
+- **Programs with higher rights.** Windows does not deliver messages from a normal program to one that runs
+  elevated or as a system service (NVIDIA's settings icon), so the question may never arrive. The exception
+  Windows makes for a tray icon's window is the icon's own message number, or Explorer could not report
+  clicks either. The app therefore tries which single private number gets through, using empty messages that
+  mean "no event".
+
+Where the number was not learned from the program's own registration, the layout of the message (classic or
+"version 4") is only assumed. The first right click on such an icon settles it: the app sends the assumed
+layout, watches whether the program shows a menu, and tries the other layout if not. Until then, left and
+double clicks on that icon go through Explorer, because a click delivered twice could switch something on
+and off again.
+
+What a right click settled is kept in the settings file (per program path, message number and icon id), so
+after the next start the right layout is used from the first click on, for left and double clicks too. If a
+remembered layout gets no reaction (the program was updated and changed it), the other one is tried and
+remembered instead.
+
+A program that was asked twice without result, or that reacts to neither layout twice, is left to the
+fallback.
+
+### Through Explorer (fallback)
+
+- **Finding the icon.** The app asks Explorer where each tray icon's button is (`Shell_NotifyIconGetRect`),
+  which does not depend on tooltip text. For the few icons Explorer does not answer for (f.lux here), it falls
+  back to matching the tooltip text and the icon's picture.
+- **Left click**: UI Automation "Invoke" on the real button. The mouse pointer stays where it is.
+- **Right click**: keyboard focus on the real button plus the Menu key. Explorer moves the pointer to the
+  icon's place and the app's own menu opens there (for a hidden icon: just above the tray).
+- **Double click**: the first click is forwarded as a click; the second one sends a real mouse double click,
+  borrowing the pointer for a moment. The icon receives click, click, double click.
+- **Hidden icons**: the `^` flyout is opened invisibly for the click. It stays open (and invisible) while the
+  clicked app's menu or pop-up is showing, because closing it would dismiss that pop-up, and closes once the
+  pop-up is gone. If the app shows nothing, it closes after about 0.7 s (3 s after a right click). A window
+  the app opened is brought to the front.
+- **Tooltips**: while any tray tooltip is showing, UI Automation reports the taskbar as empty when asked
+  from its top-level window. The app then reads the buttons from the taskbar's content window instead.
+  (Before this, a click made while the pointer rested on a folder icon failed with "Couldn't reach …".)
+
+## Source layout
+
+- `TrayRegistry.cs`: reads `HKCU\Control Panel\NotifyIconSettings` (identity, picture and show/hide switch of
+  every icon) and asks Explorer for each icon's place (`IconLocator`).
+- `TrayChannels.cs`: learns how each grouped icon's owner wants to be told about clicks and tells it directly.
+- `TrayAutomation.cs`: the fallback. Finds the live tray buttons through UI Automation and clicks them; opens
+  the `^` flyout invisibly when the target sits in there, and decides when to close it again.
+- `Matcher.cs`: pairs live buttons with registry entries (exact place first, tooltip and picture as fallback).
+- `Categorizer.cs`: the table and rules behind Auto-group.
+- `TrayHost.cs`, `FlyoutWindow`, `ManagerWindow`, `App`: the folder icons and the UI. While a flyout is open it
+  receives raw mouse input (button presses only are looked at) so that a click anywhere else closes it; this
+  is switched off again when the flyout closes. After a right click it watches for the clicked app's menu.
+- `FolderIcons.cs`: a folder's own icon: the built-in symbols, and reading a picture, icon or program file.
+- `Log.cs`: the troubleshooting log.
+
+## Notes for developers
+
+- Windows remembers tray icon settings per exe path. Keep a build you use daily at one path (the project
+  publishes to `dist\TrayFolders.exe`), and exit the app before publishing over it.
+- Do not start the app from a terminal that runs inside a packaged (MSIX) app: such a process gets a private
+  copy of the registry and of `%AppData%`, so the folders show up but hiding does nothing and the settings
+  are a separate copy. From an ordinary terminal, `explorer.exe "<full path>\TrayFolders.exe"` starts it the
+  same way a double click does.
+- The project file sends intermediate build output to `obj\r2\` instead of the default folder: an antivirus
+  once quarantined a freshly compiled file in the default folder and refused new files at that exact path
+  from then on.
+- `tools\make-icon.ps1` draws `TrayFolders\app.ico`.
