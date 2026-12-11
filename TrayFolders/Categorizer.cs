@@ -19,62 +19,20 @@ internal sealed class GroupPlan
 }
 
 /// <summary>
-/// Sorts tray icons into folders by kind of app. Works offline from a table of well-known app names:
+/// Sorts tray icons into folders by kind of app. Works from a table of well-known app names that is on this PC:
 /// nothing about the user's apps leaves the machine, and the result is the same every time.
 /// </summary>
 internal static partial class Categorizer
 {
     public const string Other = "Other";
 
-    // Checked in this order, first hit wins. A plain keyword matches at the start of a word ("steam" also finds
-    // "steamwebhelper"); "=word" must be a whole word; "*text" may sit anywhere ("*vpn" finds "nordvpn").
-    private static readonly (string Name, string[] Keys)[] Rules =
-    {
-        ("Security", new[] { "bitdefender", "bdagent", "defender", "windows security", "malwarebytes", "kaspersky", "avast",
-            "=avg", "=eset", "norton", "mcafee", "sophos", "avira", "1password", "bitwarden", "keepass", "lastpass",
-            "dashlane", "nordpass", "proton pass", "yubikey", "authy" }),
-        ("AI", new[] { "claude", "anthropic", "chatgpt", "openai", "codex", "ollama", "copilot", "lm studio", "lmstudio",
-            "=gemini", "perplexity", "gpt4all", "=msty", "pinokio" }),
-        ("Chat", new[] { "whatsapp", "discord", "telegram", "=slack", "=teams", "msteams", "=signal", "skype", "=zoom",
-            "messenger", "viber", "=element", "wechat", "thunderbird", "outlook", "mailbird", "mattermost", "guilded",
-            "teamspeak", "mumble" }),
-        ("Games", new[] { "steam", "=valve", "epic games", "epicgames", "battle.net", "battlenet", "blizzard", "=ea",
-            "electronic arts", "eadesktop", "=origin", "ubisoft", "uplay", "gog galaxy", "goggalaxy", "=riot", "riot client",
-            "riotclient", "xbox", "rockstar", "playnite", "overwolf", "=medal", "bluestacks", "ldplayer", "noxplayer",
-            "memu" }),
-        ("Remote access", new[] { "anydesk", "rustdesk", "teamviewer", "parsec", "=apollo", "=sunshine", "moonlight",
-            "nomachine", "nxrunner", "remote desktop", "chrome remote", "*vnc", "splashtop", "remotepc", "dwservice",
-            "screenconnect" }),
-        ("Network", new[] { "cloudflare", "=warp", "tailscale", "zerotier", "*vpn", "wireguard", "mullvad", "surfshark",
-            "windscribe", "globalprotect", "glasswire", "netlimiter", "connectify", "hotspot", "qbittorrent", "bittorrent",
-            "*torrent", "transmission", "deluge", "download manager", "jdownloader", "netbird", "hamachi", "radmin" }),
-        ("Screenshots", new[] { "lightshot", "flameshot", "sharex", "greenshot", "snagit", "screenpresso", "gyazo",
-            "screentogif", "screenshot", "snipping", "=obs", "obs studio", "obs64", "screen recorder", "picpick", "monosnap" }),
-        ("Cloud", new[] { "onedrive", "dropbox", "google drive", "googledrivefs", "drivefs", "=filen", "megasync", "=mega",
-            "nextcloud", "owncloud", "syncthing", "icloud", "pcloud", "backblaze", "creative cloud", "resilio",
-            "proton drive", "synology drive" }),
-        ("Dev tools", new[] { "docker", "=wsl", "ddev", "github", "gitbutler", "gitkraken", "sourcetree", "jetbrains",
-            "xampp", "laragon", "wampserver", "http toolkit", "httptoolkit", "postman", "ngrok", "vmware", "virtualbox",
-            "hyper-v", "=expo", "browserstack", "pgadmin", "mysql", "mongodb", "redis", "podman", "rancher",
-            "android studio", "visual studio" }),
-        ("Media", new[] { "spotify", "=vlc", "itunes", "apple music", "musicbee", "foobar", "=aimp", "=tidal", "deezer",
-            "=plex", "jellyfin", "=kodi", "youtube music", "eartrumpet", "soundswitch", "audioswitch" }),
-        ("Desktop tools", new[] { "f.lux", "=flux", "wallpaper", "rainmeter", "translucenttb", "powertoys", "big stretch",
-            "bigstretch", "displayfusion", "desktopok", "=everything", "voidtools", "=ditto", "clipboard", "autohotkey",
-            "compactgui", "windhawk", "startallback", "explorerpatcher", "sharpkeys", "fancyzones", "espanso", "caffeine",
-            "nilesoft", "quicklook", "listary", "flow launcher", "launchy" }),
-        ("Hardware", new[] { "razer", "synapse", "icue", "corsair", "logitech", "lghub", "g hub", "steelseries", "armoury",
-            "asus", "=aura", "gigabyte", "=msi", "afterburner", "rivatuner", "rtss", "nvidia", "geforce", "=amd", "radeon",
-            "=intel", "realtek", "nahimic", "dolby", "sound blaster", "battery", "acpower", "ac power", "hwinfo",
-            "hwmonitor", "core temp", "coretemp", "cpu-z", "speedfan", "fan control", "fancontrol", "=dell", "lenovo",
-            "synaptics", "wacom", "bluetooth", "thunderbolt", "nzxt", "elgato", "stream deck", "streamdeck",
-            "voicemeeter", "equalizer apo", "=sonar", "hyperx", "ngenuity", "roccat", "wooting", "displaylink",
-            "twinkle tray", "monitorian" }),
-    };
+    // The table itself is in categories.json (see Categories): checked in order, first hit wins. A plain keyword
+    // matches at the start of a word ("steam" also finds "steamwebhelper"); "=word" must be a whole word;
+    // "*text" may sit anywhere ("*vpn" finds "nordvpn").
+    private static IReadOnlyList<(string Name, string[] Keys)> Rules => Categories.Current.Rules;
 
     // Icons that are little controls or read-outs in their own right: tucking them into a folder defeats them.
-    private static readonly string[] LeaveAlone =
-        { "virtual desktop", "virtualdesktop", "trafficmonitor", "netspeedmonitor", "taskbarx" };
+    private static string[] LeaveAlone => Categories.Current.LeaveAlone;
 
     private static readonly Dictionary<string, string> AppText = new(StringComparer.OrdinalIgnoreCase);
 
@@ -176,6 +134,7 @@ internal static partial class Categorizer
     /// </summary>
     public static GroupPlan Plan(IEnumerable<TrayRegEntry> icons, IReadOnlyList<Folder> folders)
     {
+        Categories.Reload();   // the user may have edited their own list since last time
         var plan = new GroupPlan();
         var byCategory = new Dictionary<string, List<TrayRegEntry>>();
         foreach (var e in icons)
@@ -185,7 +144,8 @@ internal static partial class Categorizer
             if (!byCategory.TryGetValue(cat, out var list)) byCategory[cat] = list = new List<TrayRegEntry>();
             list.Add(e);
         }
-        foreach (string cat in Rules.Select(r => r.Name).Append(Other))
+        // the user's own list may name a category the built-in one has too
+        foreach (string cat in Rules.Select(r => r.Name).Append(Other).Distinct())
         {
             if (!byCategory.TryGetValue(cat, out var list)) continue;
             var home = HomeFor(cat, folders);

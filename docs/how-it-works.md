@@ -95,7 +95,14 @@ fallback.
 - `TrayAutomation.cs`: the fallback. Finds the live tray buttons through UI Automation and clicks them; opens
   the `^` flyout invisibly when the target sits in there, and decides when to close it again.
 - `Matcher.cs`: pairs live buttons with registry entries (exact place first, tooltip and picture as fallback).
-- `Categorizer.cs`: the table and rules behind Auto-group.
+- `Categorizer.cs`: the rules behind Auto-group. The table of app names it uses is `categories.json`, read
+  by `Categories.cs`: the copy built into the exe, a newer one fetched from this repository if the user asked
+  for it (`%AppData%\TrayFolders\categories.json`, used only when its `updated` date is later), and the
+  user's own `my-categories.json`, which is asked first.
+- `Themes.cs`: the themes. The chosen one becomes a set of named brushes in the application's resources;
+  both windows refer to them dynamically, so a change shows at once. Text colours are derived so that they
+  stay readable on whatever highlight colour was picked.
+- `Config.cs`: the settings file and its defaults; values edited by hand are brought back into range.
 - `TrayHost.cs`, `FlyoutWindow`, `ManagerWindow`, `App`: the folder icons and the UI. While a flyout is open it
   receives raw mouse input (button presses only are looked at) so that a click anywhere else closes it; this
   is switched off again when the flyout closes. After a right click it watches for the clicked app's menu.
@@ -114,3 +121,7 @@ fallback.
   once quarantined a freshly compiled file in the default folder and refused new files at that exact path
   from then on.
 - `tools\make-icon.ps1` draws `TrayFolders\app.ico`.
+- A WPF `Application` object queues its start-up as soon as it is created. A script that loads the built
+  assembly and creates `App` to try windows off-screen therefore runs `OnStartup` at the first message pump:
+  the single-instance check then tells the running copy to show its window. Cancel that queued operation
+  (catch it with `Dispatcher.Hooks.OperationPosted`) before pumping.

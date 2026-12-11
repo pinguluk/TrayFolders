@@ -62,6 +62,44 @@ mouse was not used for this round, so it rests on the app's log and on drawing t
   folder's card and scrolls to it, also when it is what opens the window; **App settings…** removes the mark
 - **Start**: the new build learned all 15 grouped programs again in 2.3 s
 
+Later on 12 December 2026 (restore on exit, themes, Settings page, reordering, the shared category list).
+Again without the mouse:
+
+- **Icons return on exit, to the same places**: with 17 grouped icons hidden, the tray showed 13 icons.
+  Quitting the app logged `exit: 19 icon(s) set to show in the tray again`, every grouped icon's switch was
+  on in the registry, and within 8 s the tray showed 24 icons, the returned ones in between the others, not
+  at one end. Started again, the app hid them within 12 s; after a second exit all 24 icons sat at exactly
+  the same positions as after the first. Windows' saved order (`UIOrderList`) was byte for byte the same
+  before, between and after
+- **Left clicks on the new build**, made by the user and read from the log: delivered directly, and the
+  folder closed afterwards
+- **Themes**, by script: all 30 named colours exist in all 10 themes; over every theme with every offered
+  highlight colour, and with white, black and yellow as awkward ones, text keeps a contrast of at least 4.5
+  against what it is drawn on (7 for ordinary text), the highlight at least 3 against its panel. The first
+  run of this check failed (white text on mid-tone highlights); the colours are now derived
+- **Settings page and Folders page**, drawn outside the screen in Light, Dark, Midnight and Sand and looked
+  at; picking a theme, a highlight colour, a typed colour (nonsense is refused), icon size, icons per row,
+  icon style, hover time and the tick boxes each changed the setting and the saved file; **App settings…**
+  shows the Settings page and **Folder settings…** returns to the Folders page with the folder marked
+- **Folder pop-up**, laid out in memory and looked at: 16 to 32 px icons, with and without names, automatic
+  and fixed rows; the icon area is exactly rows × columns of cells. Automatic folder icons with and without
+  the tile for zero to four members, on a dark and a light taskbar
+- **Reordering, the logic**: in the pop-up, moving the pressed icon to a cell (also past the corners), that
+  nothing is saved before the button is released, that a press without a move changes nothing, and that a
+  drag is dropped if the folder was edited meanwhile; in the window, an icon dropped before or after another
+  one, into another folder, onto a card, onto its own place, a stale drag, and folders dropped above and
+  below each other; the cards and the saved file follow. The drop marks appear for "before" and "after"
+- **Category list**: the built-in file holds the same 12 categories and 285 names the code had; sample apps
+  land in the expected categories; a list of the user's own is asked first, can add to a built-in category,
+  and a broken one is reported without breaking Auto-group. An older settings file loads with the new
+  defaults, and values out of range are brought back
+
+Not tested yet from that round, because nothing was dragged or clicked with the mouse: the drag gestures
+themselves in the window and in the pop-up (starting a drag, the marks while moving, scrolling the list while
+dragging, the pop-up staying open during a drag); how the windows look on a real screen (title bar colour);
+a real switch of Windows between light and dark; the two buttons that go online (the repository did not
+exist yet); **Edit my own list…** opening Notepad.
+
 Not tested yet, because nothing has been clicked since the change: the folder staying open after a right
 click and following the app's menu (and stepping behind it); the two new entries in the folder icon's menu;
 choosing an icon in the picker and seeing it in the tray; the file dialog.

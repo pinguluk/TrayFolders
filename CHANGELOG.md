@@ -19,3 +19,12 @@ First public version.
 - The click layout that a right click settled for an app is remembered, so the first click after a restart
   is as fast as the rest
 - "Folder settings…" and "App settings…" in a folder icon's menu; start with Windows; open on hover
+- Themes: Match Windows, Light, Dark, Black, Midnight, Slate, Forest, Grape, Sand and Rose, each with a
+  highlight colour of its own, one of eight others, or any `#RRGGBB`
+- A Settings page: icon size, icons per row and icon names in the folder pop-up; whether a click closes the
+  folder; automatic folder icons with or without their tile; how long hovering takes
+- Reordering by dragging: folders and the icons in them in the app's window, and icons inside an open folder
+- One shared list of app categories for Auto-group (`TrayFolders/categories.json`), which the app can
+  refresh from GitHub on request, plus a list of your own that is asked first
+- "Check for a newer version" on the Settings page. The app goes online only for that and for the list, and
+  only when asked

@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <Resource Include="app.ico" />
+    <EmbeddedResource Include="categories.json" LogicalName="categories.json" />
   </ItemGroup>
 
 </Project>

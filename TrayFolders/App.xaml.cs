@@ -61,8 +61,16 @@ public partial class App : Application
 
         TrayAutomation.ResetOverflowAlpha();
         ApplyHiding();
+        Themes.Apply(Config);
+        // Windows switched between light and dark, or got a new accent colour: follow, the folder icons too
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, ev) =>
+        {
+            if (ev.Category is Microsoft.Win32.UserPreferenceCategory.General or Microsoft.Win32.UserPreferenceCategory.Color or
+                               Microsoft.Win32.UserPreferenceCategory.VisualStyle)
+                Dispatcher.BeginInvoke(WindowsLookChanged);
+        };
 
-        _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(170) };
+        _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Math.Max(1, Config.HoverDelayMs)) };
         _hoverTimer.Tick += (_, _) => HoverElapsed();
         _leaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _leaveTimer.Tick += (_, _) => CheckLeftIcon();
@@ -143,22 +151,45 @@ public partial class App : Application
         }) { IsBackground = true, Name = "signals" }.Start();
     }
 
-    /// <summary>The settings window. With a folder ("Folder settings" in its menu): that folder's card, marked.</summary>
-    internal void ShowManager(Folder? select = null)
+    /// <summary>
+    /// The app's window. With a folder ("Folder settings" in its menu): the folders page, that folder's card
+    /// marked. With <paramref name="settings"/> ("App settings"): the settings page.
+    /// </summary>
+    internal void ShowManager(Folder? select = null, bool settings = false)
     {
         if (_manager == null)
         {
             _manager = new ManagerWindow();
             _manager.Closed += (_, _) => _manager = null;
-            _manager.Select(select);
+            _manager.Select(select, settings);
             _manager.Show();
         }
         else
         {
             if (_manager.WindowState == WindowState.Minimized) _manager.WindowState = WindowState.Normal;
-            _manager.Select(select);
+            _manager.Select(select, settings);
         }
         _manager.Activate();
+    }
+
+    private long _lookTick;
+
+    private void WindowsLookChanged()
+    {
+        // Windows reports one change several times over
+        long now = Environment.TickCount64;
+        if (now - _lookTick < 300) return;
+        _lookTick = now;
+        Themes.Apply(Config);
+        SyncTray();
+        _manager?.LookChanged();
+    }
+
+    /// <summary>The icons of a folder were put in another order in the pop-up: keep that, and show it everywhere.</summary>
+    internal void FolderOrderChanged()
+    {
+        ConfigChanged();
+        _manager?.Reload();
     }
 
     private void ExitApp()
@@ -215,6 +246,8 @@ public partial class App : Application
     {
         Config.Save();
         ApplyHiding();
+        Themes.Apply(Config);
+        if (_hoverTimer != null) _hoverTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, Config.HoverDelayMs));
         SyncTray();
         LearnChannels();
         if (_flyout is { IsVisible: true } && (_flyout.Folder == null || !Config.Folders.Contains(_flyout.Folder)))
@@ -336,7 +369,11 @@ public partial class App : Application
     {
         if (_host == null) return;
         Native.RECT? rect = _host.TryGetRect(folder, out var r) ? r : null;
-        _flyout ??= new FlyoutWindow();
+        if (_flyout == null)
+        {
+            _flyout = new FlyoutWindow();
+            _flyout.Reordered += _ => FolderOrderChanged();
+        }
         _flyout.ShowFor(folder, rect, pinned, Entries());
         // an app that started after us has not been asked yet; one that stayed silent is asked again now and then
         LearnChannels(folder.Items, againAfterMs: 10 * 60_000);
@@ -371,7 +408,7 @@ public partial class App : Application
                 ShowManager(Config.Folders.Contains(folder) ? folder : null);
                 break;
             case CmdApp:
-                ShowManager();
+                ShowManager(settings: true);
                 break;
             case CmdHover:
                 Config.OpenOnHover = !Config.OpenOnHover;

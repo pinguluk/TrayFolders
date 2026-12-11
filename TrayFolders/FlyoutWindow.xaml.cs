@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
@@ -21,6 +22,14 @@ internal sealed class FlyoutTile : INotifyPropertyChanged
         set { _opacity = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Opacity))); }
     }
 
+    private bool _dragging;
+    /// <summary>The user is dragging this icon to another place in the folder.</summary>
+    public bool Dragging
+    {
+        get => _dragging;
+        set { _dragging = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Dragging))); }
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -41,7 +50,17 @@ internal partial class FlyoutWindow : Window
     private long _quietUntil;      // clicks we inject ourselves while forwarding must not close the flyout
     private FolderItem? _lastItem;
     private long _lastClickTick;
-    private List<FlyoutTile> _tiles = new();
+    /// <summary>The user dragged the icons of the open folder into another order (already written to the folder).</summary>
+    internal event Action<Folder>? Reordered;
+
+    private ObservableCollection<FlyoutTile> _tiles = new();
+    private double _tileW = 40, _tileH = 40;      // one icon's cell, in device-independent pixels
+    private int _cols = 1;
+
+    // dragging an icon to another place in the folder
+    private FlyoutTile? _pressTile;               // the icon the left button went down on
+    private Point _pressAt;
+    private bool _dragging, _reordered;
 
     // After a right click the clicked app's menu counts as part of the folder (see MenuUp).
     private const int MenuPatienceMs = 3000;      // how long an app may take to put its menu up
@@ -97,17 +116,24 @@ internal partial class FlyoutWindow : Window
         return IntPtr.Zero;   // not handled: Windows still has to release the input data
     }
 
-    private void ApplyTheme()
+    /// <summary>
+    /// Sizes from the settings: how big the icons are, whether their names show, how many go in a row.
+    /// (The colours are the theme's and need nothing here.)
+    /// </summary>
+    private void ApplyLook(int count)
     {
-        bool light = Gfx.TaskbarIsLight();
-        Color ink = light ? Colors.Black : Colors.White;
-        Card.Background = new SolidColorBrush(light ? Color.FromArgb(0xF7, 0xF3, 0xF3, 0xF6) : Color.FromArgb(0xF5, 0x20, 0x20, 0x28));
-        Card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x33, ink.R, ink.G, ink.B));
-        var fore = new SolidColorBrush(ink);
-        Header.Foreground = fore;
-        EmptyText.Foreground = fore;
-        Resources["TileHover"] = new SolidColorBrush(Color.FromArgb(0x26, ink.R, ink.G, ink.B));
-        Resources["TilePressed"] = new SolidColorBrush(Color.FromArgb(0x14, ink.R, ink.G, ink.B));
+        var cfg = App.Config;
+        double icon = cfg.IconSize;
+        _tileW = cfg.ShowNames ? Math.Max(icon + 24, 74) : icon + 24;
+        _tileH = icon + 24 + (cfg.ShowNames ? 30 : 0);
+        Resources["TileW"] = _tileW;
+        Resources["TileH"] = _tileH;
+        Resources["IconPx"] = icon;
+        Resources["BackdropPx"] = icon + 8;
+        Resources["NameVis"] = cfg.ShowNames ? Visibility.Visible : Visibility.Collapsed;
+        _cols = count <= 0 ? 1
+              : cfg.Columns > 0 ? Math.Min(cfg.Columns, count)
+              : count <= 4 ? count : Math.Min(6, (int)Math.Ceiling(Math.Sqrt(count)));
     }
 
     public void ShowFor(Folder folder, Native.RECT? iconRect, bool pinned, IReadOnlyList<TrayRegEntry> entries)
@@ -122,17 +148,8 @@ internal partial class FlyoutWindow : Window
         _closeTimer?.Stop();
         ForgetMenu();
         HideStatus();
-        ApplyTheme();
-
-        _tiles = folder.Items.Select(i => new FlyoutTile { Item = i, Picture = Gfx.PictureFor(i, entries) }).ToList();
-        Tiles.ItemsSource = _tiles;
-        int n = _tiles.Count;
-        int cols = n <= 4 ? Math.Max(n, 1) : Math.Min(6, (int)Math.Ceiling(Math.Sqrt(n)));
-        Tiles.Width = cols * 40;
-        Header.Text = folder.Name;
-        Header.Width = Math.Max(150, cols * 40 - 12);   // fixed, so the card doesn't resize as the text changes
-        EmptyText.Visibility = n == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Tiles.Visibility = n == 0 ? Visibility.Collapsed : Visibility.Visible;
+        EndDrag();
+        Fill(folder, entries);
 
         BeginAnimation(OpacityProperty, null);
         Opacity = 0;
@@ -150,7 +167,22 @@ internal partial class FlyoutWindow : Window
         });
         PressedSinceLastTick();   // forget clicks from before the flyout opened
         _watch.Start();
-        DimStoppedApps(_tiles);
+        DimStoppedApps(_tiles.ToList());
+    }
+
+    /// <summary>Put a folder's icons on the card, at the size and in the rows the settings ask for.</summary>
+    private void Fill(Folder folder, IReadOnlyList<TrayRegEntry> entries)
+    {
+        _tiles = new ObservableCollection<FlyoutTile>(
+            folder.Items.Select(i => new FlyoutTile { Item = i, Picture = Gfx.PictureFor(i, entries) }));
+        int n = _tiles.Count;
+        ApplyLook(n);
+        Tiles.ItemsSource = _tiles;
+        Tiles.Width = _cols * _tileW;
+        Header.Text = folder.Name;
+        Header.Width = Math.Max(150, _cols * _tileW - 12);   // fixed, so the card doesn't resize as the text changes
+        EmptyText.Visibility = n == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Tiles.Visibility = n == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>Icons whose app is not running are drawn faded (clicking them starts the app).</summary>
@@ -221,7 +253,8 @@ internal partial class FlyoutWindow : Window
         if (!IsVisible || _hwnd == IntPtr.Zero) { _watch.Stop(); return; }
         // asked on every tick, also while the pointer is inside, so a click on a tile is never counted later
         bool pressed = PressedSinceLastTick();
-        if (_busy > 0) { _outsideSince = -1; return; }
+        // while an icon is being dragged the button is down and the pointer may well be outside the card
+        if (_busy > 0 || _dragging) { _outsideSince = -1; return; }
         bool menu = MenuUp();
         if (PointerInside()) { _outsideSince = -1; return; }
 
@@ -333,6 +366,7 @@ internal partial class FlyoutWindow : Window
     {
         _watch.Stop();
         _closeTimer?.Stop();
+        EndDrag();
         ForgetMenu();
         ListenForClicks(false);
         Pinned = false;
@@ -347,6 +381,87 @@ internal partial class FlyoutWindow : Window
     }
 
     private void Tile_Leave(object sender, MouseEventArgs e) => Header.Text = Folder?.Name ?? "";
+
+    // ---- dragging an icon to another place in the folder -----------------------------------------------------
+    //
+    // Press an icon and move: the icon follows the pointer from cell to cell, the others make room, and letting
+    // go keeps the new order. A press that does not move stays an ordinary click.
+
+    private void Tile_Down(object sender, MouseButtonEventArgs e)
+    {
+        _pressTile = (sender as FrameworkElement)?.DataContext as FlyoutTile;
+        _pressAt = e.GetPosition(Tiles);
+        _dragging = _reordered = false;
+    }
+
+    private void Tiles_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_pressTile == null) return;
+        if (e.LeftButton != MouseButtonState.Pressed) { EndDrag(); return; }
+        var p = e.GetPosition(Tiles);
+        if (!_dragging)
+        {
+            if (_tiles.Count < 2 || _busy > 0) return;
+            if (Math.Abs(p.X - _pressAt.X) < 5 && Math.Abs(p.Y - _pressAt.Y) < 5) return;
+            BeginDrag();
+        }
+        DragTo(p);
+    }
+
+    private void BeginDrag()
+    {
+        if (_pressTile == null) return;
+        Tiles.CaptureMouse();   // takes the press away from the icon's button, so letting go is not a click
+        _dragging = true;
+        _pressTile.Dragging = true;
+        _closeTimer?.Stop();
+        Header.Text = "Drop where it should go";
+    }
+
+    /// <summary>The pointer is at <paramref name="p"/> (measured from the icons' top left): move the dragged icon to that cell.</summary>
+    private void DragTo(Point p)
+    {
+        if (!_dragging || _pressTile == null) return;
+        int col = Math.Clamp((int)Math.Floor(p.X / _tileW), 0, _cols - 1), row = Math.Max(0, (int)Math.Floor(p.Y / _tileH));
+        int to = Math.Clamp(row * _cols + col, 0, _tiles.Count - 1);
+        int from = _tiles.IndexOf(_pressTile);
+        if (from < 0 || to == from) return;
+        _tiles.Move(from, to);
+        _reordered = true;
+    }
+
+    private void Tiles_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_dragging) e.Handled = true;
+        EndDrag();
+    }
+
+    private void Tiles_LostCapture(object sender, MouseEventArgs e)
+    {
+        if (_dragging && !Tiles.IsMouseCaptured) EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        var tile = _pressTile;
+        _pressTile = null;
+        if (!_dragging) return;
+        _dragging = false;
+        if (tile != null) tile.Dragging = false;
+        if (Tiles.IsMouseCaptured) Tiles.ReleaseMouseCapture();
+        Header.Text = Folder?.Name ?? "";
+        _quietUntil = Environment.TickCount64 + 250;   // letting go outside the card is not a click elsewhere
+        _outsideSince = -1;
+        if (!_reordered || Folder == null) return;
+        _reordered = false;
+        // the folder may have changed meanwhile (the settings window is a second place to edit it)
+        var order = _tiles.Select(t => t.Item).ToList();
+        if (order.Count != Folder.Items.Count || !order.All(Folder.Items.Contains)) return;
+        Folder.Items.Clear();
+        Folder.Items.AddRange(order);
+        if (Log.On) Log.Write($"folder '{Folder.Name}': icons put in a new order by dragging");
+        Reordered?.Invoke(Folder);
+    }
 
     private void Tile_Click(object sender, RoutedEventArgs e)
     {
@@ -393,6 +508,7 @@ internal partial class FlyoutWindow : Window
             return;
         }
         if (kind != ClickKind.Left) { CloseFlyout("after a double click"); return; }
+        if (!App.Config.CloseAfterClick) return;   // stays until a click elsewhere (or, opened by hover, until the pointer leaves)
 
         // stay a moment so a second click can become a double click
         _closeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Native.GetDoubleClickTime() + 80) };

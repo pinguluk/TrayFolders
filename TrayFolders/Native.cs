@@ -232,6 +232,17 @@ internal static class Native
 
     [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr hMon, int type, out uint dpiX, out uint dpiY);
 
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    /// <summary>Have Windows draw a window's title bar dark or light (Windows 10 20H1 and later).</summary>
+    public static void DarkTitleBar(IntPtr hwnd, bool dark)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int on = dark ? 1 : 0;
+        try { DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref on, sizeof(int)); }
+        catch { /* older Windows: the title bar stays as it is */ }
+    }
+
     // ---- gdi -------------------------------------------------------------------
     [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
     [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr hdc);

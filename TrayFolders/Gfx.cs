@@ -201,11 +201,14 @@ internal static class Gfx
     {
         var own = FolderIcons.Own(folder.Icon, size, lightTaskbar);
         IntPtr icon = own != null ? CreateHIcon(own) : IntPtr.Zero;
-        return icon != IntPtr.Zero ? icon : RenderFolderIcon(minis, size, lightTaskbar);
+        return icon != IntPtr.Zero ? icon : RenderFolderIcon(minis, size, lightTaskbar, App.Config.FolderIconStyle != "plain");
     }
 
-    /// <summary>Tray-sized folder icon: a soft tile holding up to four member icons. Caller owns the HICON.</summary>
-    public static IntPtr RenderFolderIcon(IReadOnlyList<ImageSource?> minis, int size, bool lightTaskbar)
+    /// <summary>
+    /// Tray-sized folder icon: up to four member icons, on a soft tile or (<paramref name="tile"/> false)
+    /// without one, which leaves the icons more room. Caller owns the HICON.
+    /// </summary>
+    public static IntPtr RenderFolderIcon(IReadOnlyList<ImageSource?> minis, int size, bool lightTaskbar, bool tile = true)
     {
         var pics = minis.Where(m => m != null).Take(4).ToList();
         double s = size;
@@ -219,23 +222,27 @@ internal static class Gfx
         using (var dc = dv.RenderOpen())
         {
             double radius = s * 0.24;
-            dc.DrawRoundedRectangle(fill, edge, new Rect(0.5, 0.5, s - 1, s - 1), radius, radius);
+            // an empty folder keeps its tile either way: three dots alone would hardly be seen
+            if (tile || pics.Count == 0) dc.DrawRoundedRectangle(fill, edge, new Rect(0.5, 0.5, s - 1, s - 1), radius, radius);
             if (pics.Count == 1)
             {
-                double side = Math.Round(s * 0.66);
+                double side = tile ? Math.Round(s * 0.66) : s;
                 double o = Math.Round((s - side) / 2);
                 dc.DrawImage(pics[0], new Rect(o, o, side, side));
             }
             else if (pics.Count > 1)
             {
-                double pad = Math.Max(2, Math.Round(s * 0.085));
-                double gap = Math.Max(1, Math.Round(s * 0.085));
+                double pad = tile ? Math.Max(2, Math.Round(s * 0.085)) : 0;
+                double gap = Math.Max(1, Math.Round(s * (tile ? 0.085 : 0.06)));
                 double cell = Math.Floor((s - 2 * pad - gap) / 2);
                 pad = Math.Floor((s - (2 * cell + gap)) / 2);
+                // without a tile there is nothing to fill: two icons sit in the middle, a third below them in the middle
+                double lift = !tile && pics.Count == 2 ? Math.Floor((cell + gap) / 2) : 0;
                 for (int i = 0; i < pics.Count; i++)
                 {
                     double x = pad + (i % 2) * (cell + gap);
-                    double y = pad + (i / 2) * (cell + gap);
+                    double y = pad + (i / 2) * (cell + gap) + lift;
+                    if (!tile && pics.Count == 3 && i == 2) x = Math.Floor((s - cell) / 2);
                     dc.DrawImage(pics[i], new Rect(x, y, cell, cell));
                 }
             }

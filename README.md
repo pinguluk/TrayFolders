@@ -46,11 +46,30 @@ Windows 10 is not supported: its tray works differently.
    the next icon straight away. A click anywhere else closes the folder.
 3. Right-click a folder icon for **Folder settings…** (the app's window, at that folder: name, icon,
    contents), **App settings…**, **Open on hover** and **Exit Tray Folders**.
-4. Tick **Hide grouped icons from the tray** so only the folder icons remain. This applies within a few
-   seconds.
+4. Tick **Hide grouped icons from the tray** (on the Settings page) so only the folder icons remain. This
+   applies within a few seconds.
+5. Put things in the order you like. In the app's window, drag a folder by the handle at its left to move it
+   up or down, and drag an icon to another place in its folder or onto another folder. In an open folder in
+   the tray you can drag an icon to another place as well. (The order of the folder icons in the tray itself
+   is kept by Windows: drag them there, like any tray icon.)
 
 Exiting the app puts the grouped icons back in the tray, in the places they had; the next start groups them
 again.
+
+### Settings and themes
+
+The window's **Settings** page (also reached with **App settings…** in a folder icon's menu):
+
+- **Theme**: Match Windows (light or dark as Windows is set, with the folder pop-up following the taskbar),
+  Light, Dark, Black, Midnight, Slate, Forest, Grape, Sand and Rose. The highlight colour is the theme's own
+  (your Windows accent colour for the first four), one of eight others, or any colour typed as `#RRGGBB`.
+- **Folder pop-up**: icon size (small to extra large), icons per row (automatic, or 1 to 8), each icon's name
+  under it, and whether a left click on an icon closes the folder.
+- **Folder icons in the tray**: automatic icons on a soft tile, or the icons alone.
+- **Behaviour**: open on hover and how long the pointer has to rest first, hide grouped icons, put the icons
+  back when the app exits, start with Windows.
+- **App categories** and **About**: see [Auto-group](#auto-group) and
+  [Your data](#your-data-and-removing-the-app).
 
 ### Folder icons
 
@@ -72,8 +91,15 @@ icons inside again, and the tooltip of the icon on its card says so.
 access, Network, Screenshots, Cloud, Dev tools, Media, Desktop tools, Hardware, and Other for apps it does not
 know. It first shows what it would do and changes nothing until you press OK.
 
-- It works from a table of well-known app names, matched against what each program says about itself (file
-  name, folder, description, product, company) and then the icon's title. Nothing leaves the machine.
+- It works from one shared list of well-known app names, [`categories.json`](TrayFolders/categories.json),
+  matched on your PC against what each program says about itself (file name, folder, description, product,
+  company) and then the icon's title. Nothing about your apps leaves the machine.
+- The list is built into the app. **Settings → App categories → Get the latest list from GitHub** fetches the
+  current one without waiting for a new version of the app.
+- **Edit my own list…** opens `%AppData%\TrayFolders\my-categories.json`, where you can add apps to a
+  category, make categories of your own, or name icons Auto-group should leave alone. Your list is asked
+  first. If an app is missing that other people have too, a pull request for the shared list helps everybody
+  (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - A new folder is only made for two or more icons; a single icon of a kind stays in the tray.
 - If you already have a folder for that kind (same name, or one you filled mostly with such apps), the icons
   are added to it instead.
@@ -88,8 +114,13 @@ know. It first shows what it would do and changes nothing until you press OK.
 
 ## Your data, and removing the app
 
-- Settings (your folders and options) are in `%AppData%\TrayFolders\settings.json`. Nothing else is stored,
-  and the app does not connect to the internet.
+- Settings (your folders and options) are in `%AppData%\TrayFolders\settings.json`. The same folder holds
+  `my-categories.json` if you made a category list of your own, and `categories.json` if you fetched a newer
+  shared list. Nothing else is stored.
+- The app goes online only when you press one of two buttons on the Settings page: **Get the latest list from
+  GitHub** downloads one file (the shared category list), and **Check for a newer version** asks GitHub for
+  the number of the newest release. Neither sends anything about your PC or your apps, and nothing is
+  installed or updated by itself.
 - To remove it: exit the app (that puts the icons back), untick **Start with Windows** first if you had
   ticked it, then delete the exe and the `%AppData%\TrayFolders` folder. If the app is gone and icons are
   still hidden, switch them on again under Settings → Personalization → Taskbar → Other system tray icons.
@@ -140,9 +171,13 @@ does to `TrayFolders.log` in the same folder. Delete `TrayFolders.debug` and res
 - The app's menu opens at the pointer, on top of the folder, so the folder steps behind it in the window
   order while it shows. A menu that is not an always-on-top window can be covered by the folder for up to
   about a tenth of a second before that happens.
-- A folder icon is drawn for the taskbar's colour at that time. After switching Windows between light and
-  dark it is drawn again when a folder next changes or the app restarts. The built-in symbols need Windows'
-  "Segoe Fluent Icons" or "Segoe MDL2 Assets" font; without them the folder shows the icons inside.
+- A folder icon is drawn for the taskbar's colour. When Windows switches between light and dark, the app
+  draws its icons and windows again. The built-in symbols need Windows' "Segoe Fluent Icons" or "Segoe MDL2
+  Assets" font; without them the folder shows the icons inside.
+- The order of the folder icons in the tray is Windows' own. Reordering folders in the app's window changes
+  the list there, not the tray.
+- Tray icons are drawn by their apps for the taskbar's colour. A theme whose pop-up is light over a dark
+  taskbar (or the other way round) therefore puts a small backdrop in the taskbar's tone behind each icon.
 - Through Explorer, a double click reaches the real icon as click, click, double click, and borrows the
   mouse pointer for a moment; a right click leaves the pointer at the real icon's place, where its menu
   opens. Direct clicks do neither.

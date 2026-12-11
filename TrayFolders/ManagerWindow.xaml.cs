@@ -29,9 +29,6 @@ internal sealed class Chip
 
 internal sealed class FolderCard
 {
-    private static readonly Brush PlainEdge = Frozen(0xE0, 0xE0, 0xE0), PlainFill = Brushes.White;
-    private static readonly Brush MarkedEdge = Frozen(0x00, 0x67, 0xC0), MarkedFill = Frozen(0xF3, 0xF8, 0xFD);
-
     public required Folder Folder { get; init; }
     public string Name => Folder.Name;
     public List<Chip> Items { get; init; } = new();
@@ -40,15 +37,34 @@ internal sealed class FolderCard
     public Visibility EmptyVisibility => Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>The folder whose "Folder settings" was chosen in the tray.</summary>
     public bool Marked { get; init; }
-    public Brush Edge => Marked ? MarkedEdge : PlainEdge;
-    public Brush Fill => Marked ? MarkedFill : PlainFill;
+    public Brush Edge => Themes.Brush(Marked ? "Accent" : "Edge");
+    public Brush Fill => Themes.Brush(Marked ? "AccentSoft" : "PanelBg");
+}
 
-    internal static Brush Frozen(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
+/// <summary>One theme on the settings page, drawn as a small picture of itself.</summary>
+internal sealed class ThemeChoice
+{
+    public required string Key { get; init; }
+    public string Name { get; init; } = "";
+    public string Tip { get; init; } = "";
+    public Brush Window { get; init; } = Brushes.Transparent;
+    public Brush Panel { get; init; } = Brushes.Transparent;
+    public Brush Edge { get; init; } = Brushes.Transparent;
+    public Brush Ink { get; init; } = Brushes.Transparent;
+    public Brush Accent { get; init; } = Brushes.Transparent;
+    /// <summary>The frame round the picture: the highlight colour for the theme in use.</summary>
+    public Brush Ring { get; init; } = Brushes.Transparent;
+}
+
+/// <summary>One highlight colour on the settings page. No <see cref="Hex"/>: the theme's own.</summary>
+internal sealed class AccentChoice
+{
+    public required string Hex { get; init; }
+    public string Name { get; init; } = "";
+    public Brush Fill { get; init; } = Brushes.Transparent;
+    public Brush Ring { get; init; } = Brushes.Transparent;
+    public string Mark { get; init; } = "";
+    public Brush MarkInk { get; init; } = Brushes.White;
 }
 
 /// <summary>One symbol in the icon picker.</summary>
@@ -60,10 +76,11 @@ internal sealed class IconChoice
     public Brush Fill { get; init; } = Brushes.Transparent;
 }
 
-/// <summary>Where folders are created and filled.</summary>
+/// <summary>The app's window: one page where folders are created and filled, one with the settings.</summary>
 internal partial class ManagerWindow : Window
 {
     private const string DragFormat = "TrayFolders.IconRows";
+    private const string FolderFormat = "TrayFolders.Folder", ChipFormat = "TrayFolders.Chip";
     private List<TrayRegEntry> _entries = new();
     private string _rowsSignature = "";
     private int _version;
@@ -75,19 +92,23 @@ internal partial class ManagerWindow : Window
     private System.Windows.Threading.DispatcherTimer? _recheck;
     private const int SettleMs = 6000;   // how long Explorer may take to move icons in or out of the ^ area
     private const int PreviewSize = 24;  // the folder preview, in device-independent pixels
-    private static readonly Brush ChosenFill = FolderCard.Frozen(0xD6, 0xE8, 0xF8);
+    private static Brush ChosenFill => Themes.Brush("ChosenFill");
     private string? _markedId;           // the folder opened with "Folder settings"
     private bool _reveal;                // scroll to it once its card exists
     private Folder? _iconFolder;         // the folder the icon picker is open for
+    private bool _syncing;               // the controls are being set from the settings, not by the user
+    private object? _pressed;            // the folder card or chip the mouse button went down on (a drag may follow)
+    private Point _pressedAt;
+    private bool _updateFound;           // "Check for a newer version" found one
 
     public ManagerWindow()
     {
         InitializeComponent();
-        var cfg = App.Config;
-        HoverBox.IsChecked = cfg.OpenOnHover;
-        HideBox.IsChecked = cfg.HideGrouped;
-        try { AutostartBox.IsChecked = Autostart.IsEnabled; } catch { }
+        SyncOptions();
+        VersionText.Text = $"Tray Folders {AppInfo.Version}";
+        ShowCategories();
         _loading = false;
+        SourceInitialized += (_, _) => ApplyTitleBar();
         Loaded += (_, _) => Reload();
         Activated += (_, _) =>
         {
@@ -160,6 +181,7 @@ internal partial class ManagerWindow : Window
         }
 
         int size = PreviewPixels();
+        bool light = Gfx.TaskbarIsLight();   // the previews sit on a backdrop in the taskbar's tone
         var cards = cfg.Folders.Select(f =>
         {
             var pics = f.Items.Select(i => Gfx.PictureFor(i, entries)).ToList();
@@ -167,7 +189,7 @@ internal partial class ManagerWindow : Window
             {
                 Folder = f,
                 Marked = f.Id == _markedId,
-                Preview = Preview(Gfx.FolderIcon(f, pics, size, lightTaskbar: false)),   // shown on a dark tile, like the taskbar
+                Preview = Preview(Gfx.FolderIcon(f, pics, size, light)),
                 IconTip = IconTip(f, size),
                 Items = f.Items.Select((i, n) =>
                 {
@@ -200,10 +222,12 @@ internal partial class ManagerWindow : Window
 
     /// <summary>
     /// "Folder settings" in a folder's tray menu: show that folder's card (name, icon, contents), marked.
-    /// Without a folder ("App settings") no card is marked.
+    /// "App settings": the settings page, and no card is marked.
     /// </summary>
-    internal void Select(Folder? folder)
+    internal void Select(Folder? folder, bool settings = false)
     {
+        if (settings) SettingsTab.IsChecked = true;
+        else if (folder != null) FoldersTab.IsChecked = true;
         if (folder == null && _markedId == null) return;
         _markedId = folder?.Id;
         _reveal = folder != null;
@@ -298,8 +322,19 @@ internal partial class ManagerWindow : Window
             Reload();
         };
         _recheck.Start();
+        ReportSaveProblem();
+    }
+
+    private void ReportSaveProblem()
+    {
         if (AppConfig.SaveError != null)
-            Say($"Your folders could not be saved to {AppConfig.FilePath} and will be lost when the app closes: {AppConfig.SaveError}");
+            Say($"Your folders and settings could not be saved to {AppConfig.FilePath} and will be lost when the app closes: {AppConfig.SaveError}");
+    }
+
+    private static void Tell(TextBlock where, string? text)
+    {
+        where.Text = text ?? "";
+        where.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void Say(string? text)
@@ -445,7 +480,8 @@ internal partial class ManagerWindow : Window
         bool file = FolderIcons.IsFile(spec);
 
         IconAutoButton.Background = symbol == null && !file ? ChosenFill : Brushes.Transparent;
-        IconAutoPreview.Source = Preview(Gfx.RenderFolderIcon(card.Items.Select(c => c.Picture).ToList(), PreviewPixels(), lightTaskbar: false));
+        IconAutoPreview.Source = Preview(Gfx.RenderFolderIcon(card.Items.Select(c => c.Picture).ToList(), PreviewPixels(),
+                                                               Gfx.TaskbarIsLight(), App.Config.FolderIconStyle != "plain"));
         IconChoices.ItemsSource = FolderIcons.List
             .Select(i => new IconChoice { Icon = i, Fill = ReferenceEquals(i, symbol) ? ChosenFill : Brushes.Transparent }).ToList();
         IconFileButton.Background = file ? ChosenFill : Brushes.Transparent;
@@ -535,18 +571,143 @@ internal partial class ManagerWindow : Window
         return d as T;
     }
 
+    // ---- drag a folder, or an icon in a folder, to another place ----
+    //
+    // A folder is dragged by the handle on its card and lands before or after another folder. An icon is dragged
+    // by its chip: onto another chip it lands before or after that one (in the same folder or another), onto a
+    // card it goes to the end of that folder. While dragging, the element under the pointer carries "before" or
+    // "after" in its Tag, and the XAML draws the mark from that.
+
+    private void Grip_MouseDown(object sender, MouseButtonEventArgs e) => Press(sender, e);
+
+    private void Chip_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (FindParent<Button>(e.OriginalSource as DependencyObject) != null) return;   // the ✕ is a button of its own
+        Press(sender, e);
+    }
+
+    private void Press(object sender, MouseButtonEventArgs e)
+    {
+        _pressed = (sender as FrameworkElement)?.DataContext;
+        _pressedAt = e.GetPosition(this);
+        (sender as UIElement)?.CaptureMouse();   // so the move that starts the drag is seen even if it leaves the element
+    }
+
+    private void Drag_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        _pressed = null;
+        (sender as UIElement)?.ReleaseMouseCapture();
+    }
+
+    private void Grip_MouseMove(object sender, MouseEventArgs e) => MaybeDrag(sender, e, FolderFormat);
+    private void Chip_MouseMove(object sender, MouseEventArgs e) => MaybeDrag(sender, e, ChipFormat);
+
+    private void MaybeDrag(object sender, MouseEventArgs e, string format)
+    {
+        if (_pressed == null || sender is not FrameworkElement element) return;
+        if (e.LeftButton != MouseButtonState.Pressed || !ReferenceEquals(_pressed, element.DataContext))
+        {
+            _pressed = null;
+            element.ReleaseMouseCapture();
+            return;
+        }
+        var p = e.GetPosition(this);
+        if (Math.Abs(p.X - _pressedAt.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(p.Y - _pressedAt.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        object item = _pressed;
+        _pressed = null;
+        element.ReleaseMouseCapture();
+        DragDrop.DoDragDrop(element, new DataObject(format, item), DragDropEffects.Move);
+    }
+
+    /// <summary>Which half of an element the pointer is over: "before" (top or left) or "after".</summary>
+    private static string Side(FrameworkElement over, DragEventArgs e, bool vertical)
+    {
+        var p = e.GetPosition(over);
+        return (vertical ? p.Y < over.ActualHeight / 2 : p.X < over.ActualWidth / 2) ? "before" : "after";
+    }
+
+    private void Drop_Leave(object sender, DragEventArgs e) => ((FrameworkElement)sender).Tag = null;
+
+    /// <summary>Dragging near the top or bottom of the folder list scrolls it.</summary>
+    private void FolderScroll_DragOver(object sender, DragEventArgs e)
+    {
+        double y = e.GetPosition(FolderScroll).Y;
+        if (y < 36) FolderScroll.ScrollToVerticalOffset(FolderScroll.VerticalOffset - 14);
+        else if (y > FolderScroll.ActualHeight - 36) FolderScroll.ScrollToVerticalOffset(FolderScroll.VerticalOffset + 14);
+    }
+
     private void Folder_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Copy : DragDropEffects.None;
+        var card = (FrameworkElement)sender;
         e.Handled = true;
+        if (e.Data.GetDataPresent(DragFormat)) e.Effects = DragDropEffects.Copy;
+        else if (e.Data.GetDataPresent(ChipFormat)) e.Effects = DragDropEffects.Move;
+        else if (e.Data.GetData(FolderFormat) is FolderCard dragged && card.DataContext is FolderCard over)
+        {
+            e.Effects = DragDropEffects.Move;
+            card.Tag = ReferenceEquals(dragged.Folder, over.Folder) ? null : Side(card, e, vertical: true);
+        }
+        else e.Effects = DragDropEffects.None;
     }
 
     private void Folder_Drop(object sender, DragEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is FolderCard card &&
-            e.Data.GetData(DragFormat) is List<IconRow> rows)
-            AddToFolder(card.Folder, rows);
         e.Handled = true;
+        var element = (FrameworkElement)sender;
+        element.Tag = null;
+        if (element.DataContext is not FolderCard card) return;
+        if (e.Data.GetData(DragFormat) is List<IconRow> rows) AddToFolder(card.Folder, rows);
+        else if (e.Data.GetData(ChipFormat) is Chip chip) MoveItem(chip, card.Folder, null, after: true);
+        else if (e.Data.GetData(FolderFormat) is FolderCard dragged)
+            MoveFolder(dragged.Folder, card.Folder, after: Side(element, e, vertical: true) == "after");
+    }
+
+    private void Chip_DragOver(object sender, DragEventArgs e)
+    {
+        // anything but an icon of a folder is for the card underneath: leave the event to it
+        if (e.Data.GetData(ChipFormat) is not Chip dragged || sender is not FrameworkElement { DataContext: Chip over } chip) return;
+        e.Handled = true;
+        e.Effects = DragDropEffects.Move;
+        chip.Tag = ReferenceEquals(dragged.Item, over.Item) ? null : Side(chip, e, vertical: false);
+    }
+
+    private void Chip_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(ChipFormat) is not Chip dragged || sender is not FrameworkElement { DataContext: Chip over } chip) return;
+        e.Handled = true;
+        chip.Tag = null;
+        if (!ReferenceEquals(dragged.Item, over.Item))
+            MoveItem(dragged, over.Folder, over.Item, after: Side(chip, e, vertical: false) == "after");
+    }
+
+    /// <summary>Put a folder's icon next to another icon (or, without one, at the end) of the same or another folder.</summary>
+    private void MoveItem(Chip moved, Folder to, FolderItem? next, bool after)
+    {
+        var folders = App.Config.Folders;
+        var from = moved.Folder;
+        int was = from.Items.IndexOf(moved.Item);
+        if (was < 0 || !folders.Contains(from) || !folders.Contains(to)) return;   // changed while it was dragged
+        from.Items.RemoveAt(was);
+        int at = next != null ? to.Items.IndexOf(next) : -1;
+        at = at < 0 ? to.Items.Count : at + (after ? 1 : 0);
+        to.Items.Insert(at, moved.Item);
+        if (ReferenceEquals(from, to) && at == was) return;
+        Say(null);
+        Changed();
+    }
+
+    private void MoveFolder(Folder moved, Folder next, bool after)
+    {
+        var folders = App.Config.Folders;
+        int was = folders.IndexOf(moved);
+        if (was < 0 || ReferenceEquals(moved, next) || !folders.Contains(next)) return;
+        folders.RemoveAt(was);
+        int at = folders.IndexOf(next) + (after ? 1 : 0);
+        folders.Insert(at, moved);
+        if (at == was) return;
+        Say(null);
+        Changed();
     }
 
     // ---- options ----
@@ -556,11 +717,221 @@ internal partial class ManagerWindow : Window
         if (!_loading && IsLoaded) Reload();
     }
 
-    /// <summary>An option was changed elsewhere (the tray menu): show its new state.</summary>
+    private void Tab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (FoldersPage == null || SettingsPage == null) return;   // still being built
+        bool settings = SettingsTab.IsChecked == true;
+        FoldersPage.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        SettingsPage.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        IconPopup.IsOpen = false;
+        if (settings) ShowCategories();
+    }
+
+    /// <summary>Show the settings as they are (at the start, and when one was changed elsewhere: the tray menu).</summary>
     internal void SyncOptions()
     {
-        HoverBox.IsChecked = App.Config.OpenOnHover;
-        HideBox.IsChecked = App.Config.HideGrouped;
+        var cfg = App.Config;
+        _syncing = true;
+        try
+        {
+            HoverBox.IsChecked = cfg.OpenOnHover;
+            HideBox.IsChecked = cfg.HideGrouped;
+            RestoreBox.IsChecked = cfg.RestoreOnExit;
+            NamesBox.IsChecked = cfg.ShowNames;
+            CloseBox.IsChecked = cfg.CloseAfterClick;
+            try { AutostartBox.IsChecked = Autostart.IsEnabled; } catch { }
+            Pick(IconSizeSeg, cfg.IconSize.ToString());
+            Pick(ColumnsSeg, cfg.Columns.ToString());
+            Pick(IconStyleSeg, cfg.FolderIconStyle);
+            Pick(HoverSeg, cfg.HoverDelayMs.ToString());
+            HoverSeg.IsEnabled = cfg.OpenOnHover;
+            HoverSeg.Opacity = cfg.OpenOnHover ? 1 : 0.5;
+            ShowThemes();
+        }
+        finally { _syncing = false; }
+    }
+
+    private static void Pick(Panel choices, string value)
+    {
+        foreach (var b in choices.Children.OfType<RadioButton>()) b.IsChecked = b.Tag as string == value;
+    }
+
+    private static Brush Frozen(Color c)
+    {
+        var brush = new SolidColorBrush(c);
+        brush.Freeze();
+        return brush;
+    }
+
+    private void ShowThemes()
+    {
+        var cfg = App.Config;
+        string chosen = (Themes.Find(cfg.Theme) ?? Themes.List[0]).Key;
+        ThemeChoices.ItemsSource = Themes.List.Select(t =>
+        {
+            var look = Themes.Resolve(t.Key);   // "Match Windows" is shown as what it is right now
+            return new ThemeChoice
+            {
+                Key = t.Key,
+                Name = t.Name,
+                Tip = t.Key == Themes.System ? "Light or dark, whichever Windows is set to" : $"The {t.Name} theme",
+                Window = Frozen(Themes.Parse(look.Window)),
+                Panel = Frozen(Themes.Parse(look.Panel)),
+                Edge = Frozen(Themes.Parse(look.Edge)),
+                Ink = Frozen(Themes.Parse(look.Ink)),
+                Accent = Frozen(Themes.OwnAccent(look)),
+                Ring = Themes.Brush(t.Key == chosen ? "Accent" : "Edge"),
+            };
+        }).ToList();
+
+        Color own = Themes.OwnAccent(Themes.Resolve(cfg.Theme));
+        bool custom = Themes.IsColor(cfg.Accent);
+        Color now = custom ? Themes.Parse(cfg.Accent) : own;
+        var accents = new List<AccentChoice>
+        {
+            new()
+            {
+                Hex = "", Name = "The theme's own", Fill = Frozen(own), Mark = "A",
+                MarkInk = Themes.Luma(own) > 0.18 ? Brushes.Black : Brushes.White,
+                Ring = custom ? Brushes.Transparent : Themes.Brush("Ink"),
+            },
+        };
+        accents.AddRange(Themes.Accents.Select(a => new AccentChoice
+        {
+            Hex = a.Hex, Name = a.Name, Fill = Frozen(Themes.Parse(a.Hex)),
+            Ring = custom && Themes.Parse(a.Hex) == now ? Themes.Brush("Ink") : Brushes.Transparent,
+        }));
+        AccentChoices.ItemsSource = accents;
+        AccentHex.Text = custom ? cfg.Accent : "";
+    }
+
+    private void ApplyTitleBar() =>
+        Native.DarkTitleBar(new System.Windows.Interop.WindowInteropHelper(this).Handle, Themes.Current.Dark);
+
+    /// <summary>The theme changed (here, or Windows went from light to dark): redraw what was drawn for the old one.</summary>
+    internal void LookChanged()
+    {
+        ApplyTitleBar();
+        _syncing = true;
+        try { ShowThemes(); }
+        finally { _syncing = false; }
+        if (IsLoaded) Reload();
+    }
+
+    private void LookSettingChanged()
+    {
+        App.Instance.ConfigChanged();   // saves, and puts the new colours in place
+        LookChanged();
+        ReportSaveProblem();
+    }
+
+    private void Theme_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ThemeChoice choice || App.Config.Theme == choice.Key) return;
+        App.Config.Theme = choice.Key;
+        LookSettingChanged();
+    }
+
+    private void Accent_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not AccentChoice choice || App.Config.Accent == choice.Hex) return;
+        App.Config.Accent = choice.Hex;
+        LookSettingChanged();
+    }
+
+    /// <summary>A colour of the user's own, typed as #RRGGBB (the # may be left out). Empty: the theme's own.</summary>
+    private void CommitAccentHex()
+    {
+        if (_syncing) return;
+        string text = AccentHex.Text.Trim();
+        if (text.Length > 0 && !Themes.IsColor(text)) text = "#" + text.TrimStart('#');
+        if (text.Length > 0 && !Themes.IsColor(text)) { AccentHex.Text = App.Config.Accent; return; }   // not a colour: as it was
+        if (text == App.Config.Accent) return;
+        App.Config.Accent = text;
+        LookSettingChanged();
+    }
+
+    private void AccentHex_LostFocus(object sender, RoutedEventArgs e) => CommitAccentHex();
+
+    private void AccentHex_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        CommitAccentHex();
+        e.Handled = true;
+    }
+
+    /// <summary>One of a row of choices was picked (icon size, icons per row, ...).</summary>
+    private void Seg_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _syncing || sender is not RadioButton { Tag: string value } choice) return;
+        var cfg = App.Config;
+        switch (choice.GroupName)
+        {
+            case "IconSize": cfg.IconSize = int.Parse(value); break;
+            case "Columns": cfg.Columns = int.Parse(value); break;
+            case "Hover": cfg.HoverDelayMs = int.Parse(value); break;
+            case "IconStyle": cfg.FolderIconStyle = value; break;
+            default: return;
+        }
+        App.Instance.ConfigChanged();
+        if (choice.GroupName == "IconStyle") Reload();   // the folder cards show the icon
+        ReportSaveProblem();
+    }
+
+    // ---- app categories, about ----
+
+    private void ShowCategories()
+    {
+        var table = Categories.Reload();
+        var names = table.Rules.Select(r => r.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        CategoryInfo.Text =
+            $"{names.Count} categories, {table.Names} app names. The list is from {table.Updated}" +
+            (table.Downloaded ? ", fetched from GitHub." : ", as built into this version.") +
+            (table.OwnProblem != null ? $" Your own list can't be read ({table.OwnProblem}), so it is not used."
+             : table.OwnNames > 0 ? $" Your own list adds {table.OwnNames}." : "");
+        CategoryNames.Text = string.Join("  ·  ", names);
+    }
+
+    private async void CategoryUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        CategoryUpdateButton.IsEnabled = false;
+        Tell(CategoryStatus, "Asking GitHub…");
+        try { Tell(CategoryStatus, await Categories.UpdateFromGitHub()); }
+        finally { CategoryUpdateButton.IsEnabled = true; }
+        ShowCategories();
+    }
+
+    private void CategoryEdit_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Categories.EnsureOwnFile();
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{Categories.OwnPath}\"") { UseShellExecute = true });
+            Tell(CategoryStatus, $"Opened {Categories.OwnPath}. Save it, then press Auto-group: the file is read again each time.");
+        }
+        catch (Exception ex) { Tell(CategoryStatus, $"Couldn't open {Categories.OwnPath}: {ex.Message}"); }
+    }
+
+    private void CategoryPage_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.CategoriesPage);
+    private void ProjectPage_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.RepoUrl);
+    private void ReportProblem_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.IssuesUrl);
+
+    private async void UpdateCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updateFound) { AppInfo.Open(AppInfo.ReleasesUrl); return; }
+        UpdateButton.IsEnabled = false;
+        Tell(UpdateStatus, "Asking GitHub…");
+        try
+        {
+            var (text, newer) = await Categories.CheckForUpdate();
+            Tell(UpdateStatus, text);
+            if (newer)
+            {
+                _updateFound = true;
+                UpdateButton.Content = "Open the download page";
+            }
+        }
+        finally { UpdateButton.IsEnabled = true; }
     }
 
     private void Option_Click(object sender, RoutedEventArgs e)
@@ -569,6 +940,11 @@ internal partial class ManagerWindow : Window
         var cfg = App.Config;
         cfg.OpenOnHover = HoverBox.IsChecked == true;
         cfg.HideGrouped = HideBox.IsChecked == true;
+        cfg.RestoreOnExit = RestoreBox.IsChecked == true;
+        cfg.ShowNames = NamesBox.IsChecked == true;
+        cfg.CloseAfterClick = CloseBox.IsChecked == true;
+        HoverSeg.IsEnabled = cfg.OpenOnHover;
+        HoverSeg.Opacity = cfg.OpenOnHover ? 1 : 0.5;
         try
         {
             bool want = AutostartBox.IsChecked == true;

@@ -14,9 +14,18 @@ Open an issue and include:
 
 ## Adding an app to Auto-group
 
-The table of app names is in `TrayFolders/Categorizer.cs`. A pull request that adds a well-known app to a
-category, with the keyword that matches it, is welcome. Keep keywords specific enough not to catch unrelated
-apps (`=word` matches a whole word only).
+The list of app names is one file, [`TrayFolders/categories.json`](TrayFolders/categories.json). It is built
+into the app, and the app can fetch the current copy from this repository when the user asks, so a merged
+change reaches people without a new release.
+
+A pull request that adds a well-known app to a category is welcome:
+
+- add a lower-case keyword to the category's `apps`. A plain keyword matches at the start of a word (`steam`
+  also finds `steamwebhelper`), `=word` must be a whole word, `*text` may sit anywhere (`*vpn` finds
+  `nordvpn`). Keep it specific enough not to catch unrelated apps
+- categories are checked in order and the first hit wins
+- set `updated` to the day of the change (`yyyy-MM-dd`): a fetched list only replaces an older one
+- say in the pull request which program it is for, and what its exe is called
 
 ## Code changes
 

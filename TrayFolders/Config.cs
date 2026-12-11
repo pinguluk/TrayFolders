@@ -34,6 +34,26 @@ internal sealed class AppConfig
     /// <summary>Leaving the app puts the icons it hid back in the tray; the next start hides them again.</summary>
     public bool RestoreOnExit { get; set; } = true;
     public uint NextUid { get; set; } = 100;
+
+    // ---- how it looks ----
+    /// <summary>A key from <see cref="Themes.List"/>; "system" follows Windows.</summary>
+    public string Theme { get; set; } = Themes.System;
+    /// <summary>The highlight colour as "#RRGGBB"; empty: the theme's own (Windows' accent for the plain themes).</summary>
+    public string Accent { get; set; } = "";
+    /// <summary>Icon size in the folder pop-up, in device-independent pixels: 16, 20, 24 or 32.</summary>
+    public int IconSize { get; set; } = 16;
+    /// <summary>Icons per row in the pop-up; 0: as many as make it roughly square, six at most.</summary>
+    public int Columns { get; set; }
+    /// <summary>Show each icon's name under it in the pop-up.</summary>
+    public bool ShowNames { get; set; }
+    /// <summary>A folder icon made from the icons inside: "tile" puts them on a soft tile, "plain" leaves the tile out.</summary>
+    public string FolderIconStyle { get; set; } = "tile";
+
+    // ---- how it behaves ----
+    /// <summary>How long the pointer has to rest on a folder icon before it opens (open on hover).</summary>
+    public int HoverDelayMs { get; set; } = 170;
+    /// <summary>A left click on an icon in a folder closes the folder afterwards.</summary>
+    public bool CloseAfterClick { get; set; } = true;
     /// <summary>Tooltip patterns seen for a registry key; lets us recognise icons whose tooltip changes.</summary>
     public Dictionary<string, List<string>> LearnedNames { get; set; } = new();
     /// <summary>Registry keys this app switched to "hidden", so they can be switched back.</summary>
@@ -58,10 +78,26 @@ internal sealed class AppConfig
         try
         {
             if (File.Exists(FilePath))
-                return JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath)) ?? new AppConfig();
+                return (JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath)) ?? new AppConfig()).Tidy();
         }
         catch { /* corrupt config → start fresh, the old file is overwritten on next save */ }
         return new AppConfig();
+    }
+
+    /// <summary>A settings file can be edited by hand: bring every value back into what the app can draw.</summary>
+    public AppConfig Tidy()
+    {
+        if (Themes.Find(Theme) == null) Theme = Themes.System;
+        if (!Themes.IsColor(Accent)) Accent = "";
+        IconSize = new[] { 16, 20, 24, 32 }.OrderBy(s => Math.Abs(s - IconSize)).First();
+        Columns = Math.Clamp(Columns, 0, 8);
+        if (FolderIconStyle != "plain") FolderIconStyle = "tile";
+        HoverDelayMs = Math.Clamp(HoverDelayMs, 0, 2000);
+        Folders ??= new();
+        LearnedNames ??= new();
+        HiddenKeys ??= new();
+        ClickLayouts ??= new();
+        return this;
     }
 
     public void Save()
