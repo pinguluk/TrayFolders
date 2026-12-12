@@ -584,6 +584,9 @@
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
+                                                <!-- security software in this folder, by name: it can be clicked here and is never hidden -->
+                                                <TextBlock Style="{StaticResource Note}" Margin="2,8,0,0" Text="{Binding SecurityNote}"
+                                                           Visibility="{Binding SecurityVisibility}"/>
                                                 <TextBlock Text="Empty. Add icons from the list on the left." Foreground="{DynamicResource InkSoft}"
                                                            Margin="2,10,0,2" Visibility="{Binding EmptyVisibility}"/>
                                             </StackPanel>

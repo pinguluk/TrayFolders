@@ -7,6 +7,10 @@ tray) through UI Automation, briefly makes Explorer's hidden-icons flyout transp
 regions to recognise icons, sends window messages to other programs' tray icons, and, while a folder is open,
 listens for mouse button presses system-wide so that a click elsewhere closes the folder.
 
+Security software itself is left alone, so that its warnings stay in view: Auto-group never puts it in a
+folder, its icons are never hidden, and it is never sent a message. That is a fixed list of product names
+in the app; it does not depend on which security software is installed.
+
 During development, Bitdefender's **Advanced Threat Defense** classed the app as malware about ten seconds
 after the first forwarded click, killed it and quarantined the exe together with its settings file. An
 exception for the exe's full path (Protection → Advanced Threat Defense → Settings → Manage exceptions)
@@ -102,6 +106,11 @@ does to `TrayFolders.log` in the same folder. Delete `TrayFolders.debug` and res
   during those seconds.
 - Asking makes the grouped programs register their icons again. Wallpaper Engine creates a new hidden window
   each time; Electron apps remove and re-add their icon.
+- A program that runs with higher rights than the app (as administrator, or as a system service) usually
+  cannot be reached directly: Windows does not pass the app's messages on to it. Clicks on its icon then go
+  through Explorer.
+- Icons of security software stay in the tray even when they are in a folder, and a click on one in a
+  folder always goes through Explorer.
 - The first right click on an icon with an assumed layout can take up to a second longer when the first
   layout tried is the wrong one. If such a program showed its menu from a different process, the app would not
   see the reaction and would repeat the click through Explorer.

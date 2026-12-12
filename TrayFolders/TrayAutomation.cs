@@ -321,7 +321,7 @@ internal static class TrayAutomation
             Gate.Release();
             // this click took the long way: ask the app again in a moment, so that the next one need not
             if (channel == null)
-                Task.Delay(2500).ContinueWith(_ => TrayChannels.LearnAsync(new[] { item.ExePath }, againAfterMs: 30_000));
+                Task.Delay(2500).ContinueWith(_ => TrayChannels.LearnAsync(new[] { item }, againAfterMs: 30_000));
         }
     }
 

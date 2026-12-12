@@ -43,6 +43,18 @@ version starts with 0, anything may still change.
 - At the first start, a card on the Folders page says what the app changes in Windows and how to undo it.
   The README and "How it works" no longer say that the app changes nothing in Windows or that nothing is
   lost after a kill: they list what is changed and the ways back, the one by hand included
+- Security software (antivirus, endpoint protection) is left alone. Auto-group never puts it in a folder.
+  If you put its icon in a folder yourself, you can click it there, but it is never hidden from the tray,
+  and the folder's card says so. The app never asks such a program about its icon and never sends it a
+  click: a click on it in a folder goes through Explorer. Which programs count is a fixed list of product
+  names in the app that no category list can change. In `categories.json` the antivirus names moved from
+  "Security" to the leave-alone list; password managers stay in "Security"
+- The app no longer tries every private message number on a program that runs with higher rights than it
+  does (as administrator or as a system service) to find the one Windows lets through. Clicks on such an
+  icon now go through Explorer, unless the program refreshes its icon while the app is listening
+- The self-contained download is no longer one compressed file that unpacks the .NET runtime's DLLs into a
+  temporary folder when it starts. The zip now holds `TrayFolders.exe` with those DLLs next to it, as
+  ordinary files; keep them together in one folder. The small download is unchanged
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

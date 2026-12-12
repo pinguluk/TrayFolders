@@ -3,7 +3,7 @@
 # Then: pwsh -NoProfile -File tests\offscreen.ps1    (about a minute; the last line says how many checks failed)
 # No click is sent and nothing is shown on screen: windows sit far outside it, or are only laid out in memory.
 # The app saves its settings while this runs: into a test folder of its own (AppConfig.DirOverride), and the
-# registry values it writes go to a test key: Windows' ^ arrow (TrayChevron.KeyPath) and, in parts H and J, made-up
+# registry values it writes go to a test key: Windows' ^ arrow (TrayChevron.KeyPath) and, in parts H, J and K, made-up
 # icon records (TrayRegistry.Root). Both are removed at the end. The user's settings.json and the real arrow switch are
 # never read or written; the real icon records are read (for their pictures) and never written.
 param([string]$Dll = (Join-Path $PSScriptRoot '..\TrayFolders\bin\Release\net8.0-windows\win-x64\TrayFolders.dll'),
@@ -90,7 +90,9 @@ try {
 # ---------- A. categories ----------
 "== A. categories"
 $table = $catsT.GetProperty('Current', $BF).GetValue($null)
-Check "built-in list: $($table.Rules.Count) categories, $($table.Names) app names, dated $($table.Updated), downloaded=$($table.Downloaded)" ($table.Rules.Count -eq 12 -and $table.Names -eq 285 -and -not $table.Downloaded)
+# 285 names until the 13 antivirus names moved from "Security" to the leave-alone list
+Check "built-in list: $($table.Rules.Count) categories, $($table.Names) app names, $($table.LeaveAlone.Count) left alone, dated $($table.Updated), downloaded=$($table.Downloaded)" `
+  ($table.Rules.Count -eq 12 -and $table.Names -eq 272 -and $table.LeaveAlone.Count -eq 18 -and -not $table.Downloaded)
 $cat = $catzT.GetMethod('CategoryOf', $BF, $null, [Type[]]@([string], [string], [string]), $null)
 $expect = [ordered]@{ 'C:\Program Files (x86)\Steam\steam.exe|Steam' = 'Games'; 'C:\Apps\Discord\Discord.exe|Discord' = 'Chat'
   'C:\Program Files\NordVPN\NordVPN.exe|NordVPN' = 'Network'; 'C:\Apps\ShareX\ShareX.exe|ShareX' = 'Screenshots'
@@ -1365,6 +1367,125 @@ finally {
   $refuseF.SetValue($null, $null); $rootF.SetValue($null, $realRoot)
   $startNoticeP.SetValue($null, $null); $noticeP.SetValue($null, $null)
 }
+
+# ---------- K. security software is left alone ----------
+"== K. security software is left alone"
+# A fixed list of product names in the app (Categorizer.SecuritySoftware) says which icons these are. The paths are
+# made up and do not exist, so only the file name, its two folders and the icon's title are compared.
+$isSec = $catzT.GetMethod('IsSecuritySoftware', $BF, $null, [Type[]]@([string], [string]), $null)
+$secYes = [ordered]@{ 'ESET' = 'C:\TrayFoldersTest\ESET\ESET Security\ecmds.exe|ESET Security'; 'AVG' = 'C:\TrayFoldersTest\AVG\Antivirus\AVGUI.exe|AVG Antivirus'
+  'Kaspersky' = 'C:\TrayFoldersTest\Kaspersky Lab\Kaspersky 21\avpui.exe|'; 'Sophos' = 'C:\TrayFoldersTest\Sophos\Endpoint\SophosUI.exe|'
+  'Windows Security' = 'C:\TrayFoldersTest\SecurityHealthSystray.exe|Windows Security notification icon'; 'Defender' = 'C:\TrayFoldersTest\Windows Defender\MSASCuiL.exe|' }
+$secNo = [ordered]@{ 'preset' = 'C:\TrayFoldersTest\Presets\presetmanager.exe|Preset Manager'; 'avgas' = 'C:\TrayFoldersTest\Avgas\avgas.exe|Avgas Fuel Log'
+  'reset' = 'C:\TrayFoldersTest\Tools\netreset.exe|Network Reset'; 'a password manager' = 'C:\TrayFoldersTest\1Password\1Password.exe|1Password'
+  'a game launcher' = 'C:\TrayFoldersTest\Steam\steam.exe|Steam' }
+function Sec($pair) { $p, $t = $pair -split '\|'; [bool](Call $isSec $null @($p, $t)) }
+$found = @($secYes.Keys | Where-Object { Sec $secYes[$_] }); $wrong = @($secNo.Keys | Where-Object { Sec $secNo[$_] })
+Check "security software found by name, at the start of a word or as a whole word: $($found -join ', ') ($($found.Count) of $($secYes.Count)); look-alikes and other apps taken for it: [$($wrong -join ', ')] (tried: $($secNo.Keys -join ', '))" `
+  ($found.Count -eq $secYes.Count -and $wrong.Count -eq 0)
+
+# Auto-group leaves it in the tray, also when the user's own list or a downloaded one puts it in a category
+$entT = T 'TrayRegEntry'
+function Reg-Entry($key, $exe, $tip) { $e = [Activator]::CreateInstance($entT); foreach ($kv in @(@('Key', $key), @('ExePath', $exe), @('Tooltip', $tip))) { $entT.GetProperty($kv[0]).SetValue($e, $kv[1]) }; $e }
+$icons = [Activator]::CreateInstance([System.Collections.Generic.List`1].MakeGenericType($entT))
+foreach ($x in @(@('k1', 'C:\TrayFoldersTest\Steam\steam.exe', 'Steam'), @('k2', 'C:\TrayFoldersTest\Epic Games\EpicGamesLauncher.exe', 'Epic Games Launcher'),
+                 @('k3', 'C:\TrayFoldersTest\ESET\ESET Security\ecmds.exe', 'ESET Security'), @('k4', 'C:\TrayFoldersTest\Sophos\Endpoint\SophosUI.exe', 'Sophos Endpoint'),
+                 @('k5', 'C:\TrayFoldersTest\Kaspersky Lab\avpui.exe', 'Kaspersky'), @('k6', 'C:\TrayFoldersTest\1Password\1Password.exe', '1Password'),
+                 @('k7', 'C:\TrayFoldersTest\Bitwarden\Bitwarden.exe', 'Bitwarden'))) { $icons.Add((Reg-Entry $x[0] $x[1] $x[2])) }
+$noFolders = [Activator]::CreateInstance([System.Collections.Generic.List`1].MakeGenericType($folderT))
+$planM = M $catzT 'Plan'
+function Plan-Text { $p = Call $planM $null @($icons, $noFolders)
+  ((@($p.Folders) | ForEach-Object { "$($_.Folder)[" + ((@($_.Icons) | ForEach-Object Title) -join ', ') + ']' }) -join ' ') + ' left[' + ((@($p.Left) | ForEach-Object Title) -join ', ') + ']' }
+$wantPlan = 'Security[1Password, Bitwarden] Games[Steam, Epic Games Launcher] left[ESET Security, Sophos Endpoint, Kaspersky]'
+$plain = Plan-Text
+Check "Auto-group with three antivirus icons, two password managers and two game launchers: $plain" ($plain -eq $wantPlan)
+$downloaded = Join-Path $dataDir 'categories.json'
+$fetched = Get-Content (Join-Path $PSScriptRoot '..\TrayFolders\categories.json') -Raw | ConvertFrom-Json
+$fetched.updated = '2099-01-01'; $fetched.categories[0].apps += @('eset', 'sophos', 'kaspersky'); $fetched.leaveAlone = @($fetched.leaveAlone | Where-Object { $_ -notin 'eset', '=eset', 'sophos', 'kaspersky' })
+$fetched | ConvertTo-Json -Depth 6 | Set-Content $downloaded
+Set-Content $ownList '{ "categories": [ { "name": "Antivirus", "apps": ["=eset", "sophos", "kaspersky"] } ], "leaveAlone": ["=acme"] }'
+$withLists = Plan-Text; $t5 = $catsT.GetProperty('Current', $BF).GetValue($null)
+$leave = M $catzT 'ShouldLeaveAlone'
+$acme = Call $leave $null @((Reg-Entry 'k8' 'C:\TrayFoldersTest\Acme\timesheet.exe' 'Acme Timesheet')); $acmeplex = Call $leave $null @((Reg-Entry 'k9' 'C:\TrayFoldersTest\Acmeplex\acmeplex.exe' 'Acmeplex'))
+Remove-Item -LiteralPath $downloaded, $ownList; Call (M $catsT 'Reload') $null @() | Out-Null
+Check "a downloaded list (dated $($t5.Updated), in use: $($t5.Downloaded)) with them under 'Security' again, and the user's own list with a category 'Antivirus': still $withLists" `
+  ($t5.Downloaded -and $t5.Updated -eq '2099-01-01' -and $t5.OwnNames -eq 3 -and $withLists -eq $wantPlan)
+Check "'=word' on the user's own leave-alone list is a whole word: '=acme' leaves Acme Timesheet alone ($acme), Acmeplex not ($acmeplex)" ($acme -and -not $acmeplex)
+
+# the message-number probe of programs with higher rights is gone with its own way of posting messages
+$chT = T 'TrayChannels'
+Check "the learning code has no PostMessage and no access-denied test of its own: $($null -eq $chT.GetMethod('PostMessage', $BF)), $($null -eq $chT.GetField('ERROR_ACCESS_DENIED', $BF))" `
+  ($null -eq $chT.GetMethod('PostMessage', $BF) -and $null -eq $chT.GetField('ERROR_ACCESS_DENIED', $BF))
+
+# Hiding and clicks, with made-up icon records under the test key as in parts H and J. The folder holds an
+# ordinary icon and the icon of a security program that the user put there by hand.
+Remove-Item -LiteralPath "HKCU:\$fakeRoot" -Recurse -Force -ErrorAction SilentlyContinue
+New-Record 'mail' 'Example Mail' 1; New-Record 'sophos' 'Sophos Endpoint' 1; New-Record 'other' 'Example Other' 1
+$rootF.SetValue($null, $fakeRoot); $refuseF.SetValue($null, $refuser); $script:refuse = $null
+$win = $null
+try {
+  if ($rootF.GetValue($null) -ne $fakeRoot) { throw 'the icon records could not be pointed at the test key: stopping before anything is written' }
+  $c = [Activator]::CreateInstance($cfgT); $c.Theme = 'light'; $c.SeenIntro = $true   # "Hide grouped icons from the tray" is on, as it is in the app
+  $fo = (Call (M $cfgT 'AddFolder') $c @('Examples')); foreach ($n in 'mail', 'sophos') { $fo.Items.Add((Example-Item $n)) }
+  $fo2 = (Call (M $cfgT 'AddFolder') $c @('Plain')); $fo2.Items.Add((Example-Item 'other'))
+  Set-Config $c; Call $apply $null @($c) | Out-Null
+  Call $hide $null @() | Out-Null
+  Check "folders with Example Mail and a security program's icon, and with Example Other; hiding on: switches $(Switches), remembered as hidden [$(Kept $c)], problem '$(Problem)'" `
+    ((Switches) -eq 'mail=0 other=0 sophos=1' -and (Kept $c) -eq 'mail other' -and $null -eq (Problem))
+  # as an earlier version would have left it: hidden, and on the list of what the app hid
+  Set-ItemProperty -Path "HKCU:\$fakeRoot\sophos" -Name IsPromoted -Value 0; $c.HiddenKeys.Add('sophos'); $c.Save()
+  $before = "$(Switches), remembered [$(Kept $c)]"
+  Call $hide $null @() | Out-Null
+  Check "the security program's icon hidden by an earlier version [$before]: put back, $(Switches), remembered [$(Kept $c)], saved [$(Saved-Keys)]" `
+    ($before -eq 'mail=0 other=0 sophos=0, remembered [mail other sophos]' -and (Switches) -eq 'mail=0 other=0 sophos=1' -and (Kept $c) -eq 'mail other' -and (Saved-Keys) -eq 'mail other')
+
+  # learning asks only the ordinary program; a click channel heard for the security program is never used
+  $ask = Call (M $chT 'Askable') $null @(, $fo.Items)
+  Check "programs the learning pass may ask: [$(@($ask) -join ', ')]" ((@($ask) -join ',') -eq 'C:\TrayFoldersTest\mail.exe')
+
+  $win = New-Window
+  $hwnd = [System.Windows.Interop.WindowInteropHelper]::new($win).Handle
+  # made-up channels on this test's own window: For only picks one, nothing is sent here
+  $icT = T 'IconChannel'; $channels = $chT.GetField('Channels', $BF).GetValue($null); $sync = $chT.GetField('Sync', $BF).GetValue($null).psobject.BaseObject
+  function Fake-Channel($exe, [uint32]$msg) { $ch = [Activator]::CreateInstance($icT); $ch.Hwnd = $hwnd; $ch.Uid = 1; $ch.Callback = $msg; $ch.Version = 4
+    $ch.Pid = [uint32]$PID; $ch.ExePath = $exe; $ch.Announced = $true; $ch.Seen = [Environment]::TickCount64; $ch }
+  $chMail = Fake-Channel 'C:\TrayFoldersTest\mail.exe' 0x8123; $chSec = Fake-Channel 'C:\TrayFoldersTest\sophos.exe' 0x8124
+  [System.Threading.Monitor]::Enter($sync); try { $channels.Add($chMail); $channels.Add($chSec) } finally { [System.Threading.Monitor]::Exit($sync) }
+  try { $forM = M $chT 'For'; $gotMail = Call $forM $null @($fo.Items[0]); $gotSec = Call $forM $null @($fo.Items[1]) }
+  finally { [System.Threading.Monitor]::Enter($sync); try { [void]$channels.Remove($chMail); [void]$channels.Remove($chSec) } finally { [System.Threading.Monitor]::Exit($sync) } }
+  Check "with a channel known for both programs, a click on Example Mail goes direct: $([object]::ReferenceEquals($gotMail, $chMail)); on the security program's icon it goes through Explorer: $($null -eq $gotSec)" `
+    ([object]::ReferenceEquals($gotMail, $chMail) -and $null -eq $gotSec)
+
+  # the window says it, in one line on the folder's card and in the icon's tooltip
+  $card = @($win.FindName('FolderList').ItemsSource) | Where-Object Name -eq 'Examples'
+  $secChip = @($card.Items) | Where-Object { $_.Item.ExePath -like '*\sophos.exe' }; $mailChip = @($card.Items) | Where-Object { $_.Item.ExePath -like '*\mail.exe' }
+  $line = @(Find-All $win.FindName('FolderList') ([System.Windows.Controls.TextBlock])) | Where-Object { $_.Text -eq $card.SecurityNote -and $_.IsVisible }
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-security-note.png')
+  Check "the folder's card: '$($card.SecurityNote)', shown: $(@($line).Count -eq 1); the icon's tooltip ends with it: $($secChip.Tip.EndsWith("`nSecurity software always stays in the tray.")); Example Mail's does not: $(-not $mailChip.Tip.Contains('Security software'))" `
+    ($card.SecurityNote -eq 'Example Sophos: Security software always stays in the tray.' -and @($line).Count -eq 1 -and
+     $secChip.Tip.EndsWith("`nSecurity software always stays in the tray.") -and -not $mailChip.Tip.Contains('Security software'))
+  $other = @($win.FindName('FolderList').ItemsSource) | Where-Object Name -ne 'Examples'
+  Check "a card without such an icon has no such line: $(@($other | Where-Object { $_.SecurityVisibility -ne 'Collapsed' }).Count) of $(@($other).Count)" (@($other | Where-Object { $_.SecurityVisibility -ne 'Collapsed' }).Count -eq 0)
+}
+finally {
+  # nothing of the app may write a tray switch once the real records are within its reach again
+  if ($win) { $win.Close() }
+  $script:refuse = $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
+  $refuseF.SetValue($null, $null); $rootF.SetValue($null, $realRoot)
+}
+
+# ---------- L. what the app's files say about themselves ----------
+"== L. version and identity"
+[xml]$manifest = Get-Content (Join-Path $PSScriptRoot '..\TrayFolders\app.manifest') -Raw
+$mv = "$($manifest.assembly.assemblyIdentity.version)"; $av = "$($asm.GetName().Version)"
+Check "the manifest's version follows the project's: manifest $mv, assembly $av" ($mv -eq $av -and $av -ne '0.0.0.0')
+$title = @($asm.GetCustomAttributes([System.Reflection.AssemblyTitleAttribute], $false) | ForEach-Object Title) -join ','
+$desc = @($asm.GetCustomAttributes([System.Reflection.AssemblyDescriptionAttribute], $false) | ForEach-Object Description) -join ','
+$repo = @($asm.GetCustomAttributes([System.Reflection.AssemblyMetadataAttribute], $false) | Where-Object Key -eq 'RepositoryUrl' | ForEach-Object Value) -join ','
+$fileDesc = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Dll).FileDescription
+$repoInApp = (T 'AppInfo').GetField('RepoUrl', $BF).GetValue($null)
+Check "title '$title' (the file description Windows shows: '$fileDesc'), description '$desc', repository '$repo' (the app's links go to '$repoInApp')" `
+  ($title -eq 'Tray Folders' -and $fileDesc -eq 'Tray Folders' -and $desc -eq 'Group Windows 11 system tray icons into folders' -and $repo -and $repo -eq $repoInApp)
 }
 finally {
   # the test folder and the test registry key go away again

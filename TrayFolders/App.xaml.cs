@@ -400,7 +400,7 @@ public partial class App : Application
     /// <summary>Folders or options changed: persist, update Explorer's hidden flags, redraw the tray icons.</summary>
     /// <summary>Learn how the grouped icons want to be called, so clicks can go to their apps directly.</summary>
     private static void LearnChannels(IEnumerable<FolderItem>? items = null, long againAfterMs = long.MaxValue) =>
-        TrayChannels.LearnAsync((items ?? Config.AllItems).Select(i => i.ExePath).ToList(), againAfterMs);
+        TrayChannels.LearnAsync(items ?? Config.AllItems, againAfterMs);
 
     internal void ConfigChanged()
     {
@@ -420,6 +420,8 @@ public partial class App : Application
     /// the icon lives in the ^ overflow instead of the tray. We flip it for grouped icons and remember which
     /// ones we flipped so they can be flipped back. Explorer applies the switch when it (or the icon's app) starts.
     /// Windows can refuse a flip (security software can block the write): <see cref="TrayProblem"/> then says so.
+    /// An icon of security software is never hidden, in a folder or not
+    /// (<see cref="Categorizer.IsSecuritySoftware(FolderItem)"/>); one that an earlier version hid is put back.
     /// </summary>
     internal static void ApplyHiding()
     {
@@ -428,8 +430,11 @@ public partial class App : Application
         var want = new HashSet<string>();
         if (cfg.HideGrouped)
             foreach (var item in cfg.AllItems)
+            {
+                if (Categorizer.IsSecuritySoftware(item)) continue;
                 foreach (var e in TrayRegistry.Siblings(all, item))
-                    want.Add(e.Key);
+                    if (!Categorizer.IsSecuritySoftware(e)) want.Add(e.Key);
+            }
 
         // Record before acting. The icons about to be hidden go on the list of what the app hid, and the list
         // goes into the settings file, before the first switch is flipped: a copy of the app that is killed

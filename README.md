@@ -13,7 +13,7 @@ A click on one of them goes to the real icon, so the app's menu or window opens 
 ## Get it
 
 1. Download the zip from the [latest release](../../releases/latest). Windows 11, 64-bit.
-2. Unzip `TrayFolders.exe` to a folder where it can stay, and start it.
+2. Unzip it to a folder where it can stay, and start `TrayFolders.exe`.
 3. Press **Auto-group**, or press **New folder** and drag icons onto it.
 
 There is no installer and it needs no administrator rights. It does change a few of Windows' own tray
@@ -21,7 +21,8 @@ settings for your user account, and exiting the app puts them back: see
 [What it changes in Windows](#what-it-changes-in-windows).
 
 The small zip needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0); the
-"self-contained" one needs nothing. The files are not code-signed, so Windows SmartScreen may ask once
+"self-contained" one needs nothing, and holds a few DLLs that stay in the folder next to `TrayFolders.exe`.
+The files are not code-signed, so Windows SmartScreen may ask once
 (More info → Run anyway), and some antivirus products object to what the app does:
 see [Troubleshooting](docs/troubleshooting.md#antivirus).
 
@@ -49,6 +50,7 @@ All of it is for your user account only. The app's window says the same in a car
 
 - Icons you put in a folder are switched to hidden with Windows' own switch for each icon (Settings →
   Personalization → Taskbar → Other system tray icons), and each folder's own icon is switched to shown.
+  Icons of security software, such as an antivirus, are never hidden.
 - Only if you tick it: Windows' `^` arrow is switched off while the app runs (**Hidden icon menu** on the
   same page of Windows' Settings).
 - Only if you tick it: the app is added to the programs that start with Windows.

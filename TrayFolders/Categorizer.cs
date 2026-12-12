@@ -91,12 +91,47 @@ internal static partial class Categorizer
         return null;
     }
 
+    /// <summary>
+    /// Antivirus and endpoint protection, by product name. The app keeps its hands off their icons: Auto-group
+    /// leaves them in the tray, an icon of theirs that the user puts in a folder is never hidden from the tray,
+    /// and their programs are never sent a message (see <see cref="TrayChannels.Askable"/>).
+    ///
+    /// The names are fixed here on purpose: neither the user's own category list nor a downloaded one can take
+    /// one out. The list only says which icons are left alone. The app never looks whether such a program is
+    /// installed or running, and does nothing differently when one is.
+    ///
+    /// Matched like the category keywords: a plain keyword at the start of a word, "=word" as a whole word.
+    /// So "eset" does not find "preset", and "=avg" does not find "avgas".
+    /// </summary>
+    private static readonly string[] SecuritySoftware =
+    {
+        "bitdefender", "bdagent", "defender", "windows security", "malwarebytes", "kaspersky", "avast", "=avg",
+        "=eset", "norton", "mcafee", "sophos", "avira",
+    };
+
+    /// <summary>
+    /// Is this the icon of security software? Goes by what the program says about itself (file name, its two
+    /// parent folders, description, product, company) and by the icon's title.
+    /// </summary>
+    public static bool IsSecuritySoftware(string exePath, string title = "")
+    {
+        string hay = Hay(IdentityText(exePath) + " | " + title);
+        return SecuritySoftware.Any(k => Hit(hay, k));
+    }
+
+    public static bool IsSecuritySoftware(TrayRegEntry e) => IsSecuritySoftware(e.ExePath, e.Title);
+
+    public static bool IsSecuritySoftware(FolderItem item) => IsSecuritySoftware(item.ExePath, item.Title);
+
     public static bool ShouldLeaveAlone(TrayRegEntry e)
     {
         // icons Explorer itself puts in the tray (eject, system status) have no app of their own to sort by
         if (string.Equals(Path.GetFileName(e.ExePath), "explorer.exe", StringComparison.OrdinalIgnoreCase)) return true;
+        // security software stays where it is, whatever the lists say
+        if (IsSecuritySoftware(e)) return true;
         string hay = Hay(IdentityText(e.ExePath) + " | " + e.Title);
-        return LeaveAlone.Any(k => hay.Contains(k, StringComparison.Ordinal));
+        // a plain keyword may sit anywhere here; "=word" must be a whole word, as in the categories
+        return LeaveAlone.Any(k => k[0] is '=' or '*' ? Hit(hay, k) : hay.Contains(k, StringComparison.Ordinal));
     }
 
     /// <summary>The category for an icon, or null when the app is not one we know.</summary>

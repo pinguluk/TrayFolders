@@ -11,7 +11,8 @@ Get the latest version from the [Releases page](https://github.com/pinguluk/Tray
 | `TrayFolders-x.y.z-win-x64.zip` | small | the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64) |
 | `TrayFolders-x.y.z-win-x64-self-contained.zip` | about 70 MB | nothing |
 
-1. Unzip `TrayFolders.exe` to a folder where it can stay, for example `%LocalAppData%\Programs\TrayFolders`.
+1. Unzip it to a folder where it can stay, for example `%LocalAppData%\Programs\TrayFolders`. The small zip
+   holds `TrayFolders.exe`; the self-contained one also has a few DLLs of .NET that stay next to it.
    Windows remembers tray icon settings per program path, so moving the exe later means Windows treats its
    folder icons as new ones.
 2. Start it. The files are not code-signed: Windows SmartScreen may show "Windows protected your PC" the
@@ -146,6 +147,9 @@ know. It first shows what it would do and changes nothing until you press OK.
   are added to it instead.
 - Icons that are small controls in their own right (virtual-desktop switchers, speed meters) and Explorer's
   own icons are left in the tray.
+- Security software (antivirus, endpoint protection) is always left in the tray, whatever a category list
+  says. If you put its icon in a folder yourself, you can click it there, but it is not hidden from the tray,
+  and the folder's card says so. The "Security" folder is for password managers and the like.
 
 ## Command line
 

@@ -55,6 +55,9 @@ internal sealed class FolderCard
     public double IconOpacity => Hidden ? 0.4 : 1;
     public string HiddenNote { get; init; } = "";
     public Visibility HiddenVisibility => Hidden ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>Under the folder's icons, when one of them is security software: it is named, and that it stays in the tray.</summary>
+    public string SecurityNote { get; init; } = "";
+    public Visibility SecurityVisibility => SecurityNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>The folder whose "Folder settings" was chosen in the tray.</summary>
     public bool Marked { get; init; }
     public Brush Edge => Themes.Brush(Marked ? "Accent" : "Edge");
@@ -151,6 +154,9 @@ internal partial class ManagerWindow : Window
 
     /// <summary>The two parts of the list of tray icons.</summary>
     internal const string TrayNow = "In the tray now", NotInTray = "Not in the tray now";
+
+    /// <summary>Said on a folder's card, and in the tooltip of the icon it is about (see <see cref="Categorizer.IsSecuritySoftware(FolderItem)"/>).</summary>
+    internal const string SecurityStays = "Security software always stays in the tray.";
 
     private static Folder? FolderFor(IEnumerable<TrayRegEntry> group, AppConfig cfg)
     {
@@ -264,6 +270,8 @@ internal partial class ManagerWindow : Window
         var cards = cfg.Folders.Select(f =>
         {
             var pics = f.Items.Select(i => Gfx.PictureFor(i, entries)).ToList();
+            // security software put in a folder by hand: it can be clicked there, and is never hidden from the tray
+            var secure = f.Items.Where(i => Categorizer.IsSecuritySoftware(i)).ToList();
             return new FolderCard
             {
                 Folder = f,
@@ -274,6 +282,7 @@ internal partial class ManagerWindow : Window
                              (cfg.HideGrouped ? arrowOff ? " The icons in it stay out of the tray, and with Windows' ^ arrow off they show nowhere."
                                                          : " The icons in it stay out of the tray; Windows keeps them behind its ^ arrow."
                                               : " The icons in it are in the tray as usual (“Hide grouped icons from the tray” is off)."),
+                SecurityNote = secure.Count == 0 ? "" : string.Join(", ", secure.Select(i => i.Title)) + ": " + SecurityStays,
                 Items = f.Items.Select((i, n) =>
                 {
                     // open: its icon is in the tray now. An app can run without it (in the background, as a service)
@@ -286,7 +295,8 @@ internal partial class ManagerWindow : Window
                         ChipOpacity = up ? 1 : 0.55,
                         Tip = i.ExePath + (up ? ""
                                            : (background ? "\nRuns in the background, without a tray icon." : "\nNot running.") +
-                                             (hides ? " Left out of the folder until its icon is back." : " Clicking it in the folder starts the app.")),
+                                             (hides ? " Left out of the folder until its icon is back." : " Clicking it in the folder starts the app.")) +
+                              (secure.Contains(i) ? "\n" + SecurityStays : ""),
                         Hides = hides,
                         EyeEnabled = !all,
                         EyeTip = all ? "Left out of the folder while this app is closed:\n“Hide icons of apps that are not running” is on (Settings page)."
@@ -377,9 +387,10 @@ internal partial class ManagerWindow : Window
         if (ver != _version) return;
 
         int foldersHidden = cfg.Folders.Count(f => !visibleNames.Contains(f.Name));
-        // icons that show because Windows refused to hide them are the other strip's to explain: no restart helps
+        // icons that show because Windows refused to hide them are the other strip's to explain: no restart helps.
+        // Security software shows on purpose: the folder's card says so.
         int itemsShowing = cfg.HideGrouped && App.TrayProblem == null
-            ? cfg.AllItems.Count(i => TrayRegistry.Siblings(entries, i).Any(e => visibleKeys.Contains(e.Key)))
+            ? cfg.AllItems.Count(i => !Categorizer.IsSecuritySoftware(i) && TrayRegistry.Siblings(entries, i).Any(e => visibleKeys.Contains(e.Key)))
             : 0;
         // Explorer often applies a change by itself within a few seconds: only speak up once it clearly has not
         bool settling = Environment.TickCount64 - _lastChange < SettleMs;

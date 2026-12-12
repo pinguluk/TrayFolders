@@ -24,6 +24,8 @@ A pull request that adds a well-known app to a category is welcome:
   also finds `steamwebhelper`), `=word` must be a whole word, `*text` may sit anywhere (`*vpn` finds
   `nordvpn`). Keep it specific enough not to catch unrelated apps
 - categories are checked in order and the first hit wins
+- antivirus and other security software go in no category: the app leaves them alone by a fixed list in
+  [`TrayFolders/Categorizer.cs`](TrayFolders/Categorizer.cs), which no category list can change
 - set `updated` to the day of the change (`yyyy-MM-dd`): a fetched list only replaces an older one
 - say in the pull request which program it is for, and what its exe is called
 
