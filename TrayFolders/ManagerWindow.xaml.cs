@@ -808,12 +808,15 @@ internal partial class ManagerWindow : Window
     }
 
     /// <summary>
-    /// Opens one of the two pickers under <paramref name="near"/>. Opened with the keyboard (Enter or Space on what
-    /// opens it), the keyboard goes into it at <paramref name="first"/>; Tab then goes round inside it.
+    /// Opens one of the two pickers under <paramref name="near"/>, fading in unless Windows shows no animations.
+    /// Opened with the keyboard (Enter or Space on what opens it), the keyboard goes into it at
+    /// <paramref name="first"/>; Tab then goes round inside it.
     /// </summary>
     private void OpenNear(System.Windows.Controls.Primitives.Popup popup, UIElement near, UIElement first)
     {
         popup.PlacementTarget = near;
+        popup.PopupAnimation = Motion ? System.Windows.Controls.Primitives.PopupAnimation.Fade
+                                      : System.Windows.Controls.Primitives.PopupAnimation.None;
         popup.IsOpen = true;
         if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => first.Focus());
@@ -1808,7 +1811,7 @@ internal partial class ManagerWindow : Window
         IsLoaded && SettingsPage.Visibility == Visibility.Visible && PreviewPane.Visibility == Visibility.Visible;
 
     /// <summary>Off when Windows is set to show no animations: then nothing moves here either.</summary>
-    private static bool Motion => SystemParameters.ClientAreaAnimation;
+    private static bool Motion => Themes.Motion;
 
     /// <summary>The preview needs room beside the settings; in a narrow window it steps aside.</summary>
     private void FitPreview()

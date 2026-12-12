@@ -167,12 +167,23 @@ internal partial class FlyoutWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
             {
                 Place();
-                BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(90)));
+                Appear();
             });
         });
         PressedSinceLastTick();   // forget clicks from before the flyout opened
         _watch.Start();
         DimClosedApps(_tiles.ToList(), entries);
+    }
+
+    /// <summary>
+    /// The card comes into view where it was placed: fading in over 90 ms, or at once when Windows is set to show
+    /// no animations (Themes.Motion). It goes at once in both cases.
+    /// </summary>
+    internal void Appear()
+    {
+        BeginAnimation(OpacityProperty, null);
+        if (Themes.Motion) BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(90)));
+        else Opacity = 1;
     }
 
     /// <summary>

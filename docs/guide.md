@@ -130,6 +130,10 @@ The window's **Settings** page (also reached with **App settings…** in a folde
 the right is a live preview: it shows a folder with the settings as they are, and acts out a change of
 "open on hover" or "close after a click". Click it to see a folder open. In a narrow window it is left out.
 
+With **Animation effects** off in Windows (Settings → Accessibility → Visual effects), nothing moves: a
+folder's pop-up and the two pickers in the window appear at once instead of fading in, and the preview shows
+the change without acting it out.
+
 - **Settings window**: the theme of the app's own window (Match Windows, Light, Dark, Black, Midnight,
   Slate, Forest, Grape, Sand, Rose, or **Your own**, made from one colour you pick) and its highlight colour
   (the theme's own, one of eight others, or your own).

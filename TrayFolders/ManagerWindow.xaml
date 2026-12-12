@@ -1047,8 +1047,7 @@
 
         <!-- icon picker for one folder, opened from the icon on its card. Like the colour picker: opened with the
              keyboard, the keyboard goes into it; Tab goes round inside it and Esc closes it. -->
-        <Popup x:Name="IconPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True"
-               PopupAnimation="Fade">
+        <Popup x:Name="IconPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True">
             <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"
                     CornerRadius="8" Padding="8" Margin="0,0,12,12" KeyboardNavigation.TabNavigation="Cycle" KeyDown="Picker_KeyDown"
                     TextElement.FontFamily="Segoe UI" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Ink}">
@@ -1106,7 +1105,7 @@
         <!-- colour picker: saturation (across) and brightness (down) on the square, the hue on the strip, or a typed #RRGGBB.
              The colour is put to use each time the mouse is let go; the pop-up stays for another try. -->
         <Popup x:Name="ColorPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True"
-               PopupAnimation="Fade" Opened="ColorPopup_Opened">
+               Opened="ColorPopup_Opened">
             <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"
                     CornerRadius="8" Padding="10" Margin="0,0,12,12" KeyboardNavigation.TabNavigation="Cycle" KeyDown="Picker_KeyDown"
                     TextElement.FontFamily="Segoe UI" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Ink}">

@@ -2265,6 +2265,32 @@ Check ("each of them has the ring as its focus mark ({0} without{1}), and none m
 Check ("the ring, drawn as Windows draws it after a Tab on every control in view, stands out from what is there without it: {0} rings in 4 looks, {1} below 3 to 1; lowest {2:N2}: {3}" -f `
     $script:ringsMeasured, $script:ringFails, $script:ringWorst[0], $script:ringWorst[1]) ($script:ringFails -eq 0 -and $script:ringsMeasured -gt 200)
 $flyQ.Close(); foreach ($d in $iconDeco, $colorDeco) { [System.Windows.Window]::GetWindow($d).Close() }; $win.Close()
+
+# ---------- R. Windows' animation setting ----------
+"== R. animation effects"
+# With "Animation effects" off in Windows (Settings, Accessibility, Visual effects), a folder's pop-up and the window's
+# two pickers appear at once instead of fading in. Windows' setting is stood in for by Themes.MotionOverride. The
+# pop-up is made and never shown; the pickers are opened with nothing in them.
+$motionF = $themesT.GetField('MotionOverride', $BF); $motionP = $themesT.GetProperty('Motion', $BF)
+$asWindows = $motionP.GetValue($null)
+$flyR = [Activator]::CreateInstance($flyT); $appear = M $flyT 'Appear'
+$win = [Activator]::CreateInstance($mgrT); $openNear = M $mgrT 'OpenNear'
+$pops = @('IconPopup', 'ColorPopup' | ForEach-Object { $pp = $win.FindName($_); $pp.Child = $null; $pp })
+$target = [System.Windows.Controls.Border]::new()
+function Picker-Fades { (@($pops | ForEach-Object { Call $openNear $win @($_, $target, $target) | Out-Null; "$($_.PopupAnimation)"; $_.IsOpen = $false }) -join ',') }
+try {
+  $motionF.SetValue($null, $false)
+  $flyR.Opacity = 0; Call $appear $flyR @() | Out-Null
+  $offFly = "opacity $($flyR.Opacity), animated $($flyR.HasAnimatedProperties)"; $offPick = Picker-Fades
+  $motionF.SetValue($null, $true)
+  $flyR.Opacity = 0; Call $appear $flyR @() | Out-Null
+  $onFly = "opacity $([Math]::Round($flyR.Opacity, 2)), animated $($flyR.HasAnimatedProperties)"; $onPick = Picker-Fades
+} finally { $motionF.SetValue($null, $null) }
+Check "animations off: the pop-up is there at once ($offFly), the pickers open without a fade ($offPick)" ($offFly -eq 'opacity 1, animated False' -and $offPick -eq 'None,None')
+Check "animations on: the pop-up fades in ($onFly), the pickers fade in ($onPick)" ($onFly -eq 'opacity 0, animated True' -and $onPick -eq 'Fade,Fade')
+Check "without the stand-in, Windows' own setting counts: $($motionP.GetValue($null)) (Windows: $([System.Windows.SystemParameters]::ClientAreaAnimation))" `
+  ($motionP.GetValue($null) -eq [System.Windows.SystemParameters]::ClientAreaAnimation -and $asWindows -eq [System.Windows.SystemParameters]::ClientAreaAnimation)
+$flyR.Close(); $win.Close()
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)

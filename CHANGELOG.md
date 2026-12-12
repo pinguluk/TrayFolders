@@ -83,6 +83,9 @@ version starts with 0, anything may still change.
   ordinary files; keep them together in one folder. The small download is unchanged
 - The list of tray icons has two parts, "In the tray now" and "Not in the tray now", and finds icons that
   Explorer does not report by their recorded id
+- With **Animation effects** off in Windows (Settings → Accessibility → Visual effects), a folder's pop-up and
+  the icon and colour pickers in the window appear at once instead of fading in, as the preview on the
+  Settings page already did
 - "Add selected" is now "Add selected icons": it shows how many are selected and cannot be pressed when none are
 - The yellow banner suggests dragging the icons first and restarting Explorer second, or only the restart
   when Windows' `^` arrow is off

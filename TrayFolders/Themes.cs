@@ -49,6 +49,14 @@ internal static class Themes
     /// <summary>Is the folder pop-up light? (It can differ from the window: "Match Windows" follows the taskbar.)</summary>
     public static bool FlyoutLight { get; private set; }
 
+    /// <summary>
+    /// May things move? Off when Windows is set to show no animations (Settings → Accessibility → Visual effects →
+    /// Animation effects): then the pop-up, the pickers and the preview appear and go at once.
+    /// </summary>
+    public static bool Motion => MotionOverride ?? SystemParameters.ClientAreaAnimation;
+    /// <summary>For the off-screen checks: animations on or off whatever Windows says. Null: as Windows says.</summary>
+    internal static bool? MotionOverride = null;
+
     public static Theme? Find(string? key) => List.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
 
     public static bool IsCustom(string? key) => string.Equals(key, Custom, StringComparison.OrdinalIgnoreCase);
