@@ -337,10 +337,14 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+        <DockPanel Margin="0,0,0,12" LastChildFill="False">
+            <!-- the same as Exit in a folder icon's menu, for when no folder icon is in the tray -->
+            <Button x:Name="ExitButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" VerticalAlignment="Center"
+                    Content="Exit Tray Folders" Click="Exit_Click"
+                    ToolTip="Closes Tray Folders and takes its folder icons out of the tray. Your folders are kept. Whether the grouped icons return to the tray is the setting “Put the icons back in the tray when Tray Folders exits”."/>
             <RadioButton x:Name="FoldersTab" Style="{StaticResource Tab}" Content="Folders" IsChecked="True" Checked="Tab_Checked"/>
             <RadioButton x:Name="SettingsTab" Style="{StaticResource Tab}" Content="Settings" Checked="Tab_Checked"/>
-        </StackPanel>
+        </DockPanel>
 
         <!-- ============================== page 1: folders ============================== -->
         <Grid x:Name="FoldersPage" Grid.Row="1">
@@ -366,7 +370,7 @@
                         <TextBlock x:Name="IntroText" TextWrapping="Wrap"
                                    Text="•  In Windows' own tray settings, icons you put in a folder are switched to hidden and each folder's own icon is switched to shown.&#10;•  If you tick it on the Settings page, Windows' ^ arrow is switched off while the app runs.&#10;•  If you tick it on the Settings page, the app is added to the programs that start with Windows."/>
                         <TextBlock x:Name="IntroUndo" Style="{StaticResource Note}" Margin="0,6,0,0"
-                                   Text="To undo: Exit Tray Folders (right-click a folder icon) puts the icons and the arrow back, unless you unticked that on the Settings page. “Put all icons back now” on the Settings page does it without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings → Personalization → Taskbar → Other system tray icons."/>
+                                   Text="To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon's menu) puts the icons and the arrow back, unless you unticked that on the Settings page. “Put all icons back now” on the Settings page does it without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings → Personalization → Taskbar → Other system tray icons."/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -464,7 +468,7 @@
                 <Grid>
                     <TextBlock x:Name="NoFoldersHint" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap" Margin="4,24,4,0"
                                TextAlignment="Center" FontSize="14"
-                               Text="No folders yet. Press “New folder” to create your first one, or “Auto-group” to have the tray sorted for you."/>
+                               Text="No folders yet. Press “New folder” to create your first one, or “Auto-group” to have the tray sorted for you. Without a folder nothing of Tray Folders is in the tray, so closing this window also closes the app."/>
                     <ScrollViewer x:Name="FolderScroll" VerticalScrollBarVisibility="Auto" PreviewDragOver="FolderScroll_DragOver">
                         <ItemsControl x:Name="FolderList">
                             <ItemsControl.ItemTemplate>

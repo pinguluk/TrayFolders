@@ -55,6 +55,9 @@ version starts with 0, anything may still change.
 - The self-contained download is no longer one compressed file that unpacks the .NET runtime's DLLs into a
   temporary folder when it starts. The zip now holds `TrayFolders.exe` with those DLLs next to it, as
   ordinary files; keep them together in one folder. The small download is unchanged
+- **Exit Tray Folders** is also a button at the top right of the app's window, so the app can be stopped
+  when no folder icon is in the tray. With no folder at all, closing the window closes the app instead of
+  leaving it running unseen; with every folder hidden it keeps running, and the window says how to stop it
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

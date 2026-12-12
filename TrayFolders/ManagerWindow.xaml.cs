@@ -612,10 +612,14 @@ internal partial class ManagerWindow : Window
         if ((sender as FrameworkElement)?.DataContext is not FolderCard card) return;
         card.Folder.Hidden = !card.Folder.Hidden;
         Say(card.Folder.Hidden && App.Config.Folders.All(f => f.Hidden)
-            ? "Every folder is hidden now, so nothing of Tray Folders is in the tray. To get back to this window, start Tray Folders again."
+            ? "Every folder is hidden now, so nothing of Tray Folders is in the tray. It keeps running: start Tray Folders again " +
+              "to get back to this window, or press “Exit Tray Folders” above to stop it."
             : null);
         Changed();
     }
+
+    /// <summary>The button at the top right: the same as Exit in a folder icon's menu.</summary>
+    private void Exit_Click(object sender, RoutedEventArgs e) => App.Instance.RequestExit();
 
     private void DeleteFolder_Click(object sender, RoutedEventArgs e)
     {

@@ -32,7 +32,8 @@ Windows 10 is not supported: its tray works differently.
    open: the app's menu counts as part of the folder while it shows, so you can choose from it or right-click
    the next icon straight away. A click anywhere else closes the folder.
 3. Right-click a folder icon for **Folder settings…** (the app's window, at that folder: name, icon,
-   contents), **App settings…** and **Exit Tray Folders**.
+   contents), **App settings…** and **Exit Tray Folders**. The same **Exit Tray Folders** is a button at the
+   top right of the app's window. With no folder at all, closing the window closes the app.
 4. Put things in the order you like. In the app's window, drag a folder by the handle at its left to move it
    up or down, and drag an icon to another place in its folder or onto another folder. In an open folder in
    the tray you can drag an icon to another place as well. Dragging works as it does in Windows' own tray:
@@ -67,7 +68,8 @@ If you would rather not see it:
 The eye on a folder's card takes the folder's icon out of the tray. The icons in it stay grouped, so with
 **Hide grouped icons from the tray** on they stay out of the tray too: a place for icons you never want to
 see. Windows still shows them behind its `^` arrow, unless that is switched off too (below). If every folder
-is hidden, nothing of Tray Folders is in the tray: start it again to get its window.
+is hidden, nothing of Tray Folders is in the tray: start it again to get its window. It keeps running until
+you press **Exit Tray Folders** there.
 
 ### Windows' own ^ arrow
 

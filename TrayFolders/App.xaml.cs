@@ -23,6 +23,13 @@ public partial class App : Application
     private bool _menuOpen;
     private List<TrayRegEntry>? _entries;
     private long _entriesTick;
+    private bool _exiting;          // ExitApp has begun: the window it closes must not ask again
+    private bool _sessionEnding;    // Windows is signing out or shutting down: OnSessionEnding decides what is put back
+
+    /// <summary>
+    /// The off-screen tests put their own action here, so that asking to exit never shuts their host down.
+    /// </summary>
+    internal static Action? ExitOverride = null;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -108,6 +115,7 @@ public partial class App : Application
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         base.OnSessionEnding(e);
+        _sessionEnding = true;
         if (_ownsMutex && Config.RestoreOnExit && !Autostart.IsEnabled) RestoreIcons("Windows is closing and the app does not start with it");
         if (_ownsMutex && Config.HideChevron && !Autostart.IsEnabled)
         {
@@ -169,7 +177,7 @@ public partial class App : Application
         if (_manager == null)
         {
             _manager = new ManagerWindow();
-            _manager.Closed += (_, _) => _manager = null;
+            _manager.Closed += (_, _) => ManagerClosed();
             _manager.Select(select, settings);
             _manager.Show();
         }
@@ -179,6 +187,33 @@ public partial class App : Application
             _manager.Select(select, settings);
         }
         _manager.Activate();
+    }
+
+    /// <summary>
+    /// The window was closed. With no folder nothing of the app is in the tray, so it would run on unseen:
+    /// it exits instead. Not while it is exiting already, nor while Windows ends the session.
+    /// </summary>
+    internal void ManagerClosed()
+    {
+        _manager = null;
+        if (!_exiting && !_sessionEnding && ExitsWhenWindowCloses(Config)) RequestExit();
+    }
+
+    /// <summary>
+    /// Closing the window ends the app only when there is no folder at all. Folders that are merely hidden
+    /// keep it running: an exit would put their icons back in the tray, the opposite of what hiding asks for.
+    /// </summary>
+    internal static bool ExitsWhenWindowCloses(AppConfig cfg) => cfg.Folders.Count == 0;
+
+    /// <summary>Exit Tray Folders from the window: the same as the entry in a folder icon's menu.</summary>
+    internal void RequestExit()
+    {
+        if (ExitOverride != null)
+        {
+            ExitOverride();
+            return;
+        }
+        ExitApp();
     }
 
     private long _lookTick;
@@ -203,6 +238,8 @@ public partial class App : Application
 
     private void ExitApp()
     {
+        if (_exiting) return;
+        _exiting = true;
         _hoverTimer?.Stop();
         _leaveTimer?.Stop();
         _flyout?.Close();

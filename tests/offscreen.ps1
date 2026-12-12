@@ -85,6 +85,9 @@ $aborted = @($script:queued | ForEach-Object { $_.Abort() })
 if ($aborted.Count -ne 1 -or -not $aborted[0]) { throw "the app's queued start-up could not be cancelled ($($aborted -join ',')): stopping before anything runs" }
 "the app's queued start-up step was cancelled: $($aborted[0])"
 $app.ShutdownMode = 'OnExplicitShutdown'
+# asking the app to exit (the window's Exit button, or closing the window with no folder) is only counted here:
+# it must never reach the real exit, which would put icons back and shut this host down
+$script:exitAsked = 0; $appT.GetField('ExitOverride', $BF).SetValue($null, [Action] { $script:exitAsked++ })
 function Set-Config($cfg) { Call $appT.GetProperty('Config', $BF).GetSetMethod($true) $null @($cfg) | Out-Null }
 function Brush($key) { $app.Resources[$key] }
 # a DLL older than the code is the likeliest reason a new check fails: it is not what the checks were written for
@@ -613,6 +616,46 @@ Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-folder-hidden.pn
 $eyeA = @(Find-All $folderList ([System.Windows.Controls.Button])) | Where-Object { [object]::ReferenceEquals($_.DataContext, $cardA2) -and $_.ToolTip -like 'Hidden:*' } | Select-Object -First 1
 Raise0 $eyeA; Pump 1200
 Check "the eye again: hidden=$($A.Hidden)" (-not $A.Hidden)
+
+# the Exit button at the top right, on both pages. Pressed, it asks the app to exit (here that is only counted)
+$exit = $win.FindName('ExitButton'); $onFolders = $exit -and $exit.IsVisible
+$win.FindName('SettingsTab').IsChecked = $true; Pump 100; $onSettings = $exit.IsVisible
+$win.FindName('FoldersTab').IsChecked = $true; Pump 100
+Raise0 $exit; Pump 200
+Check "the Exit button: '$($exit.Content)', in view on the Folders page ($onFolders) and on the Settings page ($onSettings); pressed, the app is asked to exit $($script:exitAsked) time(s), and the window is still open here ($($win.IsVisible))" `
+  ($exit.Content -eq 'Exit Tray Folders' -and $onFolders -and $onSettings -and $script:exitAsked -eq 1 -and $win.IsVisible)
+function Bounds($el) { $el.TransformToAncestor($win).TransformBounds([System.Windows.Rect]::new(0, 0, $el.ActualWidth, $el.ActualHeight)) }
+$win.Width = $win.MinWidth; Pump 300
+$rE = Bounds $exit; $rF = Bounds $win.FindName('FoldersTab'); $rS = Bounds $win.FindName('SettingsTab')
+Check ("at the window's least width ({0:0}): the tabs end at {1:0}, the Exit button runs from {2:0} to {3:0}" -f $win.ActualWidth, $rS.Right, $rE.Left, $rE.Right) `
+  (-not $rE.IntersectsWith($rF) -and -not $rE.IntersectsWith($rS) -and $rE.Left -gt $rS.Right -and $rE.Right -le $win.ActualWidth)
+$win.Width = 1080; Pump 300
+# closing the window: the app exits only when there is no folder at all, and not while Windows ends the session
+$whenClosed = M $appT 'ExitsWhenWindowCloses'; $closed = M $appT 'ManagerClosed'
+$noneCfg = [Activator]::CreateInstance($cfgT)
+$oneCfg = [Activator]::CreateInstance($cfgT); [void](Call (M $cfgT 'AddFolder') $oneCfg @('Only'))
+$hiddenCfg = [Activator]::CreateInstance($cfgT); (Call (M $cfgT 'AddFolder') $hiddenCfg @('Only')).Hidden = $true
+$rule = (@($noneCfg, $oneCfg, $hiddenCfg) | ForEach-Object { [bool](Call $whenClosed $null @($_)) }) -join '/'
+$asks = foreach ($closeCfg in $noneCfg, $oneCfg, $hiddenCfg) { $before = $script:exitAsked; Set-Config $closeCfg; Call $closed $app @() | Out-Null; $script:exitAsked - $before }
+SetF $app '_sessionEnding' $true; $before = $script:exitAsked; Set-Config $noneCfg; Call $closed $app @() | Out-Null
+$atSessionEnd = $script:exitAsked - $before; SetF $app '_sessionEnding' $false
+Set-Config $cfg
+Check "the window closed with no folder, one folder, one hidden folder: exits $rule, asked to exit $($asks -join '/') time(s); with no folder while Windows ends the session: $atSessionEnd" `
+  ($rule -eq 'True/False/False' -and ($asks -join '/') -eq '1/0/0' -and $atSessionEnd -eq 0)
+# every folder hidden: the app keeps running (closing the window does not end it), and the window says how to stop it
+$B.Hidden = $true; $C.Hidden = $true
+$cardA = @($folderList.ItemsSource) | Where-Object Name -eq 'A'
+$eyeA = @(Find-All $folderList ([System.Windows.Controls.Button])) | Where-Object { [object]::ReferenceEquals($_.DataContext, $cardA) -and $_.ToolTip -like 'Shown in the tray*' } | Select-Object -First 1
+Raise0 $eyeA; Pump 1500
+$said = $win.FindName('StatusLine').Text; $stays = -not (Call $whenClosed $null @($cfg))
+$B.Hidden = $false; $C.Hidden = $false
+$cardA = @($folderList.ItemsSource) | Where-Object Name -eq 'A'
+$eyeA = @(Find-All $folderList ([System.Windows.Controls.Button])) | Where-Object { [object]::ReferenceEquals($_.DataContext, $cardA) -and $_.ToolTip -like 'Hidden:*' } | Select-Object -First 1
+Raise0 $eyeA; Pump 1200
+$shownAgain = ($cfg.Folders | Where-Object { -not $_.Hidden } | ForEach-Object Name) -join ' '
+Check "every folder hidden: the window says '$said'; closing it would leave the app running: $stays. All shown again: $shownAgain, the line is cleared: '$($win.FindName('StatusLine').Text)'" `
+  ($said -like 'Every folder is hidden now, so nothing of Tray Folders is in the tray. It keeps running:*Exit Tray Folders* above to stop it.' -and $stays -and $shownAgain -eq 'B A C' -and
+   $win.FindName('StatusLine').Text -eq '' -and $script:exitAsked -eq 2)
 
 # the eye on a chip: leave this icon out of the folder while its app is not running
 function Chip-Grids { @(Find-All $folderList ([System.Windows.Controls.Grid])) | Where-Object { $_.AllowDrop -and $chipT2.IsInstanceOfType($_.DataContext) } }
@@ -1247,7 +1290,7 @@ try {
      $lines[0] -like '*icons you put in a folder are switched to hidden and each folder''s own icon is switched to shown.' -and
      $lines[1] -like '*Windows'' ^ arrow is switched off while the app runs.' -and $lines[2] -like '*the app is added to the programs that start with Windows.')
   Check "the card says how that is undone: '$undo'" `
-    ($undo -like 'To undo: Exit Tray Folders (right-click a folder icon) puts the icons and the arrow back, unless you unticked that on the Settings page. *Put all icons back now* on the Settings page does it without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings * Personalization * Taskbar * Other system tray icons.')
+    ($undo -like 'To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon''s menu) puts the icons and the arrow back, unless you unticked that on the Settings page. *Put all icons back now* on the Settings page does it without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings * Personalization * Taskbar * Other system tray icons.')
   $ok = $win.FindName('IntroOk'); Raise $ok; Pump 300
   $gone = "$($card.Visibility), saved as seen=$((Saved).SeenIntro)"
   Call (M $mgrT 'Reload') $win @() | Out-Null; Pump 1200; $again = "$($card.Visibility)"
@@ -1492,8 +1535,11 @@ $fileDesc = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Dll).FileDescr
 $repoInApp = (T 'AppInfo').GetField('RepoUrl', $BF).GetValue($null)
 Check "title '$title' (the file description Windows shows: '$fileDesc'), description '$desc', repository '$repo' (the app's links go to '$repoInApp')" `
   ($title -eq 'Tray Folders' -and $fileDesc -eq 'Tray Folders' -and $desc -eq 'Group Windows 11 system tray icons into folders' -and $repo -and $repo -eq $repoInApp)
+# the windows of this run were closed many times; only the two asks made on purpose in part G may have reached the app
+Check "the app was asked to exit $($script:exitAsked) times in the whole run: by the Exit button and by closing the window with no folder, nothing else" ($script:exitAsked -eq 2)
 }
 finally {
+  $appT.GetField('ExitOverride', $BF).SetValue($null, $null)
   # the test folder and the test registry key go away again
   Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath "HKCU:\$testKey" -Recurse -Force -ErrorAction SilentlyContinue

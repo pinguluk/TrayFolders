@@ -58,8 +58,8 @@ All of it is for your user account only. The app's window says the same in a car
 
 To undo it:
 
-- **Exit Tray Folders** in a folder icon's menu puts the icons and the arrow back, unless you unticked that
-  on the Settings page.
+- **Exit Tray Folders**, a button at the top right of the app's window and an entry in a folder icon's menu,
+  puts the icons and the arrow back, unless you unticked that on the Settings page.
 - **Put all icons back now** on the Settings page does it without exiting. `TrayFolders.exe --restore` does
   it from a shortcut or a command line.
 - If the app is ended some other way (killed, a crash, the power goes), the icons it hid stay hidden. The
