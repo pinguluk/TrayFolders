@@ -517,6 +517,24 @@ Check "the banner, ^ arrow off: '$m2'; both kinds at once: '$m3'" `
   ($m2 -like '2 grouped icons are still showing in the tray. *' -and $m2 -like '*cannot be dragged*' -and $m2 -notlike '*You can drag*' -and
    $m3 -like '2 folder icons are still inside the ^ hidden-icons area and 1 grouped icon is still showing in the tray. *')
 
+# where the pop-up opens (no window needed): a window of 200 x 150 with its shadow margin of 14, 6 away from the
+# icon, on a 1920 x 1080 monitor. With the taskbar hiding itself the work area is the whole monitor.
+$placeCard = M $flyT 'PlaceCard'
+function IRect($x, $y, $w, $h) { [System.Windows.Int32Rect]::new($x, $y, $w, $h) }
+$monitor = IRect 0 0 1920 1080
+function Card-At($icon, $work, $mon = $monitor, $hasIcon = $true) { $p = Call $placeCard $null @($icon, $work, $mon, 200, 150, 14, 6, $hasIcon); "$($p.Item1),$($p.Item2)" }
+$placed = [ordered]@{
+  'taskbar at the bottom' = @((Card-At (IRect 1700 1040 24 24) (IRect 0 0 1920 1032)), '1612,890')
+  'taskbar at the bottom, hiding itself (opens above the icon, not beside it)' = @((Card-At (IRect 1700 1040 24 24) $monitor), '1612,898')
+  'taskbar at the top' = @((Card-At (IRect 1700 12 24 24) (IRect 0 48 1920 1032)), '1612,40')
+  'taskbar at the top, hiding itself' = @((Card-At (IRect 1700 12 24 24) $monitor), '1612,28')
+  'no icon known, at the pointer' = @((Card-At (IRect 1704 1044 16 16) $monitor $monitor $false), '1612,902')
+  'a second monitor on the left, taskbar hiding itself' = @((Card-At (IRect -220 1040 24 24) (IRect -1920 0 1920 1080) (IRect -1920 0 1920 1080)), '-308,898')
+  'an icon near the right end (kept on the monitor)' = @((Card-At (IRect 1890 1040 24 24) (IRect 0 0 1920 1032)), '1730,890')
+  'taskbar on the right' = @((Card-At (IRect 1884 500 24 24) (IRect 0 0 1872 1080)), '1680,437')
+}
+foreach ($k in $placed.Keys) { Check "the pop-up's place, $($k): $($placed[$k][0])" ($placed[$k][0] -eq $placed[$k][1]) }
+
 # ---------- F. the window: both pages in several themes ----------
 "== F. window"
 $cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false

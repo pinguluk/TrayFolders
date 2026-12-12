@@ -72,6 +72,8 @@ version starts with 0, anything may still change.
 - On a pop-up colour of your own, the text is black or white by which reads better on that colour. Before,
   many medium blues, greens, reds and greys got white text that was hard to read. The folder's name and
   the names under the icons are drawn in a quieter colour that is kept readable, instead of see-through
+- With the taskbar set to hide automatically, a folder's pop-up opens above its icon. Before, it opened
+  beside the icon, over the taskbar. With a taskbar that stays, it opens where it always did
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 
