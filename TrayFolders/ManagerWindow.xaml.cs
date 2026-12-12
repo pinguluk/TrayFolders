@@ -40,6 +40,10 @@ internal sealed class Chip
     public Brush EyeBrush => Themes.Brush(Hides ? "AccentText" : "InkSoft");
     public bool EyeEnabled { get; init; } = true;
     public string EyeTip { get; init; } = "";
+    /// <summary>What a screen reader calls the eye: what a press does.</summary>
+    public string EyeName => !EyeEnabled ? $"{Title}: left out while closed, as set for all icons"
+                           : Hides ? $"Keep {Title} in the folder while it is closed"
+                                   : $"Leave {Title} out of the folder while it is closed";
 }
 
 internal sealed class FolderCard
@@ -56,6 +60,8 @@ internal sealed class FolderCard
     public Brush EyeBrush => Themes.Brush(Hidden ? "AccentText" : "InkSoft");
     public string EyeTip => Hidden ? "Hidden: this folder has no icon in the tray. Click to show it again."
                                    : "Shown in the tray. Click to hide this folder: no icon for it in the tray,\nand the icons in it stay out of the tray too.";
+    /// <summary>What a screen reader calls the eye: what a press does.</summary>
+    public string EyeName => Hidden ? $"Show {Name} in the tray again" : $"Hide {Name} from the tray";
     public double IconOpacity => Hidden ? 0.4 : 1;
     public string HiddenNote { get; init; } = "";
     public Visibility HiddenVisibility => Hidden ? Visibility.Visible : Visibility.Collapsed;
@@ -798,8 +804,28 @@ internal partial class ManagerWindow : Window
         IconFileText.Text = !file ? "A picture, an icon (.ico) or a program"
                           : $"{Path.GetFileName(spec)}{(File.Exists(spec) ? "" : " (not found)")}  ·  {Path.GetDirectoryName(spec)}";
         IconFileButton.ToolTip = file ? spec : null;
-        IconPopup.PlacementTarget = button;
-        IconPopup.IsOpen = true;
+        OpenNear(IconPopup, button, IconAutoButton);
+    }
+
+    /// <summary>
+    /// Opens one of the two pickers under <paramref name="near"/>. Opened with the keyboard (Enter or Space on what
+    /// opens it), the keyboard goes into it at <paramref name="first"/>; Tab then goes round inside it.
+    /// </summary>
+    private void OpenNear(System.Windows.Controls.Primitives.Popup popup, UIElement near, UIElement first)
+    {
+        popup.PlacementTarget = near;
+        popup.IsOpen = true;
+        if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => first.Focus());
+    }
+
+    /// <summary>Esc closes a picker, and the keyboard goes back to what opened it.</summary>
+    private void Picker_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || (sender as FrameworkElement)?.Parent is not System.Windows.Controls.Primitives.Popup popup) return;
+        e.Handled = true;
+        popup.IsOpen = false;
+        (popup.PlacementTarget as UIElement)?.Focus();
     }
 
     private void SetIcon(string spec)
@@ -1513,8 +1539,7 @@ internal partial class ManagerWindow : Window
         ColorTitle.Text = title;
         (_hue, _sat, _val) = Hsv(_colorUsed, _hue);
         ShowPicked();
-        ColorPopup.PlacementTarget = near;
-        ColorPopup.IsOpen = true;
+        OpenNear(ColorPopup, near, ColorHex);
     }
 
     private void ColorPopup_Opened(object? sender, EventArgs e) => ShowPicked();   // now that its size is known

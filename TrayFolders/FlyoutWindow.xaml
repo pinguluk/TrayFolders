@@ -52,7 +52,7 @@
                        TextTrimming="CharacterEllipsis" Foreground="{DynamicResource FlyInkSoft}"/>
             <!-- an icon can be dragged to another place in the folder: the mouse handlers here do that -->
             <Grid HorizontalAlignment="Center">
-            <ItemsControl x:Name="Tiles" HorizontalAlignment="Center" Background="Transparent"
+            <ItemsControl x:Name="Tiles" HorizontalAlignment="Center" Background="Transparent" Focusable="False"
                           PreviewMouseMove="Tiles_MouseMove" PreviewMouseLeftButtonUp="Tiles_MouseUp"
                           LostMouseCapture="Tiles_LostCapture">
                 <ItemsControl.ItemsPanel>
@@ -62,9 +62,11 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
+                        <!-- a screen reader calls it by the app's name (the pop-up never takes the keyboard: it would
+                             interrupt typing elsewhere) -->
                         <Button Style="{StaticResource Tile}" MouseEnter="Tile_Enter" MouseLeave="Tile_Leave"
                                 Click="Tile_Click" PreviewMouseRightButtonUp="Tile_RightUp"
-                                PreviewMouseLeftButtonDown="Tile_Down">
+                                PreviewMouseLeftButtonDown="Tile_Down" AutomationProperties.Name="{Binding Title}">
                             <StackPanel VerticalAlignment="Center">
                                 <Border Width="{DynamicResource BackdropPx}" Height="{DynamicResource BackdropPx}" CornerRadius="5"
                                         Background="{DynamicResource TileBackdrop}" HorizontalAlignment="Center">

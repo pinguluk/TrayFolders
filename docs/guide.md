@@ -159,6 +159,18 @@ Whatever the theme and the colours, text keeps a contrast of at least 4.5 to 1 w
 that, a window colour of your own in the middle tones is taken a little darker or lighter, and a highlight
 colour is drawn a little darker or lighter where text or a sign is drawn in it.
 
+### With the keyboard or a screen reader
+
+Tab goes from control to control in the window, and a ring in the highlight colour shows which one the
+keyboard is on. The ring shows after Tab or the arrow keys, not after a click. Enter or Space presses what
+the ring is on. The icon picker and the colour picker, opened with the keyboard, take the keyboard with them:
+Tab goes round inside the picker, and Esc closes it.
+
+A screen reader says the name of every control, also of those that show only a symbol or a colour: the eyes,
+✕ on a chip, a folder's icon, the theme and highlight colours, the symbols in the icon picker, and each icon
+in a folder's pop-up (by its app's name). The pop-up itself never takes the keyboard, so that typing
+elsewhere is not interrupted.
+
 ## Messages in the window
 
 Under both pages the window can show up to three strips. Each goes away when it is no longer true or when

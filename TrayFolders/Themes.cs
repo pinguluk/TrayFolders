@@ -233,6 +233,12 @@ internal static class Themes
         if (Worst(accentText, onPanels) < 4.5) accentText = ink;
         // an accent button under the pointer and pressed: a little further from its text
         Color awayFromInk = accentInk == Colors.White ? Colors.Black : Colors.White;
+        // The ring round a control reached with Tab: the accent, standing out from every surface it can be drawn on
+        // as far as a sign has to (3 to 1), the yellow strips' too, under the pointer or not.
+        Color warnBg = Parse(dark ? "#40341A" : "#FFF4CE");
+        var ringOn = new List<Color>(all) { warnBg };
+        Color focusRing = Legible(accent, ringOn, dark);
+        if (Worst(focusRing, ringOn) < 3) focusRing = ink;
 
         Color fly = FlyColor(cfg.Theme, cfg.FlyoutTheme, cfg.ThemeColor, cfg.FlyoutColor);
         bool flyLight = Luma(fly) > 0.4;
@@ -277,6 +283,7 @@ internal static class Themes
             ["AccentHover"] = Mix(accent, awayFromInk, 0.12),
             ["AccentPress"] = Mix(accent, awayFromInk, 0.24),
             ["AccentText"] = accentText,
+            ["FocusRing"] = focusRing,
             ["AccentSoft"] = accentSoft,
             ["AccentSoftInk"] = Legible(Mix(accent, dark ? Colors.White : Colors.Black, 0.30), accentSoft, dark, 4.5),
             ["ChosenFill"] = chosen,
@@ -289,7 +296,7 @@ internal static class Themes
             ["ScrollThumb"] = Alpha(ink, 0x55),
             // tray icons are drawn for the taskbar: white ones for a dark taskbar, dark ones for a light one
             ["IconBackdrop"] = Parse(taskbarLight ? "#E9E9EE" : "#2B2B30"),
-            ["WarnBg"] = Parse(dark ? "#40341A" : "#FFF4CE"),
+            ["WarnBg"] = warnBg,
             ["WarnEdge"] = Parse(dark ? "#6A5522" : "#EBD88A"),
             ["WarnInk"] = Parse(dark ? "#F5E7BD" : "#2B2620"),
             ["StatusInk"] = Legible(Parse(dark ? "#FFB36B" : "#A14A00"), window, dark, 4.5),

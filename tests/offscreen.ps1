@@ -199,7 +199,7 @@ function Lum($col) { 0.2126 * $linear[$col.R] + 0.7152 * $linear[$col.G] + 0.072
 function Over($top, $under) { $a = $top.A / 255.0   # a see-through colour as it looks on what is under it
   [System.Windows.Media.Color]::FromRgb([byte]($top.R * $a + $under.R * (1 - $a)), [byte]($top.G * $a + $under.G * (1 - $a)), [byte]($top.B * $a + $under.B * (1 - $a))) }
 function Ratio($a, $b) { $la = Lum $a; $lb = Lum $b; ([Math]::Max($la, $lb) + 0.05) / ([Math]::Min($la, $lb) + 0.05) }
-$keys = 'WinBg', 'PanelBg', 'SunkenBg', 'Edge', 'Ink', 'InkSoft', 'InkFaint', 'Accent', 'AccentInk', 'AccentHover', 'AccentPress', 'AccentText', 'AccentSoft', 'AccentSoftInk',
+$keys = 'WinBg', 'PanelBg', 'SunkenBg', 'Edge', 'Ink', 'InkSoft', 'InkFaint', 'Accent', 'AccentInk', 'AccentHover', 'AccentPress', 'AccentText', 'FocusRing', 'AccentSoft', 'AccentSoftInk',
         'ChosenFill', 'ControlBg', 'ControlEdge', 'ControlHover', 'ControlPress', 'HoverTint', 'PressTint', 'ScrollThumb', 'IconBackdrop', 'WarnBg', 'WarnEdge', 'WarnInk', 'StatusInk',
         'FlyBg', 'FlyEdge', 'FlyInk', 'FlyInkSoft', 'FlyStatus', 'TileHover', 'TilePressed', 'TileBackdrop'
 $apply = M $themesT 'Apply'
@@ -209,7 +209,8 @@ $black = [System.Windows.Media.Colors]::Black; $white = [System.Windows.Media.Co
 # Every colour text is drawn in, on every surface it is drawn on, in the theme in use: the plain surfaces and the same
 # under the pointer and pressed (the tints are see-through, so they are measured as they look on the surface). The
 # pop-up is a little see-through itself: it is measured over a black and over a white desktop. 4.5 for all text; 7
-# for ordinary text on the plain surfaces of the built-in themes; 3 for the highlight colour next to a panel.
+# for ordinary text on the plain surfaces of the built-in themes; 3 for the highlight colour next to a panel and for the
+# ring round the control the keyboard is on, wherever it can be drawn.
 function Text-Pairs([bool]$builtIn) {
   $c = @{}; foreach ($k in $keys) { $c[$k] = (Brush $k).Color }
   function Touched($name, $s) { [ordered]@{ $name = $s; "$name under the pointer" = (Over $c['HoverTint'] $s); "$name pressed" = (Over $c['PressTint'] $s) } }
@@ -225,6 +226,8 @@ function Text-Pairs([bool]$builtIn) {
   , @('highlight colour next to a panel', 'a panel', $c['Accent'], $c['PanelBg'], 3)
   foreach ($s in 'a panel', 'a panel under the pointer', 'a panel pressed', 'a sunken part', 'a sunken part under the pointer', 'a sunken part pressed',
                  'a marked folder', 'a marked folder under the pointer', 'a marked folder pressed') { , @('highlight colour as a sign', $s, $c['AccentText'], $on[$s], 4.5) }
+  foreach ($s in $on.Keys) { , @('the ring of the keyboard', $s, $c['FocusRing'], $on[$s], 3) }
+  , @('the ring of the keyboard', 'a yellow strip', $c['FocusRing'], $c['WarnBg'], 3)
   , @('a folder name on its badge', 'the badge', $c['AccentSoftInk'], $c['AccentSoft'], 4.5)
   , @('text in a yellow strip', 'the strip', $c['WarnInk'], $c['WarnBg'], 7)
   , @('status line', 'the window', $c['StatusInk'], $c['WinBg'], 4.5)
@@ -2068,6 +2071,15 @@ $win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.WindowStyle = 'To
 $iconPop = $win.FindName('IconPopup'); $iconBody = $iconPop.Child; $iconPop.Child = $null
 $colorPop = $win.FindName('ColorPopup'); $colorBody = $colorPop.Child; $colorPop.Child = $null
 $win.Show(); Pump 2000
+# The two pickers are pop-ups, which would open on the screen: each is shown by itself in a window of its own outside
+# the screen instead, with the window's styles, and in the layer Windows draws the ring round a control in (part Q).
+function Host($body) {
+  $deco = [System.Windows.Documents.AdornerDecorator]::new(); $deco.Child = $body
+  $h = [System.Windows.Window]::new(); $h.WindowStyle = 'None'; $h.ResizeMode = 'NoResize'; $h.ShowInTaskbar = $false; $h.ShowActivated = $false
+  $h.WindowStartupLocation = 'Manual'; $h.Left = -30000; $h.Top = -30000; $h.SizeToContent = 'WidthAndHeight'
+  $h.Resources.MergedDictionaries.Add($win.Resources); $h.Content = $deco; $h.Show(); $deco
+}
+$iconHost = Host $iconBody; $colorHost = Host $colorBody
 $flyP = [Activator]::CreateInstance($flyT)
 $cardT = T 'FolderCard'; $inf = [System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)
 function Lay($el) { $el.Measure($inf); $el.Arrange([System.Windows.Rect]::new($el.DesiredSize)); $el.UpdateLayout() }
@@ -2087,8 +2099,8 @@ foreach ($l in $pLooks) {
   }
   # the icon picker of a folder, drawn by itself
   $iconButton = @(Find-All $win.FindName('FolderList') ([System.Windows.Controls.Button])) | Where-Object { $cardT.IsInstanceOfType($_.DataContext) -and $_.Content -is [System.Windows.Controls.StackPanel] } | Select-Object -First 1
-  Raise0 $iconButton; Lay $iconBody
-  Measure-Texts $iconBody $iconBody.DesiredSize.Width $iconBody.DesiredSize.Height (Brush 'WinBg') "$($l.Label), icon picker"
+  Raise0 $iconButton; $iconHost.UpdateLayout()
+  Measure-Texts $iconHost $iconHost.ActualWidth $iconHost.ActualHeight (Brush 'WinBg') "$($l.Label), icon picker"
   $iconPop.IsOpen = $false
   # the Settings page from top to bottom, with a button, a row of choices and a box switched off
   Call $select $win @($null, $true) | Out-Null; Pump 600
@@ -2103,8 +2115,8 @@ foreach ($l in $pLooks) {
   $scroll.ScrollToVerticalOffset(0); foreach ($o in $off) { $o.IsEnabled = $true }
   # the colour picker, opened by the last highlight colour (nothing is changed by opening it), drawn by itself
   Raise0 (@(Find-Buttons $win.FindName('AccentChoices')) | Where-Object { $_.DataContext.Hex -eq 'pick' })
-  Lay $colorBody
-  Measure-Texts $colorBody $colorBody.DesiredSize.Width $colorBody.DesiredSize.Height (Brush 'WinBg') "$($l.Label), colour picker"
+  $colorHost.UpdateLayout()
+  Measure-Texts $colorHost $colorHost.ActualWidth $colorHost.ActualHeight (Brush 'WinBg') "$($l.Label), colour picker"
   $colorPop.IsOpen = $false
   # the folder pop-up, with names, two of its apps not running; over a black and over a white desktop
   Call $fill $flyP @($pFly, $entries, $upSet) | Out-Null; $card = $flyP.Content; Lay $card
@@ -2114,7 +2126,145 @@ foreach ($l in $pLooks) {
 }
 Check ("every text in the window (both pages, the icon picker, the colour picker) and in the pop-up, as drawn in {0} looks: {1} measured ({2} out of view), {3} below 4.5; lowest {4:N2}: {5}" -f `
     $pLooks.Count, $script:textsMeasured, $script:textsAway, $script:textFails, $script:textWorst[0], $script:textWorst[1]) ($script:textFails -eq 0 -and $script:textsMeasured -gt 100 * $pLooks.Count)
-$flyP.Close(); $win.Close()
+$flyP.Close(); foreach ($d in $iconHost, $colorHost) { [System.Windows.Window]::GetWindow($d).Close() }; $win.Close()
+# ---------- Q. the keyboard and screen readers ----------
+"== Q. keyboard and screen readers"
+# What a screen reader is told about each control (its UI Automation name), and the ring Windows draws round the
+# control the keyboard is on. Every control Tab can stop on, and every button, needs a name with a letter or a digit in
+# it: its own text, or one given to it (icon-only buttons, colours, eyes, the icons in the pop-up). Each such control
+# has the ring as its focus mark, and none marks the focus on IsFocused (that is a click's focus too). The rings are
+# then drawn the way Windows draws one after a Tab, on all controls in view at once, and each is measured against the
+# same place without it: it has to stand out 3 to 1.
+$peerT = [System.Windows.Automation.Peers.UIElementAutomationPeer]
+$adornerT = [System.Windows.Input.KeyboardNavigation].GetNestedType('FocusVisualAdorner', [Reflection.BindingFlags]'NonPublic')
+$adornerNew = $adornerT.GetConstructor($BF, $null, [Type[]]@([System.Windows.UIElement], [System.Windows.Style]), $null)
+function Says($el) { $p = $peerT::CreatePeerForElement($el); if ($p) { "$($p.GetName())" } else { '' } }
+function What($el) { $t = "$(Says $el)"; if (-not $t) { $t = "$($el.ToolTip)" }; "$($el.GetType().Name) '$(if ($t.Length -gt 30) { $t.Substring(0, 30) + '…' } else { $t })'" }
+# every control shown that Tab can stop on, and every button shown but the scroll bars' own
+function Stops($el) {
+  $n = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($el)
+  for ($i = 0; $i -lt $n; $i++) {
+    $ch = [System.Windows.Media.VisualTreeHelper]::GetChild($el, $i)
+    if ($ch -isnot [System.Windows.UIElement] -or $ch.Visibility -ne 'Visible') { continue }
+    if (($ch -is [System.Windows.Controls.Primitives.ButtonBase] -and $ch -isnot [System.Windows.Controls.Primitives.RepeatButton]) -or
+        ($ch.Focusable -and ($ch -isnot [System.Windows.Controls.Control] -or $ch.IsTabStop))) { $ch }
+    Stops $ch
+  }
+}
+function Tab-Stop($el) { $el.Focusable -and ($el -isnot [System.Windows.Controls.Control] -or $el.IsTabStop) }
+function Click-Marks($el) {   # triggers that would mark a control as soon as it has the focus, a click's focus too
+  $sets = @(); if ($el.Style) { $sets += , $el.Style.Triggers }; if ($el -is [System.Windows.Controls.Control] -and $el.Template) { $sets += , $el.Template.Triggers }
+  foreach ($ts in $sets) { foreach ($t in $ts) {
+    if ($t -is [System.Windows.Trigger] -and $t.Property -eq [System.Windows.UIElement]::IsFocusedProperty) { $t }
+    if ($t -is [System.Windows.MultiTrigger] -and @($t.Conditions | Where-Object Property -eq ([System.Windows.UIElement]::IsFocusedProperty)).Count) { $t }
+  } }
+}
+$script:named = 0; $script:unnamed = @(); $script:ringless = @(); $script:clickMarks = @(); $script:stopsSeen = 0
+function Look-At($root, $where) {
+  foreach ($el in @(Stops $root)) {
+    $script:stopsSeen++
+    if ("$(Says $el)" -match '[\p{L}\p{N}]') { $script:named++ } else { $script:unnamed += "$(What $el) ($where)" }
+    if (Tab-Stop $el) {
+      if ($el.FocusVisualStyle -notin $rings) { $script:ringless += "$(What $el) ($where)" }
+      if (@(Click-Marks $el).Count) { $script:clickMarks += "$(What $el) ($where)" }
+    }
+  }
+}
+# the rings on every control Tab can stop on that is wholly in view, measured where Windows would draw them
+$script:ringsMeasured = 0; $script:ringFails = 0; $script:ringWorst = @(99, '')
+function In-View($el) {   # with room round it for its ring (a row's is drawn inside it)
+  $room = $(if ($el.FocusVisualStyle -eq $rings[2]) { 0 } else { 3 })
+  for ($p = [System.Windows.Media.VisualTreeHelper]::GetParent($el); $p; $p = [System.Windows.Media.VisualTreeHelper]::GetParent($p)) {
+    if ($p -is [System.Windows.Controls.ScrollViewer]) {
+      $b = $el.TransformToAncestor($p).TransformBounds([System.Windows.Rect]::new(0, 0, $el.ActualWidth, $el.ActualHeight))
+      if ($b.Left -lt $room -or $b.Top -lt $room -or $b.Right -gt $p.ViewportWidth - $room -or $b.Bottom -gt $p.ViewportHeight - $room) { return $false }
+    }
+  }
+  $true
+}
+function Measure-Rings($root, [double]$w, [double]$h, $backdrop, $label) {
+  $root.UpdateLayout()
+  $els = @(Stops $root | Where-Object { (Tab-Stop $_) -and $_.IsEnabled -and $_.FocusVisualStyle -and $_.ActualWidth -gt 0 -and (In-View $_) })
+  $bare = Snap $root $w $h $backdrop
+  $added = @(foreach ($el in $els) {
+    $layer = [System.Windows.Documents.AdornerLayer]::GetAdornerLayer($el)
+    if (-not $layer) { continue }
+    $ad = $adornerNew.Invoke([object[]]@([System.Windows.UIElement]$el, [System.Windows.Style]$el.FocusVisualStyle)); $layer.Add($ad); , @($el, $ad, $layer)
+  })
+  $root.UpdateLayout(); $ringed = Snap $root $w $h $backdrop
+  foreach ($a in $added) {
+    $el = $a[0]; $shape = @(Find-All $a[1] ([System.Windows.Shapes.Shape]))[0]
+    if (-not $shape) { $script:ringFails++; "      no ring drawn: $(What $el), $label"; continue }
+    $b = $shape.TransformToAncestor($root).TransformBounds([System.Windows.Rect]::new(0, 0, $shape.ActualWidth, $shape.ActualHeight))
+    $low = $null; $at = ''
+    foreach ($pt in @(@(($b.Left + $b.Width / 2), ($b.Top + 1)), @(($b.Left + $b.Width / 2), ($b.Bottom - 1)), @(($b.Left + 1), ($b.Top + $b.Height / 2)))) {
+      $x = [int][Math]::Floor($pt[0]); $y = [int][Math]::Floor($pt[1])
+      if ($x -lt 0 -or $y -lt 0 -or $x -ge $bare.W -or $y -ge $bare.H) { $low = 0; $at = 'outside the picture'; break }
+      $r = Ratio (Px-At $ringed $x $y) (Px-At $bare $x $y)
+      if ($null -eq $low -or $r -lt $low) { $low = $r; $at = "$(Px-At $ringed $x $y) on $(Px-At $bare $x $y)" }
+    }
+    $script:ringsMeasured++
+    if ($low -lt 3) { $script:ringFails++; if ($script:ringFails -le 30) { "      ring below 3: {0} {1:N2} ({2}), {3}" -f (What $el), $low, $at, $label } }
+    if ($low -lt $script:ringWorst[0]) { $script:ringWorst = @($low, "$(What $el) $at, $label") }
+  }
+  foreach ($a in $added) { $a[2].Remove($a[1]) }
+  $root.UpdateLayout()
+}
+
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false; $cfg.ShowNames = $true
+$qA = New-Folder $cfg 'Desktop tools' '' 0 4
+$qB = New-Folder $cfg 'Closed apps' '' 4 3 -FakePaths
+$qC = New-Folder $cfg 'Hidden' 'builtin:games' 7 2; $qC.Hidden = $true
+$qFly = Closed-Folder $cfg @('run', 'off', 'run'); [void]$cfg.Folders.Remove($qFly)
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$win = [Activator]::CreateInstance($mgrT)
+$win.WindowStartupLocation = 'Manual'; $win.Left = -30000; $win.Top = -30000; $win.Height = 1280
+$win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.WindowStyle = 'ToolWindow'
+$rings = @('Focus', 'RoundFocus', 'RowFocus' | ForEach-Object { $win.Resources[$_] })
+$iconPop = $win.FindName('IconPopup'); $iconBody = $iconPop.Child; $iconPop.Child = $null
+$colorPop = $win.FindName('ColorPopup'); $colorBody = $colorPop.Child; $colorPop.Child = $null
+$win.Show(); Pump 2000
+$iconDeco = Host $iconBody; $colorDeco = Host $colorBody   # (part P)
+$flyQ = [Activator]::CreateInstance($flyT)
+$first = $true
+foreach ($l in @(@{ Theme = 'light'; Color = ''; Label = 'theme light' }, @{ Theme = 'black'; Color = ''; Label = 'theme black' },
+                 @{ Theme = 'rose'; Color = ''; Label = 'theme rose' }, @{ Theme = 'custom'; Color = '#808080'; Label = 'own colour #808080' })) {
+  $cfg.Theme = $l.Theme; $cfg.ThemeColor = $l.Color; Call $apply $null @($cfg) | Out-Null; Call $look $win @() | Out-Null
+  Call $select $win @($qB, $false) | Out-Null; Pump 1200
+  $list = $win.FindName('IconList'); if ($list.Items.Count -gt 0) { $list.SelectedIndex = 0 }; Pump 150
+  if ($first) { Look-At $win 'Folders page' }
+  Measure-Rings $win $win.ActualWidth $win.ActualHeight $null "$($l.Label), Folders page"
+  $iconButton = @(Find-All $win.FindName('FolderList') ([System.Windows.Controls.Button])) | Where-Object { $cardT.IsInstanceOfType($_.DataContext) -and $_.Content -is [System.Windows.Controls.StackPanel] } | Select-Object -First 1
+  Raise0 $iconButton; $iconDeco.UpdateLayout()
+  if ($first) { Look-At $iconDeco 'icon picker' }
+  Measure-Rings $iconDeco $iconDeco.ActualWidth $iconDeco.ActualHeight (Brush 'WinBg') "$($l.Label), icon picker"
+  $iconPop.IsOpen = $false
+  Call $select $win @($null, $true) | Out-Null; Pump 600
+  $scroll = $win.FindName('SettingsScroll'); $at = 0.0
+  while ($true) {
+    $scroll.ScrollToVerticalOffset($at); $win.UpdateLayout()
+    if ($first) { Look-At $win "Settings page from $([int]$at)" }
+    Measure-Rings $win $win.ActualWidth $win.ActualHeight $null "$($l.Label), Settings page from $([int]$at)"
+    if ($at -ge $scroll.ScrollableHeight) { break }
+    $at = [Math]::Min($scroll.ScrollableHeight, $at + $scroll.ViewportHeight * 0.8)
+  }
+  $scroll.ScrollToVerticalOffset(0)
+  Raise0 (@(Find-Buttons $win.FindName('AccentChoices')) | Where-Object { $_.DataContext.Hex -eq 'pick' }); $colorDeco.UpdateLayout()
+  if ($first) { Look-At $colorDeco 'colour picker' }
+  Measure-Rings $colorDeco $colorDeco.ActualWidth $colorDeco.ActualHeight (Brush 'WinBg') "$($l.Label), colour picker"
+  $colorPop.IsOpen = $false
+  if ($first) { Call $fill $flyQ @($qFly, $entries, $upSet) | Out-Null; Lay $flyQ.Content; Look-At $flyQ.Content 'pop-up' }
+  $first = $false
+}
+"      controls looked at: $script:stopsSeen"
+Check ("every control Tab can stop on, and every button, in the window (both pages, both pickers) and in the pop-up has a name a screen reader can say: {0} named, {1} without{2}" -f `
+    $script:named, $script:unnamed.Count, $(if ($script:unnamed.Count) { ': ' + (($script:unnamed | Select-Object -First 8) -join '; ') })) ($script:unnamed.Count -eq 0 -and $script:named -gt 60)
+Check ("each of them has the ring as its focus mark ({0} without{1}), and none marks the focus after a click ({2}{3})" -f `
+    $script:ringless.Count, $(if ($script:ringless.Count) { ': ' + (($script:ringless | Select-Object -First 8) -join '; ') }), $script:clickMarks.Count, $(if ($script:clickMarks.Count) { ': ' + ($script:clickMarks -join '; ') })) `
+  ($script:ringless.Count -eq 0 -and $script:clickMarks.Count -eq 0)
+Check ("the ring, drawn as Windows draws it after a Tab on every control in view, stands out from what is there without it: {0} rings in 4 looks, {1} below 3 to 1; lowest {2:N2}: {3}" -f `
+    $script:ringsMeasured, $script:ringFails, $script:ringWorst[0], $script:ringWorst[1]) ($script:ringFails -eq 0 -and $script:ringsMeasured -gt 200)
+$flyQ.Close(); foreach ($d in $iconDeco, $colorDeco) { [System.Windows.Window]::GetWindow($d).Close() }; $win.Close()
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)

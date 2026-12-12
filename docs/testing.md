@@ -4,7 +4,7 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 258 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 261 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
@@ -37,7 +37,11 @@ buttons and boxes the way a click would, and compares what comes out. It reports
   the starts are only counted
 - **P** text as drawn: the window (both pages, the icon picker, the colour picker) and the pop-up are drawn
   in every theme and in three colours of one's own, and every text in view is measured against what is
-  drawn behind it, with anything faded around it counted as it shows
+  drawn behind it, with anything faded around it counted as it shows. The two pickers, which are pop-ups, are
+  each shown in a window of their own outside the screen
+- **Q** keyboard and screen readers: every control Tab can stop on, and every button, has a name a screen
+  reader can say and the ring as its focus mark, and none marks the focus after a click; the rings are drawn
+  as Windows draws them after a Tab and measured against the same place without them (3 to 1), in four looks
 
 Build first, then run it from the repository's folder:
 

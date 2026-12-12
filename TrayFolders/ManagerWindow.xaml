@@ -9,6 +9,38 @@
          theme shows at once. The standard controls get templates of their own here for the same reason: their
          built-in ones are light whatever the theme. -->
     <Window.Resources>
+        <!-- The ring round the control the keyboard is on. Windows shows it only after Tab or the arrow keys, never
+             after a click. It stands a pixel off the control, so that it shows next to a button in the highlight
+             colour too; on a row of a list it is drawn just inside the row (the list would cut off what is outside). -->
+        <Style x:Key="Focus">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Rectangle Margin="-3" RadiusX="6" RadiusY="6" Stroke="{DynamicResource FocusRing}" StrokeThickness="2"
+                                   SnapsToDevicePixels="True"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="RoundFocus">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Ellipse Margin="-3" Stroke="{DynamicResource FocusRing}" StrokeThickness="2"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="RowFocus">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Rectangle Margin="0,0,0,1" RadiusX="5" RadiusY="5" Stroke="{DynamicResource FocusRing}" StrokeThickness="2"
+                                   SnapsToDevicePixels="True"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- A button's colours change with solid colours, not by fading it: faded text would be hard to read.
              Switched off, it loses its edge and its text is the quieter one. -->
         <ControlTemplate x:Key="BtnShape" TargetType="Button">
@@ -18,6 +50,7 @@
             </Border>
         </ControlTemplate>
         <Style x:Key="Btn" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Padding" Value="12,5"/>
             <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ControlEdge}"/>
@@ -37,6 +70,7 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="AccentBtn" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Padding" Value="12,5"/>
             <Setter Property="Background" Value="{DynamicResource Accent}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
@@ -60,6 +94,7 @@
         </Style>
         <!-- a flat, borderless button: the folder's icon on its card, the rows of the icon picker, a theme -->
         <Style x:Key="Choice" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Padding" Value="6,5"/>
@@ -86,6 +121,7 @@
             </Setter>
         </Style>
         <Style x:Key="Ghost" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource RoundFocus}"/>
             <Setter Property="Width" Value="20"/>
             <Setter Property="Height" Value="20"/>
             <Setter Property="FontSize" Value="10"/>
@@ -108,6 +144,7 @@
 
         <!-- the two pages of the window -->
         <Style x:Key="Tab" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
             <Setter Property="FontSize" Value="17"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -136,6 +173,7 @@
         </Style>
         <!-- one of a row of choices (icon size, columns, ...) -->
         <Style x:Key="Seg" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="MinWidth" Value="38"/>
@@ -182,6 +220,7 @@
             </Setter>
         </Style>
         <Style TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -213,7 +252,9 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- a box being typed in has its edge in the ring's colour, also after a click: that is where the typing goes -->
         <Style TargetType="TextBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ControlEdge}"/>
@@ -228,14 +269,20 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FocusRing}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style TargetType="ListBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+        </Style>
+        <!-- a row of the list of tray icons; a screen reader calls it by the app's name -->
         <Style x:Key="Row" TargetType="ListBoxItem">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource RowFocus}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Padding" Value="6,2"/>
             <Setter Property="Template">
@@ -428,12 +475,12 @@
                 <TextBlock DockPanel.Dock="Top" Margin="0,2,0,8" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap"
                            Text="Click icons to select them (Ctrl or Shift for several), then press “Add selected icons” on a folder, or drag them onto it."/>
                 <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="6,4" TextChanged="Filter_Changed"
-                         ToolTip="Filter by name"/>
+                         ToolTip="Filter by name" AutomationProperties.Name="Filter the tray icons by name"/>
                 <CheckBox x:Name="ShowAllBox" DockPanel.Dock="Bottom" Margin="2,8,0,0"
                           Content="Also list apps that aren't running" Click="Filter_Changed"/>
                 <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
                         CornerRadius="8" Padding="2">
-                    <ListBox x:Name="IconList" SelectionMode="Extended" BorderThickness="0" Background="Transparent"
+                    <ListBox x:Name="IconList" SelectionMode="Extended" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Tray icons"
                              Foreground="{DynamicResource Ink}" ItemContainerStyle="{StaticResource Row}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              PreviewMouseLeftButtonDown="IconList_MouseDown" PreviewMouseMove="IconList_MouseMove"
@@ -518,7 +565,7 @@
                                TextAlignment="Center" FontSize="14"
                                Text="No folders yet. Press “New folder” to create your first one, or “Auto-group” to have the tray sorted for you. Without a folder nothing of Tray Folders is in the tray, so closing this window also closes the app."/>
                     <ScrollViewer x:Name="FolderScroll" VerticalScrollBarVisibility="Auto" PreviewDragOver="FolderScroll_DragOver">
-                        <ItemsControl x:Name="FolderList">
+                        <ItemsControl x:Name="FolderList" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <!-- Tag says where a dragged folder would land: "before" or "after" this one -->
@@ -552,10 +599,11 @@
                                                     <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{Binding EyeGlyph}"
                                                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Width="26" Height="26"
                                                             Foreground="{Binding EyeBrush}" Margin="8,0,0,0" Click="FolderHide_Click"
-                                                            ToolTip="{Binding EyeTip}"/>
+                                                            ToolTip="{Binding EyeTip}" AutomationProperties.Name="{Binding EyeName}"/>
                                                     <!-- how the folder looks in the tray; a click opens the icon picker -->
                                                     <Button DockPanel.Dock="Left" Style="{StaticResource Choice}" Padding="0" Margin="0,0,6,0"
-                                                            Cursor="Hand" Click="FolderIcon_Click" ToolTip="{Binding IconTip}">
+                                                            Cursor="Hand" Click="FolderIcon_Click" ToolTip="{Binding IconTip}"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='Icon of {0}'}">
                                                         <StackPanel Orientation="Horizontal">
                                                             <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource IconBackdrop}"
                                                                     Opacity="{Binding IconOpacity}">
@@ -568,11 +616,11 @@
                                                     </Button>
                                                     <TextBox Text="{Binding Name, Mode=OneTime}" FontSize="14" FontWeight="SemiBold" Padding="4,3"
                                                              GotFocus="FolderName_GotFocus" LostFocus="FolderName_LostFocus" KeyDown="FolderName_KeyDown" AllowDrop="False"
-                                                             ToolTip="Folder name (shown in the pop-up)"/>
+                                                             ToolTip="Folder name (shown in the pop-up)" AutomationProperties.Name="Folder name"/>
                                                 </DockPanel>
                                                 <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="{Binding HiddenNote}"
                                                            Visibility="{Binding HiddenVisibility}"/>
-                                                <ItemsControl ItemsSource="{Binding Items}">
+                                                <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
                                                             <WrapPanel/>
@@ -605,9 +653,11 @@
                                                                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
                                                                             Foreground="{Binding EyeBrush}" IsEnabled="{Binding EyeEnabled}"
                                                                             Click="ChipHide_Click" Cursor="Arrow" ToolTip="{Binding EyeTip}"
+                                                                            AutomationProperties.Name="{Binding EyeName}"
                                                                             ToolTipService.ShowOnDisabled="True" Margin="2,0,0,0"/>
                                                                     <Button Style="{StaticResource Ghost}" Content="✕" Click="RemoveItem_Click"
-                                                                            Cursor="Arrow" ToolTip="Remove from this folder"/>
+                                                                            Cursor="Arrow" ToolTip="Remove from this folder"
+                                                                            AutomationProperties.Name="{Binding Title, StringFormat='Take {0} out of this folder'}"/>
                                                                 </StackPanel>
                                                             </Border>
                                                             <!-- the bar in the gap where a dragged icon would land -->
@@ -688,7 +738,7 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource Heading}" Text="Settings window"/>
                         <TextBlock Foreground="{DynamicResource InkSoft}" Text="Theme of this window" Margin="0,0,0,6"/>
-                        <ItemsControl x:Name="ThemeChoices">
+                        <ItemsControl x:Name="ThemeChoices" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel/>
@@ -697,7 +747,8 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <!-- a small picture of the theme: window, a panel in it, a line of text, its accent -->
-                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="Theme_Click" ToolTip="{Binding Tip}">
+                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="Theme_Click" ToolTip="{Binding Tip}"
+                                            AutomationProperties.Name="{Binding Name}">
                                         <StackPanel Width="84">
                                             <Border Height="50" CornerRadius="7" Background="{Binding Ring}" Padding="2">
                                                 <Border CornerRadius="5" Background="{Binding Window}">
@@ -723,7 +774,7 @@
                         </ItemsControl>
                         <WrapPanel Margin="0,8,0,0">
                             <TextBlock Style="{StaticResource Label}" Text="Highlight colour"/>
-                            <ItemsControl x:Name="AccentChoices">
+                            <ItemsControl x:Name="AccentChoices" Focusable="False">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <StackPanel Orientation="Horizontal"/>
@@ -731,7 +782,8 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Style="{StaticResource Choice}" Padding="3" Margin="0,0,2,0" Click="Accent_Click" ToolTip="{Binding Name}">
+                                        <Button Style="{StaticResource Choice}" Padding="3" Margin="0,0,2,0" Click="Accent_Click" ToolTip="{Binding Name}"
+                                                AutomationProperties.Name="{Binding Name}">
                                             <Grid Width="24" Height="24">
                                                 <Ellipse Stroke="{Binding Ring}" StrokeThickness="2"/>
                                                 <Ellipse Margin="4" Fill="{Binding Fill}"/>
@@ -752,7 +804,7 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource Heading}" Text="Folder pop-up"/>
                         <TextBlock Foreground="{DynamicResource InkSoft}" Text="Theme of the pop-up" Margin="0,0,0,6"/>
-                        <ItemsControl x:Name="FlyThemeChoices" Margin="0,0,0,8">
+                        <ItemsControl x:Name="FlyThemeChoices" Margin="0,0,0,8" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel/>
@@ -761,7 +813,8 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <!-- a small picture of the pop-up in that theme: its colour, three icons on what is behind them -->
-                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="FlyTheme_Click" ToolTip="{Binding Tip}">
+                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="FlyTheme_Click" ToolTip="{Binding Tip}"
+                                            AutomationProperties.Name="{Binding Name}">
                                         <StackPanel Width="84">
                                             <Border Height="50" CornerRadius="7" Background="{Binding Ring}" Padding="2">
                                                 <Border CornerRadius="5" Background="{Binding Window}">
@@ -992,18 +1045,19 @@
             </Border>
         </Grid>
 
-        <!-- icon picker for one folder, opened from the icon on its card -->
+        <!-- icon picker for one folder, opened from the icon on its card. Like the colour picker: opened with the
+             keyboard, the keyboard goes into it; Tab goes round inside it and Esc closes it. -->
         <Popup x:Name="IconPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True"
                PopupAnimation="Fade">
             <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"
-                    CornerRadius="8" Padding="8" Margin="0,0,12,12"
+                    CornerRadius="8" Padding="8" Margin="0,0,12,12" KeyboardNavigation.TabNavigation="Cycle" KeyDown="Picker_KeyDown"
                     TextElement.FontFamily="Segoe UI" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Ink}">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.22" Color="Black"/>
                 </Border.Effect>
                 <StackPanel Width="296">
                     <Button x:Name="IconAutoButton" Style="{StaticResource Choice}" HorizontalContentAlignment="Left"
-                            Click="IconAuto_Click">
+                            Click="IconAuto_Click" AutomationProperties.Name="Automatic: made from the icons inside the folder">
                         <StackPanel Orientation="Horizontal">
                             <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource IconBackdrop}">
                                 <Image x:Name="IconAutoPreview" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -1015,7 +1069,7 @@
                         </StackPanel>
                     </Button>
                     <Border Height="1" Background="{DynamicResource Edge}" Margin="2,6"/>
-                    <ItemsControl x:Name="IconChoices">
+                    <ItemsControl x:Name="IconChoices" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel/>
@@ -1024,7 +1078,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Style="{StaticResource Choice}" Width="37" Height="37" Padding="0" Background="{Binding Fill}"
-                                        ToolTip="{Binding Name}" Click="IconChoice_Click">
+                                        ToolTip="{Binding Name}" Click="IconChoice_Click" AutomationProperties.Name="{Binding Name}">
                                     <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"/>
                                 </Button>
                             </DataTemplate>
@@ -1032,7 +1086,7 @@
                     </ItemsControl>
                     <Border Height="1" Background="{DynamicResource Edge}" Margin="2,6"/>
                     <Button x:Name="IconFileButton" Style="{StaticResource Choice}" HorizontalContentAlignment="Left"
-                            Click="IconFile_Click">
+                            Click="IconFile_Click" AutomationProperties.Name="Choose a file…">
                         <StackPanel Orientation="Horizontal">
                             <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource SunkenBg}">
                                 <TextBlock Text="&#xE8E5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
@@ -1054,7 +1108,7 @@
         <Popup x:Name="ColorPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True"
                PopupAnimation="Fade" Opened="ColorPopup_Opened">
             <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"
-                    CornerRadius="8" Padding="10" Margin="0,0,12,12"
+                    CornerRadius="8" Padding="10" Margin="0,0,12,12" KeyboardNavigation.TabNavigation="Cycle" KeyDown="Picker_KeyDown"
                     TextElement.FontFamily="Segoe UI" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Ink}">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.22" Color="Black"/>
@@ -1115,7 +1169,7 @@
                         <Border x:Name="ColorNow" DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="6"
                                 BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"/>
                         <TextBox x:Name="ColorHex" Margin="8,0,0,0" Padding="6,3" VerticalAlignment="Center" MaxLength="9"
-                                 KeyDown="ColorHex_KeyDown"
+                                 KeyDown="ColorHex_KeyDown" AutomationProperties.Name="Colour as #RRGGBB"
                                  ToolTip="The colour as #RRGGBB. Type or paste one and press Enter."/>
                     </DockPanel>
                     <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
