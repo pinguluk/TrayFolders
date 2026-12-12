@@ -1659,6 +1659,28 @@ Check "title '$title' (the file description Windows shows: '$fileDesc'), descrip
   ($title -eq 'Tray Folders' -and $fileDesc -eq 'Tray Folders' -and $desc -eq 'Group Windows 11 system tray icons into folders' -and $repo -and $repo -eq $repoInApp)
 # the windows of this run were closed many times; only the two asks made on purpose in part G may have reached the app
 Check "the app was asked to exit $($script:exitAsked) times in the whole run: by the Exit button and by closing the window with no folder, nothing else" ($script:exitAsked -eq 2)
+
+# ---------- M. a second start ----------
+"== M. a second start"
+# A second start rings the copy that runs through a named event. A copy that is still starting may not have made it
+# yet, so the second start tries again for a while. The events here have a name of this test's own: the app's real
+# names would reach a copy of the app that may be running.
+$signal = M $appT 'Signal'; $evName = "TrayFoldersTest.Signal.$PID"; $sw = [System.Diagnostics.Stopwatch]::StartNew()
+$s1 = Call $signal $null @($evName, 300); $t1 = $sw.ElapsedMilliseconds
+$sw.Restart(); $s2 = Call $signal $null @($evName, 0); $t2 = $sw.ElapsedMilliseconds
+Check "no copy to ring: given 300 ms it gives up after $t1 ms ($s1); given none, after $t2 ms ($s2)" (-not $s1 -and $t1 -ge 250 -and $t1 -lt 3000 -and -not $s2 -and $t2 -lt 200)
+$ev = [System.Threading.EventWaitHandle]::new($false, [System.Threading.EventResetMode]::AutoReset, $evName)
+try { $s3 = Call $signal $null @($evName, 0); $heard = $ev.WaitOne(0) } finally { $ev.Dispose() }
+Check "a copy that listens: rung $s3, and it heard it: $heard" ($s3 -and $heard)
+# a copy that is still starting: another process (no window) makes the event only after the ringing began
+$psi = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path); $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+foreach ($a in '-NoProfile', '-NonInteractive', '-Command', "`$e = [System.Threading.EventWaitHandle]::new(`$false, 'AutoReset', '$evName'); exit (6 + [int]`$e.WaitOne(15000))") { $psi.ArgumentList.Add($a) }
+$late = [System.Diagnostics.Process]::Start($psi)
+try {
+  $sw.Restart(); $s4 = Call $signal $null @($evName, 10000); $t4 = $sw.ElapsedMilliseconds
+  $done = $late.WaitForExit(20000)
+  Check "a copy that makes its event later: rung $s4 after $t4 ms, and it heard it: $($done -and $late.ExitCode -eq 7)" ($s4 -and $done -and $late.ExitCode -eq 7)
+} finally { if (-not $late.HasExited) { $late.Kill() }; $late.Dispose() }
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null)

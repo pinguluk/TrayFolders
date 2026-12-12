@@ -25,6 +25,7 @@ public partial class App : Application
     private long _entriesTick;
     private bool _exiting;          // ExitApp has begun: the window it closes must not ask again
     private bool _sessionEnding;    // Windows is signing out or shutting down: OnSessionEnding decides what is put back
+    private EventWaitHandle? _showSignal, _quitSignal;   // what a second start rings (CreateSignals)
 
     /// <summary>
     /// The off-screen tests put their own action here, so that asking to exit never shuts their host down.
@@ -45,7 +46,7 @@ public partial class App : Application
             // escape hatch: put every icon we hid back in the tray, without needing the UI
             if (!_ownsMutex)
             {
-                Signal(QuitEventName);
+                Signal(QuitEventName, 3000);    // a copy that is still starting quits once its start-up is over
                 try { _ownsMutex = _mutex.WaitOne(5000); } catch (AbandonedMutexException) { _ownsMutex = true; }
                 Config = AppConfig.Load();
             }
@@ -61,11 +62,25 @@ public partial class App : Application
 
         if (!_ownsMutex)
         {
-            Signal(ShowEventName);      // already running: just bring up its window
+            // already running: just bring up its window. A copy that is still starting opens it once it is up.
+            if (!Signal(ShowEventName, 5000))
+            {
+                // let go of the single-instance mark first: while this message is open, a new start must not take
+                // itself for a second copy because of it
+                _mutex.Dispose();
+                _mutex = null;
+                MessageBox.Show("Tray Folders is already running, but it did not answer.\n\n" +
+                                "Close this message and start Tray Folders again in a moment. If it still does not answer, " +
+                                "stop it: in Task Manager, on the Details tab, end TrayFolders.exe. Then start Tray Folders again.",
+                                "Tray Folders");
+            }
             Shutdown();
             return;
         }
 
+        // From here on a second start finds this copy's signals, before anything in Windows is changed. What it
+        // asks for is done once the start-up is over (StartListening).
+        CreateSignals();
         NoteLastExit();
         TrayAutomation.ResetOverflowAlpha();
         ApplyHiding();
@@ -94,7 +109,7 @@ public partial class App : Application
             _manager?.Reload();
         };
         SyncTray();
-        ListenForSignals();
+        StartListening();
         LearnChannels();
         if (Has("--background"))
         {
@@ -143,20 +158,45 @@ public partial class App : Application
         catch { }
     }
 
-    private static void Signal(string name)
+    /// <summary>
+    /// Ring the copy that is running: "show your window" or "quit". A copy that is still starting may not have
+    /// made its signals yet, so for up to <paramref name="waitMs"/> this tries again every 100 ms. False if no
+    /// copy could be reached.
+    /// </summary>
+    private static bool Signal(string name, int waitMs = 0)
     {
-        try
+        long until = Environment.TickCount64 + waitMs;
+        while (true)
         {
-            using var ev = EventWaitHandle.OpenExisting(name);
-            ev.Set();
+            try
+            {
+                using var ev = EventWaitHandle.OpenExisting(name);
+                ev.Set();
+                return true;
+            }
+            catch (WaitHandleCannotBeOpenedException) when (Environment.TickCount64 < until)
+            {
+                Thread.Sleep(100);
+            }
+            catch { return false; }
         }
-        catch { }
     }
 
-    private void ListenForSignals()
+    /// <summary>
+    /// The two signals a second start rings, made right after the single-instance check. A signal rung before
+    /// <see cref="StartListening"/> is kept until then, so it is not lost while the app starts.
+    /// </summary>
+    private void CreateSignals()
     {
-        var show = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
-        var quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+        _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+    }
+
+    /// <summary>Answer the signals from now on: the window comes up, or the app exits.</summary>
+    private void StartListening()
+    {
+        var show = _showSignal!;
+        var quit = _quitSignal!;
         new Thread(() =>
         {
             while (true)

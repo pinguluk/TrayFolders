@@ -156,7 +156,8 @@ know. It first shows what it would do and changes nothing until you press OK.
 
 ## Command line
 
-- no arguments: start (or bring up the window of the copy that is already running)
+- no arguments: start (or bring up the window of the copy that is already running; a copy that is still
+  starting opens it once it is up, and if it does not answer within a few seconds a message says so)
 - `--background`: start without opening the window (used by "Start with Windows")
 - `--restore`: set every icon the app hid back to "show in tray", then exit (add `--quiet` for no message box).
   It does what **Put all icons back now** on the Settings page does, and works when no folder icon is left

@@ -76,6 +76,9 @@ version starts with 0, anything may still change.
   beside the icon, over the taskbar. With a taskbar that stays, it opens where it always did
 - `--restore` ends with exit code 1 when Windows refused to show an icon again or to switch the `^` arrow
   on, and 0 when everything is back, so a script can tell (see "Command line" in `docs/guide.md`)
+- Starting the app while the copy that started with Windows is still coming up opens its window once it is
+  up. Before, that second start did nothing at all. If the running copy does not answer within five seconds,
+  a message says so and how to stop it. `--restore` reaches a copy that is still starting the same way
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 
