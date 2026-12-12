@@ -135,7 +135,11 @@ internal sealed class TrayHost : IDisposable
                     .Where(e => e.Uid == uid && string.Equals(e.ExePath, self, StringComparison.OrdinalIgnoreCase))
                     .ToList();
                 if (mine.Count == 0) continue;
-                foreach (var e in mine.Where(e => e.IsPromoted != true)) TrayRegistry.SetPromoted(e.Key, true);
+                foreach (var e in mine.Where(e => e.IsPromoted != true))
+                {
+                    if (!TrayRegistry.SetPromoted(e.Key, true) && Log.On && TrayRegistry.LastError != null)
+                        Log.Write($"folder icon {uid}: Windows refused to set it to show in the tray: {TrayRegistry.LastError}");
+                }
                 return;
             }
         });

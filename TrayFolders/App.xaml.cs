@@ -42,19 +42,8 @@ public partial class App : Application
                 try { _ownsMutex = _mutex.WaitOne(5000); } catch (AbandonedMutexException) { _ownsMutex = true; }
                 Config = AppConfig.Load();
             }
-            Config.HideGrouped = false;
-            ApplyHiding();
-            bool arrow = Config.HideChevron;
-            if (arrow)
-            {
-                TrayChevron.Set(false, "--restore");
-                Config.HideChevron = false;
-            }
-            Config.Save();
-            if (!Has("--quiet"))
-                MessageBox.Show("All grouped icons are set to show in the tray again." +
-                                (arrow ? " Windows' ^ arrow is switched on again." : "") + "\n\n" +
-                                "They normally reappear within a few seconds. If one does not, sign out and in again.", "Tray Folders");
+            string report = RestoreAll();
+            if (!Has("--quiet")) MessageBox.Show(report, "Tray Folders");
             Shutdown();
             return;
         }
@@ -232,18 +221,118 @@ public partial class App : Application
     {
         var cfg = Config;
         if (cfg.HiddenKeys.Count == 0) return;
-        int back = 0;
+        var pass = new Pass();
         foreach (string key in cfg.HiddenKeys.ToList())
         {
-            // a record that is gone (the program was removed) has nothing left to restore
-            if (!TrayRegistry.SetPromoted(key, true) && TrayRegistry.Exists(key)) continue;
-            cfg.HiddenKeys.Remove(key);
-            back++;
+            // what Windows refused to put back stays on the list, so the next exit tries it again
+            if (pass.PutBack(key)) cfg.HiddenKeys.Remove(key);
         }
         cfg.Save();
+        string? refused = pass.Done(someHidden: false);
         if (TrayFolders.Log.On)
-            TrayFolders.Log.Write($"exit: {back} icon(s) set to show in the tray again ({why})" +
-                                  (cfg.HiddenKeys.Count > 0 ? $"; {cfg.HiddenKeys.Count} could not be changed" : ""));
+            TrayFolders.Log.Write($"exit: {pass.Back} icon(s) set to show in the tray again ({why})" +
+                                  (refused != null ? "; " + refused : ""));
+    }
+
+    /// <summary>
+    /// --restore: every icon the app hid is set to show in the tray again, and Windows' ^ arrow is switched
+    /// on if the app had it off. Returns what to tell the user: that it is done, or what Windows refused.
+    /// What was refused stays remembered, so a later exit or --restore tries it again.
+    /// </summary>
+    internal static string RestoreAll()
+    {
+        Config.HideGrouped = false;
+        ApplyHiding();
+        bool arrow = Config.HideChevron;
+        // if Windows refuses, the setting stays: the arrow is still off because of the app
+        if (arrow && (TrayChevron.Set(false, "--restore") || !TrayChevron.IsHidden)) Config.HideChevron = false;
+        Config.Save();
+
+        string? icons = TrayProblem, arrowProblem = arrow ? TrayChevron.Problem : null;
+        var said = new List<string> { icons ?? "All grouped icons are set to show in the tray again." };
+        if (arrow) said.Add(arrowProblem ?? "Windows' ^ arrow is switched on again.");
+        return string.Join(" ", said) + "\n\n" +
+               (icons == null && arrowProblem == null
+                   ? "They normally reappear within a few seconds. If one does not, sign out and in again."
+                   : "Security software can block these changes: see “Antivirus” on the project's Troubleshooting page. " +
+                     "You can also switch them on yourself in Windows: Settings → Personalization → Taskbar → Other system tray icons.");
+    }
+
+    /// <summary>
+    /// What Windows refused in the last pass over the tray icons, in plain words for the window; null when
+    /// every change got through. What was refused is tried again in the next pass (the start is one, and so
+    /// is every change made in the window), so this clears by itself.
+    /// </summary>
+    internal static string? TrayProblem { get; private set; }
+
+    /// <summary>
+    /// One pass over the tray icons: the changes it made and the ones Windows refused, with the first error.
+    /// A record that is gone meanwhile (its program was removed) counts as neither.
+    /// </summary>
+    private sealed class Pass
+    {
+        public int Hidden { get; private set; }
+        public int Back { get; private set; }
+        private int _notHidden, _notBack;
+        private string? _error, _reason;
+
+        /// <summary>Switch one icon to hidden. True if it is hidden now.</summary>
+        public bool Hide(string key)
+        {
+            if (TrayRegistry.SetPromoted(key, false))
+            {
+                Hidden++;
+                return true;
+            }
+            if (TrayRegistry.Exists(key)) Refused(ref _notHidden);
+            return false;
+        }
+
+        /// <summary>
+        /// Switch one icon to "show in the tray" again. False if Windows refused: the icon is still hidden
+        /// then, and has to stay on the list of what the app hid. A record that is gone has nothing left to
+        /// put back.
+        /// </summary>
+        public bool PutBack(string key)
+        {
+            if (TrayRegistry.SetPromoted(key, true))
+            {
+                Back++;
+                return true;
+            }
+            if (!TrayRegistry.Exists(key)) return true;
+            Refused(ref _notBack);
+            return false;
+        }
+
+        private void Refused(ref int count)
+        {
+            count++;
+            _error ??= TrayRegistry.LastError;
+            _reason ??= TrayRegistry.LastReason;
+        }
+
+        /// <summary>
+        /// The pass is over: keep what Windows refused in words for the window (<see cref="TrayProblem"/>), or
+        /// forget the last problem when every change got through. Returns the same for the log, with the
+        /// first error (one line per pass, not one per icon), or null when nothing was refused.
+        /// <paramref name="someHidden"/>: at least one grouped icon is hidden all the same.
+        /// </summary>
+        public string? Done(bool someHidden)
+        {
+            int refused = _notHidden + _notBack, tried = Hidden + Back + refused;
+            if (refused == 0)
+            {
+                TrayProblem = null;
+                return null;
+            }
+            var effects = new List<string>();
+            if (_notHidden > 0) effects.Add(someHidden ? "some grouped icons are not hidden" : "grouped icons are not hidden");
+            if (_notBack > 0) effects.Add(Back > 0 ? "some icons could not be put back in the tray" : "icons could not be put back in the tray");
+            TrayProblem = $"Windows refused {refused} of {tried} {(tried == 1 ? "change" : "changes")} to the tray icons " +
+                          $"({_reason ?? "no reason given"}), so {string.Join(" and ", effects)}.";
+            return $"Windows refused {refused} of {tried} change(s) to the tray icons; first error: {_error ?? "none given"}";
+        }
     }
 
     private List<TrayRegEntry> Entries(bool fresh = false)
@@ -279,6 +368,7 @@ public partial class App : Application
     /// "Hidden" means Explorer's own per-icon switch (Settings → Taskbar → Other system tray icons → Off):
     /// the icon lives in the ^ overflow instead of the tray. We flip it for grouped icons and remember which
     /// ones we flipped so they can be flipped back. Explorer applies the switch when it (or the icon's app) starts.
+    /// Windows can refuse a flip (security software can block the write): <see cref="TrayProblem"/> then says so.
     /// </summary>
     internal static void ApplyHiding()
     {
@@ -291,10 +381,11 @@ public partial class App : Application
                     want.Add(e.Key);
 
         bool changed = false;
+        var pass = new Pass();
         foreach (var e in all)
         {
             if (!want.Contains(e.Key) || e.IsPromoted != true) continue;
-            if (TrayRegistry.SetPromoted(e.Key, false) && !cfg.HiddenKeys.Contains(e.Key))
+            if (pass.Hide(e.Key) && !cfg.HiddenKeys.Contains(e.Key))
             {
                 cfg.HiddenKeys.Add(e.Key);
                 changed = true;
@@ -303,11 +394,16 @@ public partial class App : Application
         foreach (string key in cfg.HiddenKeys.ToList())
         {
             if (want.Contains(key)) continue;
-            TrayRegistry.SetPromoted(key, true);
+            // what Windows refused to put back is still hidden: it stays on the list, and the next pass tries again
+            if (!pass.PutBack(key)) continue;
             cfg.HiddenKeys.Remove(key);
             changed = true;
         }
         if (changed) cfg.Save();
+        string? refused = pass.Done(someHidden: pass.Hidden > 0 || all.Any(e => want.Contains(e.Key) && e.IsPromoted != true));
+        if (TrayFolders.Log.On && (pass.Hidden > 0 || pass.Back > 0 || refused != null))
+            TrayFolders.Log.Write($"tray icons: {pass.Hidden} hidden, {pass.Back} set to show in the tray again" +
+                                  (refused != null ? "; " + refused : ""));
     }
 
     internal void SyncTray()

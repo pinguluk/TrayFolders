@@ -2,9 +2,10 @@
 # Build first (from TrayFolders\): dotnet build -c Release -r win-x64 --self-contained false
 # Then: pwsh -NoProfile -File tests\offscreen.ps1    (about a minute; the last line says how many checks failed)
 # No click is sent and nothing is shown on screen: windows sit far outside it, or are only laid out in memory.
-# The app saves its settings while this runs: into a test folder of its own (AppConfig.DirOverride), and the one
-# registry value it writes (Windows' ^ arrow) goes to a test key (TrayChevron.KeyPath). Both are removed at the end.
-# The user's settings.json and the real arrow switch are never read or written.
+# The app saves its settings while this runs: into a test folder of its own (AppConfig.DirOverride), and the
+# registry values it writes go to a test key: Windows' ^ arrow (TrayChevron.KeyPath) and, in part H, made-up icon
+# records (TrayRegistry.Root). Both are removed at the end. The user's settings.json and the real arrow switch are
+# never read or written; the real icon records are read (for their pictures) and never written.
 param([string]$Dll = (Join-Path $PSScriptRoot '..\TrayFolders\bin\Release\net8.0-windows\win-x64\TrayFolders.dll'),
       [string]$OutDir = (Join-Path $PSScriptRoot 'out'))
 $ErrorActionPreference = 'Stop'
@@ -770,7 +771,7 @@ Check "a settings file edited by hand: 'color' without a colour -> $a; with nons
 
 # ---- Windows' ^ arrow (the registry value is the test key set at the top: the real tray is not touched)
 $tcT = T 'TrayChevron'; $isHidden = $tcT.GetProperty('IsHidden', $BF); $setArrow = M $tcT 'Set'
-[void]$setArrow.Invoke($null, @($false, 'test start'))
+[void]$setArrow.Invoke($null, @($false, 'test start', $false))
 [void](M $mgrT 'ShowChevron').Invoke($win, @())
 $cbx = $win.FindName('ChevronBox'); $cnote = $win.FindName('ChevronNote'); $prevCh = $win.FindName('PrevChevron')
 $behind = @(F $win '_behindArrow')
@@ -794,10 +795,10 @@ $savedNow = Get-Content $settings -Raw | ConvertFrom-Json
 Check "unticked: Windows' switch off=$($isHidden.GetValue($null)), setting=$($cfg.HideChevron), saved=$($savedNow.HideChevron), preview arrow $($prevCh.Visibility)" `
   (-not $isHidden.GetValue($null) -and -not $cfg.HideChevron -and -not $savedNow.HideChevron -and $prevCh.Visibility -eq 'Visible')
 # switched off in Windows' own settings, not by the app: the box shows it, and the app would leave it alone
-[void]$setArrow.Invoke($null, @($true, 'as if in Windows settings'))
+[void]$setArrow.Invoke($null, @($true, 'as if in Windows settings', $false))
 [void](M $mgrT 'ShowChevron').Invoke($win, @())
 $n2 = $cnote.Text; $a2 = "box=$($cbx.IsChecked) setting=$($cfg.HideChevron)"
-[void]$setArrow.Invoke($null, @($false, 'test end'))
+[void]$setArrow.Invoke($null, @($false, 'test end', $false))
 [void](M $mgrT 'ShowChevron').Invoke($win, @())
 Check "switched off in Windows itself: [$a2] '$($n2.Substring(0, [Math]::Min(60, $n2.Length)))…'; on again: box=$($cbx.IsChecked)" ($a2 -eq 'box=True setting=False' -and $n2 -like 'The arrow is switched off in Windows.*' -and -not $cbx.IsChecked)
 # the setting is on but the arrow shows (switched on in Windows, or lent to a click): the box stays ticked
@@ -864,6 +865,160 @@ Check "a narrow window (900) has no preview pane: $narrow; wide again: $($pane.V
 Pump 500
 Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-settings-after-clicks.png')
 $win.Close()
+
+# ---------- H. changes that Windows refuses ----------
+"== H. changes that Windows refuses"
+# A tray icon's switch is a registry value. For this part the app is pointed at made-up icon records under the test
+# key (TrayRegistry.Root), and TrayRegistry.RefuseWrite makes chosen writes fail the way a write fails that Windows
+# refuses (as it does when security software blocks it). No access right is changed anywhere, and the real
+# records under Control Panel\NotifyIconSettings are out of the app's reach until this part is over.
+$regT = T 'TrayRegistry'; $rootF = $regT.GetField('Root', $BF); $refuseF = $regT.GetField('RefuseWrite', $BF)
+$realRoot = $rootF.GetValue($null); $fakeRoot = "$testKey\NotifyIconSettings"
+$script:refuse = $null   # writes to the registry keys whose path is like this are refused
+$refuser = [Func[string, Exception]] { param($path) if ($script:refuse -and $path -like $script:refuse) { [UnauthorizedAccessException]::new("Access to the registry key 'HKEY_CURRENT_USER\$path' is denied.") } }
+function New-Record($name, $tip, [int]$uid) {
+  $k = "HKCU:\$fakeRoot\$name"; New-Item -Path $k -Force | Out-Null
+  New-ItemProperty -Path $k -Name ExecutablePath -Value "C:\TrayFoldersTest\$($name -replace '\d+$').exe" | Out-Null
+  New-ItemProperty -Path $k -Name InitialTooltip -Value $tip | Out-Null
+  New-ItemProperty -Path $k -Name UID -Value $uid -PropertyType DWord | Out-Null
+  New-ItemProperty -Path $k -Name IsPromoted -Value 1 -PropertyType DWord | Out-Null
+}
+function Example-Item($name) { $it = [Activator]::CreateInstance($itemT); $it.RegKey = $name; $it.ExePath = "C:\TrayFoldersTest\$name.exe"; $it.Title = "Example $((Get-Culture).TextInfo.ToTitleCase($name))"; $it }
+function Switches { (Get-ChildItem "HKCU:\$fakeRoot" | Sort-Object PSChildName | ForEach-Object { "$($_.PSChildName)=$($_.GetValue('IsPromoted'))" }) -join ' ' }   # 1: shown in the tray, 0: hidden
+function Problem { $appT.GetProperty('TrayProblem', $BF).GetValue($null) }
+function Kept($cfg) { (@($cfg.HiddenKeys) | Sort-Object) -join ' ' }   # what the app remembers as hidden by it
+New-Record 'mail' 'Example Mail' 1; New-Record 'mail2' 'Example Mail' 2   # Windows can keep two records for one icon
+New-Record 'chat' 'Example Chat' 1; New-Record 'sync' 'Example Sync' 1; New-Record 'other' 'Example Other' 1   # 'other' is in no folder
+$rootF.SetValue($null, $fakeRoot); $refuseF.SetValue($null, $refuser)
+$win = $null
+try {
+  if ($rootF.GetValue($null) -ne $fakeRoot) { throw 'the icon records could not be pointed at the test key: stopping before anything is written' }
+  $recs = (Call (M $regT 'ReadAll') $null @())
+  Check "icon records are read from the test key (HKCU\$fakeRoot): $($recs.Count), all set to show: $(Switches)" ($recs.Count -eq 5 -and (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1')
+  $cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = 'light'   # "Hide grouped icons from the tray" is on, as it is in the app
+  $fo = (Call (M $cfgT 'AddFolder') $cfg @('Examples')); foreach ($n in 'mail', 'chat', 'sync') { $fo.Items.Add((Example-Item $n)) }
+  Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+  $hide = M $appT 'ApplyHiding'; $lastError = $regT.GetProperty('LastError', $BF)
+
+  # the pass over the tray icons (the app's start, and every change made in the window)
+  $script:refuse = '*'; Call $hide $null @() | Out-Null
+  Check "every change refused: '$(Problem)'; last error '$($lastError.GetValue($null))'; nothing changed: $(Switches); remembered as hidden: [$(Kept $cfg)]" `
+    ((Problem) -eq 'Windows refused 4 of 4 changes to the tray icons (access denied), so grouped icons are not hidden.' -and
+     "$($lastError.GetValue($null))" -like "UnauthorizedAccessException: Access to the registry key '*' is denied." -and (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and (Kept $cfg) -eq '')
+  $passT = $appT.GetNestedType('Pass', $BF); $pass = [Activator]::CreateInstance($passT)
+  $h1 = Call (M $passT 'Hide') $pass @('chat'); $h2 = Call (M $passT 'Hide') $pass @('sync'); $line = Call (M $passT 'Done') $pass @($false)
+  Check "what such a pass gives the log, in one line with the count and the first error: '$line'" `
+    (-not $h1 -and -not $h2 -and $line -like "Windows refused 2 of 2 change(s) to the tray icons; first error: UnauthorizedAccessException: Access to the registry key '*\chat' is denied.")
+  $script:refuse = '*\chat'; Call $hide $null @() | Out-Null
+  Check "one change refused: '$(Problem)'; switches: $(Switches); remembered as hidden: [$(Kept $cfg)]" `
+    ((Problem) -eq 'Windows refused 1 of 4 changes to the tray icons (access denied), so some grouped icons are not hidden.' -and (Switches) -eq 'chat=1 mail=0 mail2=0 other=1 sync=0' -and (Kept $cfg) -eq 'mail mail2 sync')
+  $script:refuse = $null; Call $hide $null @() | Out-Null
+  $savedKeys = (@((Get-Content $settings -Raw | ConvertFrom-Json).HiddenKeys) | Sort-Object) -join ' '
+  Check "a later pass gets through and the problem is forgotten: problem '$(Problem)'; switches: $(Switches); remembered [$(Kept $cfg)], saved [$savedKeys]" `
+    ($null -eq (Problem) -and (Switches) -eq 'chat=0 mail=0 mail2=0 other=1 sync=0' -and (Kept $cfg) -eq 'chat mail mail2 sync' -and $savedKeys -eq 'chat mail mail2 sync')
+  # an icon leaves its folder and Windows refuses to put it back: it has to stay remembered, or nothing would ever put it back
+  $fo.Items.RemoveAt(1); $script:refuse = '*'; Call $hide $null @() | Out-Null
+  Check "an icon taken out of its folder, putting it back refused: '$(Problem)'; it is still hidden ($(Switches)) and still remembered [$(Kept $cfg)]" `
+    ((Problem) -eq 'Windows refused 1 of 1 change to the tray icons (access denied), so icons could not be put back in the tray.' -and (Switches) -eq 'chat=0 mail=0 mail2=0 other=1 sync=0' -and (Kept $cfg) -eq 'chat mail mail2 sync')
+  $script:refuse = $null; Call $hide $null @() | Out-Null
+  Check "the next pass puts it back: problem '$(Problem)'; switches: $(Switches); remembered [$(Kept $cfg)]" ($null -eq (Problem) -and (Switches) -eq 'chat=1 mail=0 mail2=0 other=1 sync=0' -and (Kept $cfg) -eq 'mail mail2 sync')
+  # "Hide grouped icons" unticked with one icon refused; then that icon's record is gone (its program was removed)
+  $cfg.HideGrouped = $false; $script:refuse = '*\sync'; Call $hide $null @() | Out-Null
+  $p5 = Problem; $s5 = Switches; $k5 = Kept $cfg
+  Remove-Item -LiteralPath "HKCU:\$fakeRoot\sync"; $script:refuse = '*'; Call $hide $null @() | Out-Null
+  Check "hiding switched off, one icon refused: '$p5' ($s5), remembered [$k5]; its record gone: problem '$(Problem)', remembered [$(Kept $cfg)]" `
+    ($p5 -eq 'Windows refused 1 of 3 changes to the tray icons (access denied), so some icons could not be put back in the tray.' -and $s5 -eq 'chat=1 mail=1 mail2=1 other=1 sync=0' -and $k5 -eq 'sync' -and $null -eq (Problem) -and (Kept $cfg) -eq '')
+  New-Record 'sync' 'Example Sync' 1
+
+  # the app's exit, which puts the icons back
+  $cfg.HideGrouped = $true; $script:refuse = $null; Call $hide $null @() | Out-Null; $s6 = Switches
+  $restore = M $appT 'RestoreIcons'
+  $script:refuse = '*'; Call $restore $null @('a test') | Out-Null
+  $p6 = Problem; $k6 = Kept $cfg; $s6b = Switches
+  $script:refuse = $null; Call $restore $null @('a test') | Out-Null
+  Check "exit with [$s6]: putting back refused: '$p6', still [$s6b], remembered [$k6]; an exit that gets through: $(Switches), remembered [$(Kept $cfg)], problem '$(Problem)'" `
+    ($s6 -eq 'chat=1 mail=0 mail2=0 other=1 sync=0' -and $p6 -eq 'Windows refused 3 of 3 changes to the tray icons (access denied), so icons could not be put back in the tray.' -and $s6b -eq $s6 -and $k6 -eq 'mail mail2 sync' -and
+     (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and (Kept $cfg) -eq '' -and $null -eq (Problem))
+
+  # --restore: the icons back and the arrow on, or a message that says what Windows refused
+  $cfg.HideChevron = $true; [void]$setArrow.Invoke($null, @($true, 'as the app keeps it', $false)); Call $hide $null @() | Out-Null
+  $restoreAll = M $appT 'RestoreAll'
+  $script:refuse = '*'; $said = Call $restoreAll $null @()
+  $r7 = "arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron) remembered [$(Kept $cfg)]"
+  Check "--restore, refused, says: '$($said -replace "`n", ' / ')'; $r7" `
+    ($said -like "Windows refused 3 of 3 changes to the tray icons (access denied), so icons could not be put back in the tray. Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden.`n`nSecurity software can block these changes: see *Antivirus* on the project's Troubleshooting page. You can also switch them on yourself in Windows: Settings * Other system tray icons." -and
+     $r7 -eq 'arrow off=True setting=True remembered [mail mail2 sync]')
+  $script:refuse = $null; $said = Call $restoreAll $null @()
+  Check "--restore that gets through says: '$($said -replace "`n", ' / ')'; arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron); switches: $(Switches); remembered [$(Kept $cfg)]" `
+    ($said -like "All grouped icons are set to show in the tray again. Windows' ^ arrow is switched on again.`n`nThey normally reappear*" -and -not $isHidden.GetValue($null) -and -not $cfg.HideChevron -and (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and (Kept $cfg) -eq '')
+
+  # the window says it in a strip under both pages, until a later try gets through
+  $cfg.HideGrouped = $true; $fo.Items.Insert(1, (Example-Item 'chat'))
+  $script:refuse = '*'; Call $hide $null @() | Out-Null   # as the app's start does
+  $win = [Activator]::CreateInstance($mgrT)
+  $win.WindowStartupLocation = 'Manual'; $win.Left = -30000; $win.Top = -30000
+  $win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.WindowStyle = 'ToolWindow'
+  $win.Show(); Pump 2000
+  $strip = $win.FindName('ProblemStrip'); $ptext = $win.FindName('ProblemText'); $retry = $win.FindName('ProblemRetry')
+  $foldersPage = $win.FindName('FoldersPage'); $settingsPage = $win.FindName('SettingsPage')
+  function Strip { if ($strip.Visibility -ne 'Visible') { 'hidden' } else { $ptext.Text -replace "`n", ' / ' } }
+  $onFolders = Strip
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-refused-folders.png')
+  Call $select $win @($null, $true) | Out-Null; Pump 600
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-refused-settings.png')
+  Check "the window, on the Folders page: '$onFolders'; on the Settings page ($($settingsPage.Visibility)) the same strip is in view: $($strip.IsVisible), $([int]$strip.ActualHeight) high" `
+    ($onFolders -like 'Windows refused 4 of 4 changes to the tray icons (access denied), so grouped icons are not hidden. / Security software can block these changes: see *Antivirus* on the Troubleshooting page.' -and
+     $settingsPage.Visibility -eq 'Visible' -and $strip.IsVisible -and $strip.ActualHeight -gt 20 -and (Strip) -eq $onFolders)
+  $url = (T 'AppInfo').GetField('TroubleshootingUrl', $BF).GetValue($null)
+  Check "its buttons: '$($retry.Content)' and '$($win.FindName('ProblemPage').Content)', which opens $url (not pressed here: that starts the browser)" `
+    ($retry.Content -eq 'Try again' -and $win.FindName('ProblemPage').Content -eq 'Troubleshooting page' -and $url -like 'https://github.com/*/blob/main/docs/troubleshooting.md#antivirus')
+  Raise $retry; Pump 1200; $again = Strip
+  $script:refuse = $null; Raise $retry; Pump 1500
+  Check "'Try again' while Windows still refuses leaves the strip as it is ($($again -eq $onFolders)); once Windows lets the changes through it is gone: '$(Strip)'; switches: $(Switches)" `
+    ($again -eq $onFolders -and (Strip) -eq 'hidden' -and (Switches) -eq 'chat=0 mail=0 mail2=0 other=1 sync=0')
+  # not only the button: any later pass that gets through clears it
+  $fo.Items.RemoveAt(1); $script:refuse = '*'; Call (M $mgrT 'Changed') $win @() | Out-Null; Pump 900; $back = Strip
+  $script:refuse = $null; $nb = $win.FindName('NamesBox'); $nb.IsChecked = -not $nb.IsChecked; Raise $nb; Pump 1200
+  Check "an icon leaves its folder and Windows refuses: '$back'; after the next change made in the window: '$(Strip)'; switches: $(Switches)" `
+    ($back -like 'Windows refused 1 of 1 change to the tray icons (access denied), so icons could not be put back in the tray. / Security software*' -and (Strip) -eq 'hidden' -and (Switches) -eq 'chat=1 mail=0 mail2=0 other=1 sync=0')
+
+  # the arrow's box: refused, it goes back to how Windows has the arrow, and the strip says why
+  $cbx = $win.FindName('ChevronBox'); $status = $win.FindName('StatusLine')
+  $script:refuse = '*\TrayNotify'; $cbx.IsChecked = $true; Raise $cbx; Pump 900
+  $a1 = "box=$($cbx.IsChecked) arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron)"; $t1 = Strip
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-refused-arrow.png')
+  $script:refuse = $null; Raise $retry; Pump 1200
+  $a2 = "box=$($cbx.IsChecked) arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron) saved=$((Get-Content $settings -Raw | ConvertFrom-Json).HideChevron)"
+  Check "the ^ arrow box ticked and refused: [$a1] '$t1' (status line: '$($status.Text)'); 'Try again' once Windows lets it through: [$a2], strip '$(Strip)'" `
+    ($a1 -eq 'box=False arrow off=False setting=False' -and $t1 -like 'Windows refused to switch its ^ arrow off (access denied), so the arrow still shows. / Security software*' -and $status.Text -eq '' -and
+     $a2 -eq 'box=True arrow off=True setting=True saved=True' -and (Strip) -eq 'hidden')
+  $script:refuse = '*\TrayNotify'; $cbx.IsChecked = $false; Raise $cbx; Pump 900
+  $a3 = "box=$($cbx.IsChecked) arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron)"; $t3 = Strip
+  # switched on in Windows' own settings meanwhile: what was asked for has happened, so there is nothing left to say
+  Set-ItemProperty -Path "HKCU:\$testKey\TrayNotify" -Name SystemTrayChevronVisibility -Value 1
+  [void](M $mgrT 'ShowProblems').Invoke($win, @()); [void](M $mgrT 'ShowChevron').Invoke($win, @())
+  Check "unticked and refused: [$a3] '$t3'; the arrow switched on in Windows itself meanwhile: strip '$(Strip)', arrow off=$($isHidden.GetValue($null))" `
+    ($a3 -eq 'box=True arrow off=True setting=True' -and $t3 -like 'Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden. / Security software*' -and (Strip) -eq 'hidden' -and -not $isHidden.GetValue($null))
+  $script:refuse = $null; $cbx.IsChecked = $false; Raise $cbx; Pump 700
+
+  # a save that fails is said in the same strip, also while the Settings page is the one showing
+  $notAFolder = Join-Path $dataDir 'not-a-folder.txt'; Set-Content $notAFolder 'a file where the settings folder should be'
+  $cfgT.GetField('DirOverride', $BF).SetValue($null, (Join-Path $notAFolder 'TrayFolders'))
+  $nb.IsChecked = -not $nb.IsChecked; Raise $nb; Pump 1200
+  $t4 = Strip; $shown4 = "$($settingsPage.Visibility)/$($foldersPage.Visibility)"
+  $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
+  Raise $retry; Pump 1200
+  $savedNames = (Get-Content $settings -Raw | ConvertFrom-Json).ShowNames
+  Check "a save that fails, seen from the Settings page ($shown4): '$t4'; 'Try again' with the folder back: strip '$(Strip)', saved names=$savedNames (setting $($cfg.ShowNames))" `
+    ($shown4 -eq 'Visible/Collapsed' -and $t4 -like 'Your folders and settings could not be saved to *settings.json and will be lost when the app closes: * / Security software*' -and (Strip) -eq 'hidden' -and $savedNames -eq $cfg.ShowNames)
+}
+finally {
+  # nothing of the app may write a tray switch once the real records are within its reach again
+  if ($win) { $win.Close() }
+  $script:refuse = $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
+  $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
+  $refuseF.SetValue($null, $null); $rootF.SetValue($null, $realRoot)
+}
 }
 finally {
   # the test folder and the test registry key go away again

@@ -140,6 +140,7 @@ internal partial class ManagerWindow : Window
         Activated += (_, _) =>
         {
             ShowChevron();   // it can be changed in Windows' settings too
+            ShowProblems();  // and what Windows refused about it is settled if the arrow is now as asked
             // apps come and go while we are in the background
             if (Environment.TickCount64 - _lastReload > 4000) Reload();
         };
@@ -181,6 +182,7 @@ internal partial class ManagerWindow : Window
     {
         int ver = ++_version;
         _lastReload = Environment.TickCount64;
+        ShowProblems();
         var cfg = App.Config;
         List<TrayRegEntry> entries;
         HashSet<string> running;
@@ -372,7 +374,8 @@ internal partial class ManagerWindow : Window
         if (ver != _version) return;
 
         int foldersHidden = cfg.Folders.Count(f => !visibleNames.Contains(f.Name));
-        int itemsShowing = cfg.HideGrouped
+        // icons that show because Windows refused to hide them are the other strip's to explain: no restart helps
+        int itemsShowing = cfg.HideGrouped && App.TrayProblem == null
             ? cfg.AllItems.Count(i => TrayRegistry.Siblings(entries, i).Any(e => visibleKeys.Contains(e.Key)))
             : 0;
         // Explorer often applies a change by itself within a few seconds: only speak up once it clearly has not
@@ -410,14 +413,33 @@ internal partial class ManagerWindow : Window
             Reload();
         };
         _recheck.Start();
-        ReportSaveProblem();
     }
 
-    private void ReportSaveProblem()
+    /// <summary>
+    /// The strip under both pages that says what Windows refused: changes to the tray icons, the switch of its
+    /// ^ arrow, or saving the settings. Each of the three is forgotten where it is kept as soon as a later try
+    /// works, so the strip goes away by itself.
+    /// </summary>
+    private void ShowProblems()
     {
+        var said = new List<string>();
+        if (App.TrayProblem != null) said.Add(App.TrayProblem);
+        if (TrayChevron.Problem is { } arrow) said.Add(arrow);
         if (AppConfig.SaveError != null)
-            Say($"Your folders and settings could not be saved to {AppConfig.FilePath} and will be lost when the app closes: {AppConfig.SaveError}");
+            said.Add($"Your folders and settings could not be saved to {AppConfig.FilePath} and will be lost when the app closes: {AppConfig.SaveError}");
+        if (said.Count > 0) said.Add("Security software can block these changes: see “Antivirus” on the Troubleshooting page.");
+        ProblemText.Text = string.Join("\n", said);
+        ProblemStrip.Visibility = said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void ProblemRetry_Click(object sender, RoutedEventArgs e)
+    {
+        // the arrow is not the way it was asked for, so what was asked for is the opposite of how it is
+        if (TrayChevron.Problem != null) SetArrow(!TrayChevron.IsHidden);
+        Changed();   // saves the settings and goes over the tray icons once more
+    }
+
+    private void ProblemPage_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.TroubleshootingUrl);
 
     private static void Tell(TextBlock where, string? text)
     {
@@ -1090,7 +1112,7 @@ internal partial class ManagerWindow : Window
     {
         App.Instance.ConfigChanged();   // saves, and puts the new colours in place
         LookChanged();
-        ReportSaveProblem();
+        ShowProblems();
     }
 
     private void Theme_Click(object sender, RoutedEventArgs e)
@@ -1202,7 +1224,7 @@ internal partial class ManagerWindow : Window
             cfg.FolderIconColor = Themes.Hex(c);
             cfg.FolderIconStyle = "color";
             App.Instance.ConfigChanged();   // saves, and draws the folder icons in the tray again
-            ReportSaveProblem();
+            ShowProblems();
             ShowFolderBg();
             Reload();                       // the folder cards show the icon
             ShowPreview();
@@ -1260,17 +1282,24 @@ internal partial class ManagerWindow : Window
     private void Chevron_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool hide = ChevronBox.IsChecked == true;
+        SetArrow(ChevronBox.IsChecked == true);
+    }
+
+    /// <summary>
+    /// Switch Windows' ^ arrow off or on, as asked for with the box. If Windows refuses, the setting stays as
+    /// it was, the box goes back to how the arrow really is, and the strip under the page says what happened.
+    /// </summary>
+    private void SetArrow(bool hide)
+    {
         OverflowSession.ArrowDecided();
-        if (TrayChevron.Set(hide, "asked for on the Settings page"))
+        // refused, but the arrow is that way already (switched in Windows' own settings): the setting follows all the same
+        if (TrayChevron.Set(hide, "asked for on the Settings page") || TrayChevron.IsHidden == hide)
         {
             App.Config.HideChevron = hide;
             App.Config.Save();
-            ReportSaveProblem();
         }
-        else Say("Couldn't change Windows' “Hidden icon menu” setting.");
         ShowChevron();
-        Reload();        // a hidden folder's card says where its icons are
+        Reload();        // a hidden folder's card says where its icons are; the strip says what Windows refused
         ShowPreview();
         PreviewNote.Text = TrayChevron.IsHidden ? "Windows' ^ arrow is gone from the tray; hidden icons are reached through their folders."
                                                 : "Windows' ^ arrow is in the tray, left of the icons.";
@@ -1438,7 +1467,7 @@ internal partial class ManagerWindow : Window
             ShowFolderBg();
             Reload();   // the folder cards show the icon
         }
-        ReportSaveProblem();
+        ShowProblems();
         if (choice.GroupName == "Hover") PlayDemo("open");
         else
         {

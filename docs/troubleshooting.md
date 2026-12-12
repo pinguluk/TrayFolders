@@ -13,7 +13,15 @@ exception for the exe's full path (Protection → Advanced Threat Defense → Se
 solved it; file scanning still applies to the exe. Other products may react in a similar way. The source is
 here for you to read and build yourself.
 
-If a save of the settings ever fails (an antivirus blocking the file is one cause), the app's window says so
+Security software can also let the app run and block its changes to Windows' tray settings. The app then
+cannot hide grouped icons, put them back or switch the `^` arrow, and its window says so in a strip at the
+bottom, for example "Windows refused 12 of 12 changes to the tray icons (access denied), so grouped icons
+are not hidden." The app does not try to get around the block. The strip goes away once a later try works:
+at the next start, after any change made in the window, or with **Try again**. `--restore` says in its
+message what it could not do; such icons can also be switched on in Windows itself (Settings →
+Personalization → Taskbar → Other system tray icons).
+
+If a save of the settings ever fails (an antivirus blocking the file is one cause), the same strip says so
 instead of losing the folders silently.
 
 ## Troubleshooting log
@@ -30,6 +38,8 @@ does to `TrayFolders.log` in the same folder. Delete `TrayFolders.debug` and res
 - Indented lines starting with `folder:` follow a right click: `the app's menu is up after … ms, staying open
   with it`, then `the app's menu is gone`, or `the app showed no menu`. `folder closed: …` says why a folder
   closed after a click was passed on. `folder menu of …` is the folder icon's own menu and what was chosen.
+- Lines starting with `tray icons:` and `exit:` say how many icons were hidden or set to show in the tray
+  again. If Windows refused changes, the same line adds how many, and the first error.
 
 ## Known limits
 

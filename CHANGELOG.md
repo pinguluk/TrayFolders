@@ -21,6 +21,12 @@ version starts with 0, anything may still change.
   Explorer does not report by their recorded id
 - "Add selected" is now "Add selected icons": it shows how many are selected and is greyed out when none are
 - "Open on hover" is only on the Settings page, no longer in a folder icon's menu
+- When Windows refuses the app's changes to the tray (security software can block them), the window says so
+  in a strip under both pages: how many changes were refused and what that means (grouped icons are not
+  hidden, icons could not be put back, the `^` arrow stays as it is), with "Try again" and a button that
+  opens the Troubleshooting page. The strip goes away once a later try works. A failed save of the settings
+  shows there too, `--restore` says what it could not do, and an icon that could not be put back stays
+  remembered for the next try
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 
