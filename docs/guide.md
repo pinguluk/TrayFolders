@@ -164,6 +164,15 @@ the change without acting it out.
   `^` arrow, put the icons back when the app exits, start with Windows. **Put all icons back now** puts
   every icon the app has hidden back in the tray, switches Windows' `^` arrow on again if the app switched
   it off, and unticks **Hide grouped icons from the tray**, so they stay. Your folders are kept.
+- **Your settings in a file**: **Save settings to a file…** writes your folders and the options of this
+  page to a `.json` file you choose, to keep as a copy or to take to another PC. **Load settings from a
+  file…** reads such a file (or a `settings.json` copied from another PC), says what it replaces, for
+  example "Replace your 4 folders and options with the 3 folders in this file?", and after **OK** puts it to
+  use at once: the folder icons in the tray follow, and grouped icons are hidden or put back as the new
+  folders say. What only this PC knows stays out of the file and is never taken from one: which icons the
+  app has hidden here (it still puts exactly those back), the numbers Windows knows the folder icons by, and
+  **Start with Windows**. A damaged file, or one that holds no Tray Folders settings, is refused and nothing
+  is changed.
 - **App categories**: the list Auto-group sorts by, with **Get the latest list from GitHub**, **Edit my own
   list…** and **See the list on GitHub** (see [Auto-group](#auto-group)).
 - **About**: the version, **Check for a newer version** (see [Your data](#your-data-and-removing-the-app)),

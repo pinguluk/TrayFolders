@@ -2454,6 +2454,125 @@ Check "version 0.1.0 rewrote the settings (it moved Sync to Messages): read alon
    $said -eq 'An older version of Tray Folders rewrote the settings. Options it does not know were put back from the backup.' -and $again -eq $merged)
 Put-Files $null $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
 Check "writes of a real tray switch tried since part L (all refused by the guard): $($script:realWrites.Count)" ($script:realWrites.Count -eq 0)
+
+# ---------- T. settings in a file ----------
+"== T. settings in a file"
+# "Save settings to a file…" and "Load settings from a file…" on the Settings page, without their file dialogs: the
+# files are in the test folder. What belongs to this PC must not travel with the folders: which icons the app hid
+# here (it has to put exactly those back), and the numbers Explorer knows the folder icons by.
+$stT = T 'SettingsTransfer'; $exportM = M $stT 'Export'; $importM = M $stT 'Import'; $importFromM = M $stT 'ImportFrom'
+function Uints([uint32[]]$n) { $s = [System.Collections.Generic.HashSet[uint32]]::new(); foreach ($x in $n) { [void]$s.Add($x) }; , $s }
+function Import-Text($text, $cfg, [uint32[]]$taken = @()) { Call $importM $null @($text, $cfg, (Uints $taken)) }
+function Uids-Of($c) { "$((@($c.Folders) | ForEach-Object { "$($_.Name)=$($_.Uid)" }) -join ' '), next $($c.NextUid)" }
+function This-Pc($c) { "hidden [$(Kept $c)] learned $($c.LearnedNames.Count) card seen=$($c.SeenIntro) left properly=$($c.CleanExit)" }
+# this PC: two folders, three icons the app hid, a name it learned, the card at the first start not put away yet
+$here = [Activator]::CreateInstance($cfgT)
+$here.Theme = 'forest'; $here.FlyoutTheme = 'rose'; $here.IconSize = 24; $here.HoverDelayMs = 400; $here.HideClosedApps = $true
+$f = (Call (M $cfgT 'AddFolder') $here @('Chat')); $f.Id = 'f1'; $f.Items.Add((Example-App 'k1' 'Chat')); $f.Items.Add((Example-App 'k2' 'Mail' $true)); $f.Items[0].Name = 'Work chat'
+$f = (Call (M $cfgT 'AddFolder') $here @('Tools')); $f.Id = 'f2'; $f.Icon = 'builtin:star'; $f.Items.Add((Example-App 'k3' 'Sync'))
+foreach ($k in 'k1', 'k2', 'k3') { $here.HiddenKeys.Add($k) }
+$learned = New-List ([string]); $learned.Add('Example Chat'); $here.LearnedNames['C:\Apps\Example Chat\chat.exe'] = $learned
+$here.CleanExit = $false; $here.SeenIntro = $false
+$hereIs = "$(Names-Of $here) | $(Describe $here) | $(Uids-Of $here) | $(This-Pc $here)"
+$text = Call $exportM $null @($here); $json = $text | ConvertFrom-Json; $keys = @($json.PSObject.Properties.Name)
+$pcOnly = @('HiddenKeys', 'NextUid', 'LearnedNames', 'ClickLayouts', 'CleanExit', 'SeenIntro' | Where-Object { $_ -in $keys })
+$withUid = @($json.Folders | Where-Object { $_.PSObject.Properties.Name -contains 'Uid' }).Count
+Check "a file of settings begins with its mark: $($keys[0])='$($json.Kind)', $($keys[1])='$($json.SavedBy)'; then $($keys.Count - 2) settings with $(@($json.Folders).Count) folders; of what belongs to this PC it has [$($pcOnly -join ', ')], folders with their icon's number: $withUid" `
+  ($keys[0] -eq 'Kind' -and $json.Kind -eq 'Tray Folders settings' -and $keys[1] -eq 'SavedBy' -and $json.SavedBy -like 'Tray Folders 0.*' -and
+   @($json.Folders).Count -eq 2 -and $json.Theme -eq 'forest' -and $json.IconSize -eq 24 -and $pcOnly.Count -eq 0 -and $withUid -eq 0)
+$saved = Join-Path $dataDir 'my settings.json'; Call (M $stT 'ExportTo') $null @($here, $saved) | Out-Null
+$back = Call $importFromM $null @($saved, $here, (Uints @()))
+Check "'Save settings to a file…' writes the same text ($((Get-Content -LiteralPath $saved -Raw) -ceq $text)); the app's own settings file is left alone [$(Files)]; read back: '$($back.Text -replace "`n", ' / ')'" `
+  ((Get-Content -LiteralPath $saved -Raw) -ceq $text -and (Files) -eq '' -and $null -ne $back.Config -and
+   $back.Text -eq ('Replace your 2 folders and options with the 2 folders in this file?' + "`n`n" + 'The tray follows the new folders and options at once. “Start with Windows” stays as it is. If you may want yours back, press Cancel and save them to a file first.'))
+
+# the file on another PC: one folder of its own, one icon it hid, and Explorer keeps records of two more icons of the app there
+$there = [Activator]::CreateInstance($cfgT); $there.NextUid = 500
+$f = (Call (M $cfgT 'AddFolder') $there @('Old')); $f.Id = 'old'; $f.Items.Add((Example-App 'x1' 'Radio')); $there.HiddenKeys.Add('x1')
+$there.SeenIntro = $true; $there.CleanExit = $false
+$thereIs = "$(Names-Of $there) | $(Uids-Of $there) | $(This-Pc $there)"
+$r = Import-Text $text $there @(501, 502); $got = $r.Config
+Check "loaded on another PC: '$($r.Text.Split("`n")[0])' [$(Names-Of $got)], the options of the file: $((Describe $got) -eq (Describe $here)); icon numbers: $(Uids-Of $got) (that PC: $(Uids-Of $there), Explorer knows 501 and 502); that PC's own: $(This-Pc $got)" `
+  ($r.Text.Split("`n")[0] -eq 'Replace your 1 folder and options with the 2 folders in this file?' -and (Names-Of $got) -eq (Names-Of $here) -and (Describe $got) -eq (Describe $here) -and
+   (Uids-Of $got) -eq 'Chat=503 Tools=504, next 505' -and (This-Pc $got) -eq 'hidden [x1] learned 0 card seen=True left properly=False' -and -not $r.HideArrow)
+$r2 = Import-Text $text $here @(100, 101)
+Check "loaded back on this PC: [$(Names-Of $r2.Config)], icon numbers as they were: $(Uids-Of $r2.Config); this PC's own as it was: $(This-Pc $r2.Config); nothing was changed before the question is answered: $("$(Names-Of $here) | $(Describe $here) | $(Uids-Of $here) | $(This-Pc $here)" -eq $hereIs), $("$(Names-Of $there) | $(Uids-Of $there) | $(This-Pc $there)" -eq $thereIs)" `
+  ((Names-Of $r2.Config) -eq (Names-Of $here) -and (Uids-Of $r2.Config) -eq 'Chat=100 Tools=101, next 102' -and (This-Pc $r2.Config) -eq 'hidden [k1 k2 k3] learned 1 card seen=False left properly=False' -and
+   "$(Names-Of $here) | $(Describe $here) | $(Uids-Of $here) | $(This-Pc $here)" -eq $hereIs -and "$(Names-Of $there) | $(Uids-Of $there) | $(This-Pc $there)" -eq $thereIs)
+# the app's own settings file, copied from this PC: what belongs to this PC in it is left out all the same
+$r3 = Import-Text (As-Json $here) $there @()
+Check "the app's own settings.json is read too: [$(Names-Of $r3.Config)], $(Uids-Of $r3.Config), $(This-Pc $r3.Config)" `
+  ((Names-Of $r3.Config) -eq (Names-Of $here) -and (Uids-Of $r3.Config) -eq 'Chat=501 Tools=502, next 503' -and (This-Pc $r3.Config) -eq 'hidden [x1] learned 0 card seen=True left properly=False')
+# edited by hand: two folders with one id, empty places, a number written in, the arrow off
+$edited = '{ "Kind": "Tray Folders settings", "HideChevron": true, "Folders": [ { "Id": "same", "Name": "A", "Uid": 500, "Items": [ null, { "RegKey": "k1" } ] }, { "Id": "same", "Name": "B" }, null, { "Name": null, "Items": null } ] }'
+$r4 = Import-Text $edited $there @()
+$ids = @($r4.Config.Folders | ForEach-Object Id | Select-Object -Unique).Count
+Check "a file edited by hand: $(Uids-Of $r4.Config), $ids different ids, A has $(@($r4.Config.Folders[0].Items).Count) icon; the arrow: the file wants it off ($($r4.HideArrow)), the settings keep it as it is until Windows switches it ($($r4.Config.HideChevron)); '$($r4.Text.Split("`n")[0])'" `
+  ((Uids-Of $r4.Config) -eq 'A=501 B=502 Folder=503, next 504' -and $ids -eq 3 -and @($r4.Config.Folders[0].Items).Count -eq 1 -and $r4.HideArrow -and -not $r4.Config.HideChevron -and
+   $r4.Text.Split("`n")[0] -eq 'Replace your 1 folder and options with the 3 folders in this file?')
+# files that are refused change nothing
+$refused = [ordered]@{
+  'cut short' = "{ `"Kind`": `"Tray Folders settings`",`n  `"Folders`": [`n"; 'not JSON' = 'Tray Folders'; 'another program''s file' = '{ "categories": [], "leaveAlone": [] }'
+  'a list' = '[ 1, 2 ]'; 'a value of the wrong kind' = '{ "Kind": "Tray Folders settings", "Folders": "none" }' }
+$said = [ordered]@{}; foreach ($k in $refused.Keys) { $x = Import-Text $refused[$k] $there @(); $said[$k] = if ($x.Config) { 'TAKEN' } else { $x.Text } }
+$big = Join-Path $dataDir 'big.json'; [IO.File]::WriteAllBytes($big, [byte[]]::new(4MB + 1))
+$said['too large'] = (Call $importFromM $null @($big, $there, (Uints @()))).Text
+$said['not there'] = (Call $importFromM $null @((Join-Path $dataDir 'no such file.json'), $there, (Uints @()))).Text -replace [regex]::Escape($dataDir), '<test folder>'
+Check "refused: $(($said.Keys | ForEach-Object { "$_ -> '$($said[$_])'" }) -join '; '); the settings in use are as they were: $("$(Names-Of $there) | $(Uids-Of $there) | $(This-Pc $there)" -eq $thereIs)" `
+  ($said['cut short'] -eq 'This file is damaged (line 3) and could not be read, so nothing was changed.' -and $said['not JSON'] -eq 'This file is damaged (line 1) and could not be read, so nothing was changed.' -and
+   $said['another program''s file'] -eq 'This file does not hold Tray Folders settings, so nothing was changed. Choose a file made with “Save settings to a file…”.' -and
+   $said['a list'] -eq $said['another program''s file'] -and $said['a value of the wrong kind'] -eq 'This file is damaged and could not be read, so nothing was changed.' -and
+   $said['too large'] -eq 'This file is too large to hold Tray Folders settings, so nothing was changed.' -and $said['not there'] -like 'The file could not be read, so nothing was changed. *' -and
+   "$(Names-Of $there) | $(Uids-Of $there) | $(This-Pc $there)" -eq $thereIs)
+
+# Loaded through the window: saved and applied as a change made there. Made-up icon records under the test key again
+# (as in parts H and J): icons of the old folder that are in no new folder are put back, those of the new folders are
+# hidden, and what the app remembers as hidden is this PC's own list.
+Remove-Item -LiteralPath "HKCU:\$fakeRoot" -Recurse -Force -ErrorAction SilentlyContinue
+New-Record 'mail' 'Example Mail' 1; New-Record 'chat' 'Example Chat' 1; New-Record 'sync' 'Example Sync' 1; New-Record 'other' 'Example Other' 1
+[void]$setArrow.Invoke($null, @($false, 'test start', $false))
+$rootF.SetValue($null, $fakeRoot); $refuseF.SetValue($null, $refuser); $script:refuse = $null
+$win = $null
+try {
+  if ($rootF.GetValue($null) -ne $fakeRoot) { throw 'the icon records could not be pointed at the test key: stopping before anything is written' }
+  Put-Files $null $null
+  $c = Call $load $null @(); $c.Theme = 'light'; $c.SeenIntro = $true
+  $fo = (Call (M $cfgT 'AddFolder') $c @('Examples')); foreach ($n in 'mail', 'chat') { $fo.Items.Add((Example-Item $n)) }
+  Started $c; Call $hide $null @() | Out-Null
+  $before = "$(Switches), remembered [$(Kept $c)]"
+  $win = New-Window; Call $select $win @($null, $true) | Out-Null; Pump 600
+  # from another PC: Sync and Mail in folders of their own, another theme, larger icons, the arrow off; that PC hid 'other'
+  $other = [Activator]::CreateInstance($cfgT); $other.Theme = 'forest'; $other.IconSize = 24; $other.HideChevron = $true; $other.NextUid = 300
+  $f = (Call (M $cfgT 'AddFolder') $other @('Sync')); $f.Items.Add((Example-Item 'sync'))
+  $f = (Call (M $cfgT 'AddFolder') $other @('Mail')); $f.Items.Add((Example-Item 'mail'))
+  $other.HiddenKeys.Add('other')
+  $r = Import-Text (Call $exportM $null @($other)) $c @(101)
+  # while the question is open, the app hides one more icon: the settings put to use remember it all the same
+  Set-ItemProperty -Path "HKCU:\$fakeRoot\other" -Name IsPromoted -Value 0; $c.HiddenKeys.Add('other')
+  $meanwhile = "$(Switches), remembered [$(Kept $c)], read from the file with [$(Kept $r.Config)]"
+  Call (M $mgrT 'UseSettings') $win @($r, 'from another PC.json') | Out-Null; Pump 1500
+  $now = $appT.GetProperty('Config', $BF).GetValue($null); $sv = Saved; $status = $win.FindName('TransferStatus')
+  $after = "$(Switches), remembered [$(Kept $now)]"
+  $status.BringIntoView(); Pump 400
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-settings-file.png')
+  Check "loaded through the window, before [$before], while the question was open [$meanwhile]: after [$after]; in use: $([object]::ReferenceEquals($now, $r.Config)), $(Uids-Of $now); saved: [$(@($sv.Folders | ForEach-Object Name) -join ' ')] theme $($sv.Theme) size $($sv.IconSize) hidden [$(Saved-Keys)]" `
+    ($before -eq 'chat=0 mail=0 other=1 sync=1, remembered [chat mail]' -and $meanwhile -eq 'chat=0 mail=0 other=0 sync=1, remembered [chat mail other], read from the file with [chat mail]' -and
+     $after -eq 'chat=1 mail=0 other=1 sync=0, remembered [mail sync]' -and
+     [object]::ReferenceEquals($now, $r.Config) -and (Uids-Of $now) -eq 'Sync=102 Mail=103, next 104' -and
+     (@($sv.Folders | ForEach-Object Name) -join ' ') -eq 'Sync Mail' -and $sv.Theme -eq 'forest' -and $sv.IconSize -eq 24 -and (Saved-Keys) -eq 'mail sync')
+  Check "the Settings page follows: icon size $(Picked 'IconSizeSeg'), the arrow's box $($win.FindName('ChevronBox').IsChecked), the arrow off in Windows $($isHidden.GetValue($null)) and in the settings $($now.HideChevron) (saved $($sv.HideChevron)); under the buttons ($($status.Visibility)): '$($status.Text)'" `
+    ((Picked 'IconSizeSeg') -eq '24' -and $win.FindName('ChevronBox').IsChecked -and $isHidden.GetValue($null) -and $now.HideChevron -and $sv.HideChevron -and
+     $status.IsVisible -and $status.Text -eq 'The 2 folders and options from “from another PC.json” are in use now.')
+}
+finally {
+  if ($win) { $win.Close() }
+  $script:refuse = $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
+  [void]$setArrow.Invoke($null, @($false, 'the checks of part T are over', $false))
+  $refuseF.SetValue($null, $guard); $rootF.SetValue($null, $realRoot)
+  Put-Files $null $null
+}
+
+Check "writes of a real tray switch tried since part T (all refused by the guard): $($script:realWrites.Count)" ($script:realWrites.Count -eq 0)
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)

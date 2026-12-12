@@ -4,7 +4,7 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 280 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 290 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
@@ -48,6 +48,11 @@ buttons and boxes the way a click would, and compares what comes out. It reports
   hand, the pencil, a double click, Enter, Esc, leaving the box and an empty name on a chip, the name kept
   when the icon moves to another folder or is added to one, the pop-up's names and tooltips, the names put
   back after version 0.1.0 rewrote the file, and finding the icon and Auto-group going by the app's own name
+- **T** settings in a file: what a saved file holds and leaves out, the file loaded on another PC and back on
+  this one (which icons the app hid and the folder icons' numbers stay this PC's own, and a new number never
+  takes one Explorer keeps a record of), a `settings.json` and a file edited by hand, files that are refused
+  and change nothing, and a file loaded through the window, with made-up icon records: icons hidden and put
+  back as the new folders say, the arrow, the Settings page. The file dialogs themselves are not opened
 
 Build first, then run it from the repository's folder:
 
@@ -227,6 +232,9 @@ exist yet); **Edit my own list…** opening Notepad.
 Not tested yet, because nothing has been clicked since the change: the folder staying open after a right
 click and following the app's menu (and stepping behind it); the two new entries in the folder icon's menu;
 choosing an icon in the picker and seeing it in the tray; the file dialog.
+
+Not tested yet with the real app, only by script: the file dialogs of **Save settings to a file…** and **Load
+settings from a file…**, and a file taken to a second PC (part T).
 
 Not tested yet in the real tray, only with the stand-in for Explorer (part N) and counted starts (part O): a
 folder icon that Explorer refuses at a real sign-in and that comes in later; the folder icons after a real

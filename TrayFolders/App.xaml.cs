@@ -130,6 +130,13 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// "Load settings from a file…": these settings take the place of the ones in use. The window then saves and
+    /// applies them as any change made there (they carry this copy's list of the icons it hid, so it puts
+    /// back exactly what it hid and no longer groups).
+    /// </summary>
+    internal static void UseConfig(AppConfig cfg) => Config = cfg;
+
+    /// <summary>
     /// Windows is shutting down or the user signs out. If the app starts with Windows it will be back before
     /// anyone looks at the tray, so the icons stay as they are; otherwise they would stay hidden with no app
     /// running to show them.

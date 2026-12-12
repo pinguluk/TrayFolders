@@ -956,6 +956,24 @@
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
+                        <TextBlock Style="{StaticResource Heading}" Text="Your settings in a file"/>
+                        <WrapPanel>
+                            <Button x:Name="SaveSettingsButton" Style="{StaticResource Btn}" Content="Save settings to a file…"
+                                    Margin="0,0,8,4" Click="SaveSettings_Click"
+                                    ToolTip="Your folders and the options on this page, in a file you choose"/>
+                            <Button x:Name="LoadSettingsButton" Style="{StaticResource Btn}" Content="Load settings from a file…"
+                                    Margin="0,0,8,4" Click="LoadSettings_Click"
+                                    ToolTip="Replaces your folders and options with the ones in a file saved here. It asks first."/>
+                        </WrapPanel>
+                        <TextBlock x:Name="TransferStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Foreground="{DynamicResource Ink}"
+                                   Visibility="Collapsed"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                                   Text="To keep a copy, or to take your folders to another PC. What only this PC knows stays out of the file: which icons Tray Folders has hidden here, and “Start with Windows”."/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Section}">
+                    <StackPanel>
                         <TextBlock Style="{StaticResource Heading}" Text="App categories"/>
                         <TextBlock x:Name="CategoryInfo" TextWrapping="Wrap"/>
                         <TextBlock x:Name="CategoryNames" Style="{StaticResource Note}" Margin="0,4,0,0"/>

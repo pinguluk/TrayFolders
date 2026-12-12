@@ -431,9 +431,9 @@ internal sealed class AppConfig
     /// <summary>
     /// Written next to the file first, flushed to the disk, and then moved over it, so a write that is cut
     /// short (the power goes) leaves the old file whole. Another program can hold either file for a moment
-    /// (a scan, a sync): it gets a few tries, as reading does.
+    /// (a scan, a sync): it gets a few tries, as reading does. Also used for a file of settings the user saves.
     /// </summary>
-    private static void WriteWhole(string path, string text)
+    internal static void WriteWhole(string path, string text)
     {
         string tmp = path + ".tmp";
         byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text);

@@ -1918,6 +1918,72 @@ internal partial class ManagerWindow : Window
                                                      : ". “Try again” below tries once more."));
     }
 
+    // ---- your settings in a file ----
+
+    private const string SettingsFilter = "Tray Folders settings (*.json)|*.json|All files|*.*";
+
+    /// <summary>"Save settings to a file…": the folders and the options, without what belongs to this PC (<see cref="SettingsTransfer"/>).</summary>
+    private void SaveSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save settings to a file",
+            Filter = SettingsFilter,
+            DefaultExt = ".json",
+            AddExtension = true,
+            FileName = $"Tray Folders settings {DateTime.Now:yyyy-MM-dd}.json",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            SettingsTransfer.ExportTo(App.Config, dialog.FileName);
+            Tell(TransferStatus, $"Your {SettingsTransfer.Folders(App.Config.Folders.Count)} and options are saved in “{Path.GetFileName(dialog.FileName)}”.");
+        }
+        catch (Exception ex) { Tell(TransferStatus, $"The file could not be saved: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// "Load settings from a file…": the file is read and checked first, then the window asks, then the settings
+    /// of the file are put to use (<see cref="UseSettings"/>). A file that is refused changes nothing.
+    /// </summary>
+    private void LoadSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Load settings from a file", Filter = SettingsFilter, CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return;
+        var loaded = SettingsTransfer.ImportFrom(dialog.FileName, App.Config, SettingsTransfer.TakenIds());
+        if (loaded.Config == null)
+        {
+            Tell(TransferStatus, loaded.Text);
+            return;
+        }
+        if (MessageBox.Show(this, loaded.Text, "Tray Folders", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        {
+            Tell(TransferStatus, "Nothing was changed.");
+            return;
+        }
+        UseSettings(loaded, Path.GetFileName(dialog.FileName));
+    }
+
+    /// <summary>
+    /// The settings of a file take the place of the ones in use, and are saved and applied as any change made
+    /// here: the folder icons in the tray follow, grouped icons are hidden or put back as the new folders and
+    /// options say, the look changes, and Windows' ^ arrow is switched as the arrow's box switches it.
+    /// </summary>
+    internal void UseSettings(SettingsTransfer.Loaded loaded, string from)
+    {
+        if (loaded.Config is not { } cfg) return;
+        SettingsTransfer.KeepThisPc(cfg, App.Config);   // as it is now, after the question
+        App.UseConfig(cfg);
+        _iconFolder = null;
+        IconPopup.IsOpen = false;
+        Changed();
+        SyncOptions();
+        LookChanged();
+        if (loaded.HideArrow != cfg.HideChevron) SetArrow(loaded.HideArrow);
+        ShowProblems();
+        Tell(TransferStatus, $"The {SettingsTransfer.Folders(cfg.Folders.Count)} and options from “{from}” are in use now.");
+    }
+
     // ---- the preview on the settings page ----
     // The corner of the taskbar with a folder open above it, drawn with the settings as they are. The folder is a
     // picture of the real pop-up, so what shows here is what opens in the tray. A change of look fades from the

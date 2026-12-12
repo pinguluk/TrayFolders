@@ -41,6 +41,11 @@ version starts with 0, anything may still change.
   rewrote `settings.json` and dropped the options it does not know, the next start puts them back from the
   copy and keeps what was changed in the older version. A missing `settings.json` is loaded from the copy.
   The window says what happened in a strip with an OK button
+- **Save settings to a file…** and **Load settings from a file…** on the Settings page: your folders and
+  options in a `.json` file, to keep as a copy or to take to another PC. Loading says what it replaces and
+  asks first. What only this PC knows stays out of the file and is never taken from one: which icons the app
+  hid here, the numbers Windows knows the folder icons by, and "Start with Windows". A damaged file, or one
+  that holds no Tray Folders settings, is refused and changes nothing
 - `--restore` ends with exit code 1 when Windows refused to show an icon again or to switch the `^` arrow
   on, when the settings could not be saved (the next start would hide the icons again), or when a copy of
   the app that is running did not close; then it changes nothing, as that copy would save its own settings
