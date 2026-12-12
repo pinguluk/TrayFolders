@@ -7,7 +7,8 @@
 # registry values it writes go to a test key: Windows' ^ arrow (TrayChevron.KeyPath) and, in parts H, J and K, made-up
 # icon records (TrayRegistry.Root). Both are removed at the end. The user's settings.json and the real arrow switch are
 # never read or written; the real icon records are read (for their pictures) and never written: a guard refuses any
-# write to them (TrayRegistry.RefuseWrite), and a check at the end says that none was tried.
+# write to them (TrayRegistry.RefuseWrite), and a check at the end says that none was tried. In part N the folder icons
+# go to a stand-in for Explorer (TrayHost.ShellOverride): no real tray icon is made.
 param([string]$Dll = (Join-Path $PSScriptRoot '..\TrayFolders\bin\Release\net8.0-windows\win-x64\TrayFolders.dll'),
       [string]$OutDir = (Join-Path $PSScriptRoot 'out'))
 $ErrorActionPreference = 'Stop'
@@ -1771,6 +1772,87 @@ try {
   $done = $late.WaitForExit(20000)
   Check "a copy that makes its event later: rung $s4 after $t4 ms, and it heard it: $($done -and $late.ExitCode -eq 7)" ($s4 -and $done -and $late.ExitCode -eq 7)
 } finally { if (-not $late.HasExited) { $late.Kill() }; $late.Dispose() }
+
+# ---------- N. the folder icons in the tray ----------
+"== N. the folder icons in the tray"
+# The real tray is out of reach here. Every call the app makes to Explorer's tray goes to a stand-in for Explorer
+# (TrayHost.ShellOverride) that keeps a list of the folder icons it holds and, while it is "down", refuses every call,
+# the way Explorer does while it is not ready (at sign-in) or restarts. No real tray icon is made. The troubleshooting
+# log goes to a file in the test folder (Log.PathOverride).
+$hostT = T 'TrayHost'; $shellF = $hostT.GetField('ShellOverride', $BF); $logF = (T 'Log').GetField('PathOverride', $BF)
+$trayLog = Join-Path $dataDir 'tray.log'
+$script:tray = [System.Collections.Generic.HashSet[uint32]]::new(); $script:trayDown = $false; $script:shellCalls = [System.Collections.ArrayList]::new()
+$standIn = [Func[int, uint32, IntPtr, bool]] { param($m, $uid, $icon)
+  # what it was asked, with the size of the picture it was given: "add 100 @20"
+  $px = if ($m -le 1 -and $icon -ne [IntPtr]::Zero) { [System.Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($icon, [System.Windows.Int32Rect]::Empty, [System.Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions()).PixelWidth } else { 0 }
+  [void]$script:shellCalls.Add("$(@('add', 'change', 'delete', '', 'version')[$m]) $uid$(if ($px) { " @$px" })")
+  if ($script:trayDown) { return $false }
+  switch ($m) { 0 { return $script:tray.Add($uid) } 2 { return $script:tray.Remove($uid) } default { return $script:tray.Contains($uid) } }
+}
+function Calls { $s = $script:shellCalls -join ', '; $script:shellCalls.Clear(); $s }
+function Held { (@($script:tray) | Sort-Object) -join ' ' }
+function Tray-Lines { if (Test-Path $trayLog) { @(Get-Content $trayLog | ForEach-Object { $_.Substring(13) }) } else { @() } }   # without the time of day
+# folder icons drawn at 20 px, as the app draws them (Gfx.RenderFolderIcon)
+$drawM = $gfx.GetMethod('RenderFolderIcon', $BF); $noPics = [System.Collections.Generic.List[System.Windows.Media.ImageSource]]::new(); $script:drawPx = 20
+$render = [System.Management.Automation.LanguagePrimitives]::ConvertTo({ param($f) Call $script:drawM $null @($script:noPics, $script:drawPx, $false, $true, $null) }, [Func`2].MakeGenericType($folderT, [IntPtr]))
+$ncfg = [Activator]::CreateInstance($cfgT); $ncfg.HideGrouped = $false
+foreach ($n in 'Chat', 'Games') { [void](Call (M $cfgT 'AddFolder') $ncfg @($n)) }   # folder icons 100 and 101
+Set-Config $ncfg
+$syncM = M $hostT 'Sync'; $retryM = M $hostT 'Retry'
+$th = $null
+try {
+  $shellF.SetValue($null, $standIn); $logF.SetValue($null, $trayLog)
+  if ($null -eq $shellF.GetValue($null)) { throw 'the stand-in for Explorer could not be put in place: stopping before a folder icon is made' }
+  $th = [Activator]::CreateInstance($hostT)
+  function Sync-Icons { Call $syncM $th @($ncfg.Folders, $render) | Out-Null }
+  function In-Tray { (@(F $th '_inTray') | Sort-Object) -join ' ' }
+  $retry = F $th '_retry'
+
+  # the app starts while Explorer is not ready for icons (Start with Windows, or Explorer is restarting)
+  $script:trayDown = $true; Sync-Icons; $c1 = Calls
+  Check "Explorer not ready: both folder icons refused [$c1]; in the tray [$(In-Tray)]; tried again every $($retry.Interval.TotalSeconds) s: $($retry.IsEnabled)" `
+    ($c1 -eq 'add 100 @20, change 100 @20, add 101 @20, change 101 @20' -and (In-Tray) -eq '' -and $retry.IsEnabled -and $retry.Interval.TotalSeconds -eq 2)
+  $script:trayDown = $false; Pump 2300; $c2 = Calls
+  Check "Explorer ready: the next try 2 s later puts both in [$c2]; in the tray [$(In-Tray)], held by Explorer [$(Held)]; trying stops: $(-not $retry.IsEnabled)" `
+    ($c2 -eq 'add 100 @20, version 100, add 101 @20, version 101' -and (In-Tray) -eq '100 101' -and (Held) -eq '100 101' -and -not $retry.IsEnabled)
+  $lines = Tray-Lines
+  Check "the troubleshooting log says so: [$($lines -join ' / ')]" `
+    ($lines.Count -eq 4 -and $lines[0] -eq "folder icon 'Chat': Explorer did not take it (not ready yet?), trying again" -and
+     $lines[1] -eq "folder icon 'Games': Explorer did not take it (not ready yet?), trying again" -and
+     $lines[2] -eq "folder icon 'Chat': in the tray now, 2 s after Explorer first refused it" -and $lines[3] -eq "folder icon 'Games': in the tray now, 2 s after Explorer first refused it")
+
+  # Explorer has dropped one of them meanwhile: changing it fails, so it is added instead
+  [void]$script:tray.Remove([uint32]101); Remove-Item -LiteralPath $trayLog; Sync-Icons; $c3 = Calls
+  Check "an icon Explorer no longer has is added again when its picture changes [$c3]; held by Explorer [$(Held)]; log [$((Tray-Lines) -join ' / ')]" `
+    ($c3 -eq 'change 100 @20, change 101 @20, add 101 @20, version 101' -and (Held) -eq '100 101' -and (In-Tray) -eq '100 101' -and
+     ((Tray-Lines) -join '/') -eq "folder icon 'Games': Explorer no longer had it, adding it again")
+
+  # how often it tries: every 2 s for two minutes, then every 30 s
+  $delayM = M $hostT 'RetryDelay'
+  $waits = @(0, 119999, 120000, 3600000 | ForEach-Object { (Call $delayM $null @([long]$_)).TotalSeconds }) -join '/'
+  Check "the wait before the next try after 0 s, 2 min less 1 ms, 2 min and an hour of refusals: $waits s" ($waits -eq '2/2/30/30')
+  # Explorer stops answering for a while (busy) but keeps its icons, and a third folder comes along
+  [void](Call (M $cfgT 'AddFolder') $ncfg @('Tools')); $script:trayDown = $true; Sync-Icons; [void](Calls)
+  $missing = F $th '_missing'; foreach ($k in @($missing.Keys)) { $missing[$k] = [Environment]::TickCount64 - 121000 }   # as if since two minutes
+  Call $retryM $th @() | Out-Null; $c4 = Calls
+  Check "refused for more than two minutes: tried again [$c4], next try in $($retry.Interval.TotalSeconds) s" `
+    ($c4 -eq 'add 100 @20, change 100 @20, add 101 @20, change 101 @20, add 102 @20, change 102 @20' -and $retry.IsEnabled -and $retry.Interval.TotalSeconds -eq 30)
+  $script:trayDown = $false; Call $retryM $th @() | Out-Null; $c5 = Calls
+  Check "Explorer answers again: an icon it still has is changed instead of added [$c5]; in the tray [$(In-Tray)], held [$(Held)]; trying stops: $(-not $retry.IsEnabled)" `
+    ($c5 -eq 'add 100 @20, change 100 @20, version 100, add 101 @20, change 101 @20, version 101, add 102 @20, version 102' -and (In-Tray) -eq '100 101 102' -and (Held) -eq '100 101 102' -and -not $retry.IsEnabled)
+
+  # leaving the app while an icon is still refused: the tries stop with it
+  [void](Call (M $cfgT 'AddFolder') $ncfg @('Music')); $script:trayDown = $true; Sync-Icons; $script:trayDown = $false; [void](Calls)
+  $wasTrying = $retry.IsEnabled; Call (M $hostT 'Dispose') $th @() | Out-Null; $c6 = Calls; Pump 2300; $c7 = Calls
+  Check "the host goes while one icon is refused (trying: $wasTrying): its icons are taken out [$c6], trying stops: $(-not $retry.IsEnabled), nothing is tried later: [$c7]" `
+    ($wasTrying -and $c6 -eq 'delete 100, delete 101, delete 102, delete 103' -and -not $retry.IsEnabled -and $c7 -eq '' -and (Held) -eq '')
+  $th = $null
+}
+finally {
+  # the stand-in goes last: no host may be left that could reach the real tray
+  if ($th) { Call (M $hostT 'Dispose') $th @() | Out-Null }
+  $shellF.SetValue($null, $null); $logF.SetValue($null, $null)
+}
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)

@@ -145,6 +145,9 @@ fallback.
   `SchemaVersion` is lower than the copy's (version 0.1.0 writes none, which counts as 1) was rewritten by an
   older version, and what is missing in it is taken from the copy. A file that cannot be read is moved aside
   and the copy is used.
+- `TrayHost.cs`: the folder icons in the tray. It keeps track of which ones Explorer really took. One that
+  Explorer refuses (it is not ready at sign-in, or it is restarting) is tried again every 2 s for two
+  minutes, then every 30 s; one that Explorer no longer has when its picture changes is added again.
 - `TrayHost.cs`, `FlyoutWindow`, `ManagerWindow`, `App`: the folder icons and the UI. While a flyout is open it
   receives raw mouse input (button presses only are looked at) so that a click anywhere else closes it; this
   is switched off again when the flyout closes. After a right click it watches for the clicked app's menu.

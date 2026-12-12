@@ -105,6 +105,10 @@ version starts with 0, anything may still change.
   a message says so and how to stop it. `--restore` reaches a copy that is still starting the same way
 - A second start no longer reads the settings file while another copy runs. Reading it can put options back
   from the backup or move a damaged file aside, and that is now left to the copy that owns the file
+- A folder icon that Explorer was not ready for, at sign-in with **Start with Windows** or while Explorer
+  restarts, is put in the tray a moment later: it is tried again every 2 seconds for two minutes, then every
+  30 seconds. Before, it stayed away until Explorer's next restart. A folder icon that Explorer dropped is
+  added again the next time it changes. The troubleshooting log notes both
 - The README and "How it works" said that the app changes nothing in Windows and that nothing is lost after
   a kill. They now list what is changed and the ways back, the one by hand included
 
