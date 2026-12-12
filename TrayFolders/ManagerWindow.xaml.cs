@@ -614,10 +614,13 @@ internal partial class ManagerWindow : Window
         foreach (var row in rows)
         {
             var e = row.Entry;
-            // an icon lives in one folder: take it out of wherever it was
+            bool IsThis(FolderItem i) => i.RegKey == e.Key || (Same(i.ExePath, e.ExePath) && Same(i.Title, e.Title));
+            // an icon lives in one folder: take it out of wherever it was, and keep what was set for it there
+            var item = cfg.Folders.SelectMany(f => f.Items).FirstOrDefault(IsThis) ?? new FolderItem();
             foreach (var f in cfg.Folders)
-                f.Items.RemoveAll(i => i.RegKey == e.Key || (Same(i.ExePath, e.ExePath) && Same(i.Title, e.Title)));
-            folder.Items.Add(new FolderItem { RegKey = e.Key, ExePath = e.ExePath, Title = e.Title });
+                f.Items.RemoveAll(IsThis);
+            item.RegKey = e.Key; item.ExePath = e.ExePath; item.Title = e.Title;
+            folder.Items.Add(item);
         }
         IconList.SelectedItems.Clear();
         Changed();

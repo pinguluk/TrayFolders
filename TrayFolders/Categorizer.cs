@@ -148,15 +148,18 @@ internal static partial class Categorizer
         return n.Length > 3 && n.EndsWith('s') ? n[..^1] : n;
     }
 
+    /// <summary>Category names are the same whatever their upper and lower case ("games" and "Games").</summary>
+    private static bool SameCategory(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The user's own folder for a category, if they have one.</summary>
     private static Folder? HomeFor(string category, IReadOnlyList<Folder> folders)
     {
         // a folder named after the category ...
         var named = folders.FirstOrDefault(f => NameKey(f.Name) == NameKey(category));
-        if (named != null || category == Other) return named;
+        if (named != null || SameCategory(category, Other)) return named;
         // ... or one they filled mostly with this kind of app, whatever they called it
         return folders
-            .Select(f => (Folder: f, Hits: f.Items.Count(i => CategoryOf(i.ExePath, i.Title) == category)))
+            .Select(f => (Folder: f, Hits: f.Items.Count(i => SameCategory(CategoryOf(i.ExePath, i.Title), category))))
             .Where(x => x.Hits * 2 > x.Folder.Items.Count)
             .OrderByDescending(x => x.Hits)
             .Select(x => x.Folder)
@@ -171,7 +174,8 @@ internal static partial class Categorizer
     {
         Categories.Reload();   // the user may have edited their own list since last time
         var plan = new GroupPlan();
-        var byCategory = new Dictionary<string, List<TrayRegEntry>>();
+        // "games" in the user's own list and the built-in "Games" are one category; the first spelling is kept
+        var byCategory = new Dictionary<string, List<TrayRegEntry>>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in icons)
         {
             if (ShouldLeaveAlone(e)) { plan.Left.Add(e); continue; }
@@ -180,7 +184,7 @@ internal static partial class Categorizer
             list.Add(e);
         }
         // the user's own list may name a category the built-in one has too
-        foreach (string cat in Rules.Select(r => r.Name).Append(Other).Distinct())
+        foreach (string cat in Rules.Select(r => r.Name).Append(Other).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!byCategory.TryGetValue(cat, out var list)) continue;
             var home = HomeFor(cat, folders);

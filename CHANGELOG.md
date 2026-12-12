@@ -64,6 +64,11 @@ version starts with 0, anything may still change.
   `^` arrow is off
 - The folder cards are no longer drawn anew every few seconds while the window reads the tray again, only
   when something on them changed. A folder's name being typed keeps what was typed, and a tooltip stays open
+- An icon moved to another folder with **Add selected icons**, or by dragging its row onto a folder, keeps
+  what was set for it, such as being left out while its app is closed. Before, it started over as a new icon
+- Auto-group: a category of your own list is the same as a built-in one whatever its upper and lower case.
+  `games` in your list and the built-in `Games` make one folder, named as in your list, instead of two
+  categories of one icon each that were both left out
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

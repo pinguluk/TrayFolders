@@ -65,7 +65,7 @@ $ownList = Join-Path $dataDir 'my-categories.json'
 $ownListWasThere = $false
 
 $appT = T 'App'; $cfgT = T 'AppConfig'; $themesT = T 'Themes'; $folderT = T 'Folder'; $itemT = T 'FolderItem'
-$mgrT = T 'ManagerWindow'; $flyT = T 'FlyoutWindow'; $gfx = T 'Gfx'; $catsT = T 'Categories'; $catzT = T 'Categorizer'
+$mgrT = T 'ManagerWindow'; $flyT = T 'FlyoutWindow'; $gfx = T 'Gfx'; $catsT = T 'Categories'; $catzT = T 'Categorizer'; $entT = T 'TrayRegEntry'
 # before anything of the app runs: its settings folder and the arrow's registry value are test copies
 $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
 (T 'TrayChevron').GetField('KeyPath', $BF).SetValue($null, "$testKey\TrayNotify")
@@ -90,6 +90,9 @@ $app.ShutdownMode = 'OnExplicitShutdown'
 $script:exitAsked = 0; $appT.GetField('ExitOverride', $BF).SetValue($null, [Action] { $script:exitAsked++ })
 function Set-Config($cfg) { Call $appT.GetProperty('Config', $BF).GetSetMethod($true) $null @($cfg) | Out-Null }
 function Brush($key) { $app.Resources[$key] }
+# a tray icon's record as the app reads it, made up (nothing is read from or written to the registry)
+function Reg-Entry($key, $exe, $tip) { $e = [Activator]::CreateInstance($entT); foreach ($kv in @(@('Key', $key), @('ExePath', $exe), @('Tooltip', $tip))) { $entT.GetProperty($kv[0]).SetValue($e, $kv[1]) }; $e }
+function New-List($type) { , [Activator]::CreateInstance([System.Collections.Generic.List`1].MakeGenericType($type)) }
 # a DLL older than the code is the likeliest reason a new check fails: it is not what the checks were written for
 $newest = Get-ChildItem (Join-Path $PSScriptRoot '..\TrayFolders') -Recurse -File -Include '*.cs', '*.xaml' |
   Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -123,6 +126,22 @@ if (-not $ownListWasThere) {
   Set-Content $ownList '{ this is not json'
   $t4 = (Call (M $catsT 'Reload') $null @())
   Check "a broken own list is reported and the built-in one still works: '$($t4.OwnProblem)', $($t4.Rules.Count) categories" ($t4.OwnProblem -and $t4.Rules.Count -eq 12)
+  # a category of one's own named like a built-in one in other letters ("games" and "Games") is that same category
+  Set-Content $ownList '{ "categories": [ { "name": "games", "apps": ["discord"] } ] }'
+  function Plan-Of($icons, $folders) { $p = Call (M $catzT 'Plan') $null @($icons, $folders)
+    "$((@($p.Folders) | ForEach-Object { "$($_.Folder)[$(@($_.Icons).Count)]" }) -join ' ') left out $(@($p.Left).Count)"; $p }
+  $two = New-List $entT; $two.Add((Reg-Entry 'k1' 'C:\Program Files (x86)\Steam\steam.exe' 'Steam')); $two.Add((Reg-Entry 'k2' 'C:\Apps\Discord\Discord.exe' 'Discord'))
+  $folders = New-List $folderT
+  $said, $planA = Plan-Of $two $folders
+  Check "Auto-group with an own category 'games' for Discord and the built-in 'Games' for Steam: $said (one folder, named as in the own list)" `
+    ($planA.Folders.Count -eq 1 -and $planA.Folders[0].Icons.Count -eq 2 -and $planA.Left.Count -eq 0 -and $planA.Folders[0].Folder -ceq 'games' -and $null -eq $planA.Folders[0].Target)
+  $fun = [Activator]::CreateInstance($folderT); $fun.Name = 'Fun'
+  foreach ($x in @(@('C:\Program Files (x86)\Steam\steam.exe', 'Steam'), @('C:\TrayFoldersTest\Epic Games\EpicGamesLauncher.exe', 'Epic Games Launcher'))) {
+    $it = [Activator]::CreateInstance($itemT); $it.ExePath = $x[0]; $it.Title = $x[1]; $fun.Items.Add($it) }
+  $folders.Add($fun); $one = New-List $entT; $one.Add((Reg-Entry 'k2' 'C:\Apps\Discord\Discord.exe' 'Discord'))
+  $said, $planB = Plan-Of $one $folders
+  Check "the same with a folder 'Fun' that holds two built-in 'Games' apps: Discord goes there: $said" `
+    ($planB.Folders.Count -eq 1 -and [object]::ReferenceEquals($planB.Folders[0].Target, $fun) -and $planB.Folders[0].Icons.Count -eq 1 -and $planB.Left.Count -eq 0)
   Remove-Item $ownList
   Call (M $catsT 'Reload') $null @() | Out-Null
 } else { "SKIP  own-list checks: a my-categories.json already exists and is left alone" }
@@ -952,6 +971,17 @@ $win.Width = 900; Pump 400; $narrow = $pane.Visibility; $win.Width = 1080; Pump 
 Check "a narrow window (900) has no preview pane: $narrow; wide again: $($pane.Visibility)" ($narrow -eq 'Collapsed' -and $pane.Visibility -eq 'Visible')
 Pump 500
 Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-settings-after-clicks.png')
+# an icon moved to another folder with "Add selected icons" (or by dragging its row there) keeps what was set for it
+if (-not $b1.RegKey) { $b1.RegKey = 'offscreen-b1' }
+$b1.HideWhenClosed = $true
+$rowT = T 'IconRow'; $row = [Activator]::CreateInstance($rowT); $rowT.GetProperty('Entry').SetValue($row, (Reg-Entry $b1.RegKey $b1.ExePath $b1.Title))
+$rowsToAdd = New-List $rowT; $rowsToAdd.Add($row)
+$folderC = @($cfg.Folders | Where-Object Name -eq 'C')[0]   # not $C: PowerShell names ignore case, and $c was used above
+Call (M $mgrT 'AddToFolder') $win @($folderC, $rowsToAdd) | Out-Null; Pump 1500
+$savedB1 = @((Get-Content $settings -Raw | ConvertFrom-Json).Folders | Where-Object Name -eq 'C' | ForEach-Object { $_.Items } | Where-Object RegKey -eq $b1.RegKey)
+$lastInC = [object]::ReferenceEquals($folderC.Items[$folderC.Items.Count - 1], $b1)
+Check "b1, set to be left out while its app is closed, added to folder C from the list: $(State); the same icon at the end of C: $lastInC; still left out while closed: $($b1.HideWhenClosed); saved so under C: $($savedB1.HideWhenClosed)" `
+  ((State) -eq 'B[a2] A[a3 a1] C[b2 b1]' -and $lastInC -and $b1.HideWhenClosed -and $savedB1.Count -eq 1 -and $savedB1[0].HideWhenClosed -eq $true)
 $win.Close()
 
 # ---------- H. changes that Windows refuses ----------
@@ -1471,8 +1501,6 @@ Check "security software found by name, at the start of a word or as a whole wor
   ($found.Count -eq $secYes.Count -and $wrong.Count -eq 0)
 
 # Auto-group leaves it in the tray, also when the user's own list or a downloaded one puts it in a category
-$entT = T 'TrayRegEntry'
-function Reg-Entry($key, $exe, $tip) { $e = [Activator]::CreateInstance($entT); foreach ($kv in @(@('Key', $key), @('ExePath', $exe), @('Tooltip', $tip))) { $entT.GetProperty($kv[0]).SetValue($e, $kv[1]) }; $e }
 $icons = [Activator]::CreateInstance([System.Collections.Generic.List`1].MakeGenericType($entT))
 foreach ($x in @(@('k1', 'C:\TrayFoldersTest\Steam\steam.exe', 'Steam'), @('k2', 'C:\TrayFoldersTest\Epic Games\EpicGamesLauncher.exe', 'Epic Games Launcher'),
                  @('k3', 'C:\TrayFoldersTest\ESET\ESET Security\ecmds.exe', 'ESET Security'), @('k4', 'C:\TrayFoldersTest\Sophos\Endpoint\SophosUI.exe', 'Sophos Endpoint'),

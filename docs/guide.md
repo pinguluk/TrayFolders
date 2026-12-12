@@ -142,8 +142,9 @@ know. It first shows what it would do and changes nothing until you press OK.
   current one without waiting for a new version of the app.
 - **Edit my own list…** opens `%AppData%\TrayFolders\my-categories.json`, where you can add apps to a
   category, make categories of your own, or name icons Auto-group should leave alone. Your list is asked
-  first. If an app is missing that other people have too, a pull request for the shared list helps everybody
-  (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+  first. Upper and lower case do not matter in a category's name: `games` in your list is the built-in
+  `Games`, and the folder is named as you wrote it. If an app is missing that other people have too, a pull
+  request for the shared list helps everybody (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 - A new folder is only made for two or more icons; a single icon of a kind stays in the tray.
 - If you already have a folder for that kind (same name, or one you filled mostly with such apps), the icons
   are added to it instead.
