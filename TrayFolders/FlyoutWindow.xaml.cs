@@ -14,7 +14,11 @@ namespace TrayFolders;
 internal sealed class FlyoutTile : INotifyPropertyChanged
 {
     public required FolderItem Item { get; init; }
-    public string Title => Item.Title;
+    /// <summary>The name under the icon and at the top while the pointer is on it: the user's own for it, or the app's.</summary>
+    public string Title => Item.ShownName;
+    /// <summary>Only for an icon with a name of the user's own: that name, and what the app calls it.</summary>
+    public string? Tip => Item.HasOwnName ? $"{Item.Name}\nThe app calls it: {Item.Title}" : null;
+    public string AppName => Item.HasOwnName ? $"The app calls it: {Item.Title}" : "";
     public ImageSource? Picture { get; init; }
 
     private double _opacity = 1;

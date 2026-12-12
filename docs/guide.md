@@ -69,9 +69,24 @@ Each folder has a card on the Folders page, with from left to right:
 - **Delete**: deletes the folder, after asking if it holds icons. Its icons go back to where Windows had
   them before
 
-Under them, one chip for each icon in the folder: drag it to another place or onto another folder; its eye
-leaves it out while its app is not running (see [Apps that are not running](#apps-that-are-not-running)), and
-✕ takes it out of the folder and back into the tray.
+Under them, one chip for each icon in the folder: drag it to another place or onto another folder; its
+pencil gives the icon a name of your own; its eye leaves it out while its app is not running (see [Apps that
+are not running](#apps-that-are-not-running)), and ✕ takes it out of the folder and back into the tray.
+
+### A name of your own for an icon
+
+The pencil on a chip, or a double click on the chip, puts a box where the icon's name is. Type a name and
+press Enter, or click or Tab elsewhere; Esc keeps the name it had. Left empty, the icon goes back to its
+app's own name. A name can be up to 60 characters long.
+
+Your name is shown on the chip, under the icon in the pop-up (with **Show each icon's name under it**), at
+the top of the pop-up while the pointer is on the icon, and to a screen reader. What the app calls the icon
+stays in view: in the pencil's tooltip, in the chip's tooltip and in the icon's tooltip in the pop-up. The
+list of tray icons on the left keeps the apps' own names.
+
+The name belongs to the icon: it goes along when you drag the icon to another folder or add it to one from
+the list, and it stays while the app is closed. Finding the icon, passing clicks on to it and Auto-group
+still go by the app's own name.
 
 ### The list of tray icons
 
@@ -171,8 +186,9 @@ the ring is on. The icon picker and the colour picker, opened with the keyboard,
 Tab goes round inside the picker, and Esc closes it.
 
 A screen reader says the name of every control, also of those that show only a symbol or a colour: the eyes,
-✕ on a chip, a folder's icon, the theme and highlight colours, the symbols in the icon picker, and each icon
-in a folder's pop-up (by its app's name). The pop-up itself never takes the keyboard, so that typing
+the pencil and ✕ on a chip, a folder's icon, the theme and highlight colours, the symbols in the icon picker,
+and each icon in a folder's pop-up (by your name for it or else its app's name; with a name of your own, the
+app's name follows as the icon's help text). The pop-up itself never takes the keyboard, so that typing
 elsewhere is not interrupted.
 
 ## Messages in the window

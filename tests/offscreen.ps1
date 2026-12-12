@@ -828,7 +828,7 @@ $B.Name = 'B'; $C.Name = 'C'; Call (M $mgrT 'Changed') $win @() | Out-Null; Pump
 # the eye on a chip: leave this icon out of the folder while its app is not running
 function Chip-Grids { @(Find-All $folderList ([System.Windows.Controls.Grid])) | Where-Object { $_.AllowDrop -and $chipT2.IsInstanceOfType($_.DataContext) } }
 $first = (Chip-Grids)[0]; $item = $first.DataContext.Item
-$eye = @(Find-All $first ([System.Windows.Controls.Button]))[0]
+$eye = @(Find-All $first ([System.Windows.Controls.Button]) | Where-Object { $_.Tag -ne 'rename' })[0]   # the pencil comes first (part S)
 $before = "$($first.DataContext.Hides)/$($first.DataContext.EyeEnabled)"
 $eye.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)); Pump 1500
 $chipNow = ((Chip-Grids) | Where-Object { [object]::ReferenceEquals($_.DataContext.Item, $item) }).DataContext
@@ -2291,6 +2291,169 @@ Check "animations on: the pop-up fades in ($onFly), the pickers fade in ($onPick
 Check "without the stand-in, Windows' own setting counts: $($motionP.GetValue($null)) (Windows: $([System.Windows.SystemParameters]::ClientAreaAnimation))" `
   ($motionP.GetValue($null) -eq [System.Windows.SystemParameters]::ClientAreaAnimation -and $asWindows -eq [System.Windows.SystemParameters]::ClientAreaAnimation)
 $flyR.Close(); $win.Close()
+
+# ---------- S. names of one's own for the icons in a folder ----------
+"== S. names of one's own"
+# An icon in a folder can be given a name of the user's own (FolderItem.Name). The window and the pop-up show it in
+# place of the app's name; finding the icon and Auto-group still go by the app's own name. The folders hold made-up
+# programs (their pictures are borrowed from real records, which are only read), and the settings go to the test
+# folder. The box is typed in by setting its text, and Enter, Esc and the presses are raised on the controls: no key
+# or click reaches Windows, and nothing takes the focus.
+Put-Files $null $null
+$it = [Activator]::CreateInstance($itemT); $it.RegKey = 'k1'; $it.ExePath = 'C:\Apps\Example Chat\chat.exe'; $it.Title = 'Example Chat'
+$plain = [System.Text.Json.JsonSerializer]::Serialize($it, $itemT)
+$it.Name = 'Work chat'; $named = [System.Text.Json.JsonSerializer]::Serialize($it, $itemT)
+$back = [System.Text.Json.JsonSerializer]::Deserialize($named, $itemT)
+$noName = [System.Text.Json.JsonSerializer]::Deserialize('{ "RegKey": "k1", "ExePath": "C:\\Apps\\Example Chat\\chat.exe", "Title": "Example Chat", "HideWhenClosed": true }', $itemT)
+Check "a name of one's own in the file: written as $([regex]::Match($named, '"Name":"[^"]*"').Value) (without one: $([regex]::Match($plain, '"Name":"[^"]*"').Value)), read back as '$($back.Name)', shown as '$($back.ShownName)', the app's name kept: '$($back.Title)'; what is worked out from it is not written: $($named -notmatch 'ShownName|HasOwnName'); an icon from a file without it is called '$($noName.ShownName)'" `
+  ($named -match '"Name":"Work chat"' -and $plain -match '"Name":""' -and $back.Name -eq 'Work chat' -and $back.ShownName -eq 'Work chat' -and $back.Title -eq 'Example Chat' -and
+   $named -notmatch 'ShownName|HasOwnName' -and $noName.Name -eq '' -and $noName.ShownName -eq 'Example Chat' -and $noName.HideWhenClosed)
+$hand = [Activator]::CreateInstance($cfgT); $hf = Call (M $cfgT 'AddFolder') $hand @('By hand')
+foreach ($n in @("  Two`r`nlines  ", ('x' * 70), $null, '   ', 'Fine')) { $h = [Activator]::CreateInstance($itemT); $h.Title = 'Example App'; $h.Name = $n; $hf.Items.Add($h) }
+Call (M $cfgT 'Tidy') $hand @() | Out-Null
+$tidied = @($hf.Items | ForEach-Object { "'$($_.Name)'" }) -join ' '
+Check "names in a file edited by hand are tidied: line breaks, spaces round it, 70 letters, none, only spaces, a plain one -> $($tidied -replace 'x{60}', '<60 x>')" `
+  ($tidied -eq "'Two lines' '$('x' * 60)' '' '' 'Fine'" -and $hf.Items[3].ShownName -eq 'Example App')
+
+# finding the icon and Auto-group go by the app's own name, never by the user's
+$sib = New-List $entT
+foreach ($e in @(@('n1', 'Example Chat'), @('n2', 'Example Chat'), @('n3', 'Work chat'))) { $sib.Add((Reg-Entry $e[0] 'C:\TrayFoldersTest\chat.exe' $e[1])) }
+$own1 = [Activator]::CreateInstance($itemT); $own1.RegKey = 'n1'; $own1.ExePath = 'C:\TrayFoldersTest\chat.exe'; $own1.Title = 'Example Chat'; $own1.Name = 'Work chat'
+$sibs = Call (M (T 'TrayRegistry') 'Siblings') $null @($sib, $own1); $found = @($sibs | ForEach-Object { $_.Key }) -join ','
+$ownCfg = [Activator]::CreateInstance($cfgT); $ownF = Call (M $cfgT 'AddFolder') $ownCfg @('Chat'); $ownF.Items.Add($own1)
+$grouped = @(foreach ($e in $sib) { $one = New-List $entT; $one.Add($e); if ($null -ne (Call (M $mgrT 'FolderFor') $null @($one, $ownCfg))) { $e.Key } }) -join ','
+$mineF = [Activator]::CreateInstance($folderT); $mineF.Name = 'Mine'
+foreach ($x in @(@('C:\TrayFoldersTest\one.exe', 'Steam', 'Discord'), @('C:\TrayFoldersTest\two.exe', 'Epic Games Launcher', 'Slack'))) {
+  $g = [Activator]::CreateInstance($itemT); $g.ExePath = $x[0]; $g.Title = $x[1]; $g.Name = $x[2]; $mineF.Items.Add($g) }
+$fl = New-List $folderT; $fl.Add($mineF); $looseS = New-List $entT; $looseS.Add((Reg-Entry 'n9' 'C:\TrayFoldersTest\three.exe' 'Steam'))
+$planS = Call (M $catzT 'Plan') $null @($looseS, $fl)
+Check "an icon the app calls 'Example Chat', named 'Work chat': its records are those of 'Example Chat' ($found), not the one whose tooltip says 'Work chat'; the window and Auto-group count as in a folder: $grouped. Auto-group takes a folder of Steam and Epic Games named 'Discord' and 'Slack' by the user for games, and puts another Steam there: $(@($planS.Folders | ForEach-Object { "$($_.Folder)[$(@($_.Icons).Count)]" }) -join ' ')" `
+  ($found -eq 'n1,n2' -and $grouped -eq 'n1,n2' -and $planS.Folders.Count -eq 1 -and [object]::ReferenceEquals($planS.Folders[0].Target, $mineF) -and $planS.Left.Count -eq 0)
+
+# the window: the name on the card, the pencil and the box, and moves to other folders
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false
+$sA = New-Folder $cfg 'Mine' '' 0 3 -FakePaths; $sB = New-Folder $cfg 'Other' '' 3 2 -FakePaths; $sC = New-Folder $cfg 'Third' '' 0 0 -FakePaths
+$s1, $s2, $s3 = $sA.Items[0], $sA.Items[1], $sA.Items[2]
+$s1.Title = 'Example Chat'; $s2.Title = 'Example Backup'; $s3.Title = 'Example Laptop'; $s1.Name = 'My own name'
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$win = [Activator]::CreateInstance($mgrT)
+$win.WindowStartupLocation = 'Manual'; $win.Left = -30000; $win.Top = -30000; $win.Height = 1280
+$win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.WindowStyle = 'ToolWindow'
+$win.Show(); Pump 2000
+$folderList = $win.FindName('FolderList'); $autoName = [System.Windows.Automation.AutomationProperties]
+function Chip-Row($item) {   # the row of an icon's chip: its picture, its name, the box, the pencil, the eye and the ✕
+  @(Find-All $folderList ([System.Windows.Controls.StackPanel])) | Where-Object { $chipT.IsInstanceOfType($_.DataContext) -and [object]::ReferenceEquals($_.DataContext.Item, $item) -and
+    @($_.Children | Where-Object { $_ -is [System.Windows.Controls.TextBox] }).Count -eq 1 } | Select-Object -First 1
+}
+function Parts($item) { $row = Chip-Row $item
+  @{ Row = $row; Name = @($row.Children | Where-Object { $_ -is [System.Windows.Controls.TextBlock] })[0]; Box = @($row.Children | Where-Object { $_ -is [System.Windows.Controls.TextBox] })[0]
+     Pencil = @($row.Children | Where-Object { $_ -is [System.Windows.Controls.Button] -and $_.Tag -eq 'rename' })[0] } }
+function Key($el, [System.Windows.Input.Key]$key) {
+  $ka = [System.Windows.Input.KeyEventArgs]::new([System.Windows.Input.Keyboard]::PrimaryDevice, [System.Windows.PresentationSource]::FromVisual($el), 0, $key)
+  $ka.RoutedEvent = [System.Windows.Input.Keyboard]::KeyDownEvent; $el.RaiseEvent($ka); $ka.Handled
+}
+function Saved-Item($item) { @((Get-Content $settings -Raw | ConvertFrom-Json).Folders | ForEach-Object { $f = $_; $_.Items | Where-Object RegKey -eq $item.RegKey | ForEach-Object { [pscustomobject]@{ Folder = $f.Name; Name = $_.Name } } }) }
+$p1 = Parts $s1; $p2 = Parts $s2; $chip1 = $p1.Row.DataContext
+Check "the card shows the name of one's own: '$($p1.Name.Text)'; the chip's tooltip starts with what the app calls it: $($chip1.Tip.StartsWith("The app calls it: $($s1.Title)`n")); its pencil says '$($p1.Pencil.ToolTip -replace [regex]::Escape($s1.Title), '<the app''s name>')' and a screen reader calls it '$($autoName::GetName($p1.Pencil))'. An icon without one shows the app's name ($($p2.Name.Text -eq $s2.Title)), its pencil says '$($p2.Pencil.ToolTip)'; the boxes are closed: $($p1.Box.Visibility)" `
+  ($p1.Name.Text -eq 'My own name' -and $chip1.Tip.StartsWith("The app calls it: $($s1.Title)`n") -and $p1.Pencil.ToolTip -eq "Rename. The app calls it: $($s1.Title)" -and
+   $autoName::GetName($p1.Pencil) -eq 'Rename My own name' -and $p2.Name.Text -eq $s2.Title -and $p2.Pencil.ToolTip -eq 'Give it a name of your own' -and $p1.Box.Visibility -eq 'Collapsed' -and $p2.Box.Visibility -eq 'Collapsed')
+Raise0 $p2.Pencil; Pump 100
+$opened = "box $($p2.Box.Visibility) with the app's name in it ($($p2.Box.Text -eq $s2.Title)), all of it selected ($($p2.Box.SelectionLength -eq $p2.Box.Text.Length)), the name $($p2.Name.Visibility), at most $($p2.Box.MaxLength) letters, called '$($autoName::GetName($p2.Box) -replace [regex]::Escape($s2.Title), '<the app''s name>')'"
+$p2.Box.Text = 'Backups'; $win.UpdateLayout()
+Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-own-name-box.png')
+$handled = Key $p2.Box 'Enter'
+$right = "'$($s2.Name)', box $($p2.Box.Visibility), name $($p2.Name.Visibility) '$($p2.Name.Text)'"
+Pump 1500
+$sv = Saved-Item $s2; $p2 = Parts $s2
+Check "the pencil opens a box in the name's place: $opened. 'Backups' and Enter (taken: $handled): $right; saved: '$($sv.Name)'; the card drawn anew shows '$($p2.Name.Text)'" `
+  ($opened -eq "box Visible with the app's name in it (True), all of it selected (True), the name Collapsed, at most 60 letters, called 'Name for <the app's name>'" -and $handled -and
+   $right -eq "'Backups', box Collapsed, name Visible 'Backups'" -and $sv.Count -eq 1 -and $sv[0].Name -eq 'Backups' -and $p2.Name.Text -eq 'Backups')
+Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-own-name.png')
+Raise0 $p2.Pencil; $p2.Box.Text = 'Something else'; $handled = Key $p2.Box 'Escape'; Pump 600
+Check "Esc (taken: $handled) keeps the name as it was: '$($s2.Name)', the chip shows '$($p2.Name.Text)', box $($p2.Box.Visibility), saved '$((Saved-Item $s2)[0].Name)'" `
+  ($handled -and $s2.Name -eq 'Backups' -and $p2.Name.Text -eq 'Backups' -and $p2.Box.Visibility -eq 'Collapsed' -and (Saved-Item $s2)[0].Name -eq 'Backups')
+# a double click on a chip opens the box too; leaving the box saves it
+$p3 = Parts $s3
+$dc = [System.Windows.Input.MouseButtonEventArgs]::new([System.Windows.Input.Mouse]::PrimaryDevice, 0, [System.Windows.Input.MouseButton]::Left)
+$dc.RoutedEvent = [System.Windows.UIElement]::MouseLeftButtonDownEvent
+[System.Windows.Input.MouseButtonEventArgs].GetProperty('ClickCount').GetSetMethod($true).Invoke($dc, @(2)) | Out-Null
+$p3.Row.Parent.RaiseEvent($dc)
+$dbl = "box $($p3.Box.Visibility) with the app's name in it ($($p3.Box.Text -eq $s3.Title)), drag held $($null -ne (F $win '_pressed'))"
+$p3.Box.Text = "  Spare`r`nlaptop  "
+$p3.Box.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.UIElement]::LostFocusEvent)); Pump 1500
+Check "a double click on a chip opens the box as well ($dbl); leaving the box saves what was typed, on one line and trimmed: '$($s3.Name)', saved '$((Saved-Item $s3)[0].Name)'" `
+  ($dbl -eq "box Visible with the app's name in it (True), drag held False" -and $s3.Name -eq 'Spare laptop' -and (Saved-Item $s3)[0].Name -eq 'Spare laptop')
+# a press elsewhere in the window saves it too; a press in the box itself does not
+$press = M $mgrT 'Window_PreviewMouseDown'
+function Press-On($el) { $md = [System.Windows.Input.MouseButtonEventArgs]::new([System.Windows.Input.Mouse]::PrimaryDevice, 0, [System.Windows.Input.MouseButton]::Left)
+  $md.RoutedEvent = [System.Windows.UIElement]::PreviewMouseDownEvent; $md.Source = $el; Call $press $win @($win, $md) | Out-Null }
+$p3 = Parts $s3; Raise0 $p3.Pencil; $p3.Box.Text = 'Pressed away'; $win.UpdateLayout()
+$inBox = $p3.Box.Template.FindName('PART_ContentHost', $p3.Box)
+Press-On $inBox; $stays = "$($null -ne $inBox) $($p3.Box.Visibility), name still '$($s3.Name)'"
+Press-On (@(Find-All $win ([System.Windows.Controls.TextBlock]) | Where-Object Text -eq 'Your folders')[0]); Pump 1500
+Check "a press in the box leaves it open ($stays); a press elsewhere in the window saves it: '$($s3.Name)', saved '$((Saved-Item $s3)[0].Name)'" `
+  ($stays -eq "True Visible, name still 'Spare laptop'" -and $s3.Name -eq 'Pressed away' -and (Saved-Item $s3)[0].Name -eq 'Pressed away')
+# the app's own name, or nothing, is no name of one's own; a long one is cut at 60 letters
+$p3 = Parts $s3; Raise0 $p3.Pencil; $p3.Box.Text = $s3.Title; [void](Key $p3.Box 'Enter'); Pump 1500
+$asApp = "'$($s3.Name)'"
+$p2 = Parts $s2; Raise0 $p2.Pencil; $p2.Box.Text = '   '; [void](Key $p2.Box 'Enter'); Pump 1500
+$p2 = Parts $s2
+Check "typing the app's own name leaves no name of one's own ($asApp); an empty one goes back to the app's: '$($s2.Name)', the chip shows the app's name ($($p2.Name.Text -eq $s2.Title)), saved '$((Saved-Item $s2)[0].Name)', the pencil says '$($p2.Pencil.ToolTip)'" `
+  ($asApp -eq "''" -and $s2.Name -eq '' -and $p2.Name.Text -eq $s2.Title -and (Saved-Item $s2)[0].Name -eq '' -and $p2.Pencil.ToolTip -eq 'Give it a name of your own')
+Raise0 $p2.Pencil; $p2.Box.Text = 'y' * 80; [void](Key $p2.Box 'Enter'); Pump 1500
+Check "a name of 80 letters is kept to 60: $($s2.Name.Length), saved $((Saved-Item $s2)[0].Name.Length)" ($s2.Name -eq 'y' * 60 -and (Saved-Item $s2)[0].Name -eq 'y' * 60)
+# moved to another folder by dragging, or added to one from the list: the name goes along
+Call $moveItem $win @((Chip $sA $s1), $sB, $null, $true) | Out-Null; Pump 1500
+$sv = Saved-Item $s1
+Check "an icon named 'My own name' dragged to the folder 'Other': there now $($sB.Items.Contains($s1)), named '$($s1.Name)', its chip there shows '$((Parts $s1).Name.Text)' ($((Parts $s1).Row.DataContext.Folder.Name)), saved so under '$($sv[0].Folder)': '$($sv[0].Name)'" `
+  ($sB.Items.Contains($s1) -and -not $sA.Items.Contains($s1) -and $s1.Name -eq 'My own name' -and (Parts $s1).Name.Text -eq 'My own name' -and $sv.Count -eq 1 -and $sv[0].Folder -eq 'Other' -and $sv[0].Name -eq 'My own name')
+$listRow = [Activator]::CreateInstance($rowT); $rowT.GetProperty('Entry').SetValue($listRow, (Reg-Entry $s1.RegKey $s1.ExePath 'Example Chat 2'))
+$rowsToAdd = New-List $rowT; $rowsToAdd.Add($listRow)
+Call (M $mgrT 'AddToFolder') $win @($sC, $rowsToAdd) | Out-Null; Pump 1500
+$sv = Saved-Item $s1; $p1 = Parts $s1
+Check "the same icon added to 'Third' from the list, where its app now calls it 'Example Chat 2': still one icon ($(@($cfg.AllItems | Where-Object RegKey -eq $s1.RegKey).Count)), the app's name brought up to date ('$($s1.Title)'), the name of one's own kept: '$($s1.Name)'; the chip shows '$($p1.Name.Text)', its pencil '$($p1.Pencil.ToolTip)'; saved under '$($sv[0].Folder)': '$($sv[0].Name)'" `
+  (@($cfg.AllItems | Where-Object RegKey -eq $s1.RegKey).Count -eq 1 -and $sC.Items.Contains($s1) -and $s1.Title -eq 'Example Chat 2' -and $s1.Name -eq 'My own name' -and
+   $p1.Name.Text -eq 'My own name' -and $p1.Pencil.ToolTip -eq 'Rename. The app calls it: Example Chat 2' -and $sv.Count -eq 1 -and $sv[0].Folder -eq 'Third' -and $sv[0].Name -eq 'My own name')
+Render $win $win.ActualWidth 700 1.25 (Join-Path $OutDir 'window-own-name-moved.png')
+$win.Close()
+
+# the pop-up: the name under the icon, at the top while the pointer is on it, its tooltip, and what a screen reader says
+$cfg.ShowNames = $true; $cfg.IconSize = 20; Call $apply $null @($cfg) | Out-Null
+$pf = Closed-Folder $cfg @('run', 'off-hide', 'run'); $pf.Items[0].Name = 'Mail at work'; $pf.Items[1].Name = 'Notes'
+$flyS = [Activator]::CreateInstance($flyT); SetF $flyS '<Folder>k__BackingField' $pf; Call $fill $flyS @($pf, $entries, $upSet) | Out-Null
+$closedNow = (@(F $flyS '_tiles') | ForEach-Object { $_.Title }) -join ' | '
+$upToo = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase); [void]$upToo.Add($me); [void]$upToo.Add($pf.Items[1].ExePath)
+Call $fill $flyS @($pf, $entries, $upToo) | Out-Null; $card = $flyS.Content; Lay $card
+Render $card $card.DesiredSize.Width $card.DesiredSize.Height 2 (Join-Path $OutDir 'popup-own-names.png') $taskbar
+$tileButtons = @(Find-All $flyS.FindName('Tiles') ([System.Windows.Controls.Button]))
+$under = (@(Find-All $flyS.FindName('Tiles') ([System.Windows.Controls.TextBlock])) | ForEach-Object Text) -join ' | '
+$header = $flyS.FindName('Header')
+(M $flyT 'Tile_Enter').Invoke($flyS, @($tileButtons[0], $null)) | Out-Null; $onFirst = $header.Text
+(M $flyT 'Tile_Leave').Invoke($flyS, @($tileButtons[0], $null)) | Out-Null
+Check "the pop-up with names: while the app named 'Notes' is closed it is left out [$closedNow]; back, it is there again with its name: under the icons [$under]; at the top with the pointer on the first: '$onFirst', then '$($header.Text)'" `
+  ($closedNow -eq 'Mail at work | run2' -and $under -eq 'Mail at work | Notes | run2' -and $onFirst -eq 'Mail at work' -and $header.Text -eq 'Closed test')
+Check "the tile named 'Mail at work': tooltip '$($tileButtons[0].ToolTip -replace "`n", ' / ')', a screen reader says '$($autoName::GetName($tileButtons[0]))' and '$($autoName::GetHelpText($tileButtons[0]))'; the tile with the app's own name has no tooltip ($($null -eq $tileButtons[2].ToolTip)) and says '$($autoName::GetName($tileButtons[2]))'" `
+  ($tileButtons[0].ToolTip -eq "Mail at work`nThe app calls it: run0" -and $autoName::GetName($tileButtons[0]) -eq 'Mail at work' -and $autoName::GetHelpText($tileButtons[0]) -eq 'The app calls it: run0' -and
+   $null -eq $tileButtons[2].ToolTip -and $autoName::GetName($tileButtons[2]) -eq 'run2' -and $autoName::GetHelpText($tileButtons[2]) -eq '')
+$flyS.Close()
+
+# version 0.1.0 rewrote the settings and dropped the names: they come back from the backup, as the other options do
+Put-Files $null $null
+$withNames = [Activator]::CreateInstance($cfgT)
+$f = (Call (M $cfgT 'AddFolder') $withNames @('Chat')); $f.Id = 'f1'; $f.Items.Add((Example-App 'k1' 'Chat')); $f.Items.Add((Example-App 'k2' 'Mail'))
+$f = (Call (M $cfgT 'AddFolder') $withNames @('Tools')); $f.Id = 'f2'; $f.Items.Add((Example-App 'k3' 'Sync'))
+$withNames.Folders[0].Items[0].Name = 'Work chat'; $withNames.Folders[1].Items[0].Name = 'Backups'
+$withNames.Save(); $namesText = Get-Content $settings -Raw
+function Names-Of($c) { ($c.Folders | ForEach-Object { "$($_.Name)[" + ((@($_.Items) | ForEach-Object { "$($_.RegKey)=$($_.ShownName)" }) -join ' ') + ']' }) -join ' ' }
+$alone = Names-Of (Old-Load $v010)
+Put-Files $v010 $namesText; $c = Call $load $null @(); $merged = Names-Of $c; $said = Said
+$c.Save(); $noticeP.SetValue($null, $null); $again = Names-Of (Call $load $null @())
+Check "version 0.1.0 rewrote the settings (it moved Sync to Messages): read alone they are $alone; with the backup $merged; '$said'; after the next save and start: $again" `
+  ($alone -eq 'Messages[k1=Example Chat k3=Example Sync] Tools[k2=Example Mail] New[k5=Example Radio]' -and
+   $merged -eq 'Messages[k1=Work chat k3=Backups] Tools[k2=Example Mail] New[k5=Example Radio]' -and
+   $said -eq 'An older version of Tray Folders rewrote the settings. Options it does not know were put back from the backup.' -and $again -eq $merged)
+Put-Files $null $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
+Check "writes of a real tray switch tried since part L (all refused by the guard): $($script:realWrites.Count)" ($script:realWrites.Count -eq 0)
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)

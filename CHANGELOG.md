@@ -11,6 +11,10 @@ version starts with 0, anything may still change.
   all icons (Settings page) or one by one (the eye on an icon's chip). A click on a faded icon starts its app
 - A folder can be hidden: the eye on its card takes its icon out of the tray while the icons in it stay
   grouped
+- An icon in a folder can have a name of your own: the pencil on its chip, or a double click on the chip.
+  The window and the pop-up show it; the app's own name stays in the tooltips, and finding the icon and
+  Auto-group still go by it. The name goes along to another folder. Version 0.1.0 does not know these names
+  and drops them when it saves, but the next start of this version puts them back from `settings.backup.json`
 - The folder pop-up has a theme of its own, separate from the window's
 - "Your own" theme for the window and for the pop-up, made from one colour, and a colour picker for it and
   for the highlight colour. It replaces the box for typing `#RRGGBB`; a colour can still be typed in the

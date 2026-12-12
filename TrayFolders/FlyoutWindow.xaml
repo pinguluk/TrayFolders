@@ -62,11 +62,13 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <!-- a screen reader calls it by the app's name (the pop-up never takes the keyboard: it would
-                             interrupt typing elsewhere) -->
+                        <!-- a screen reader calls it by its name, the user's own or the app's (the pop-up never takes the
+                             keyboard: it would interrupt typing elsewhere). A name of one's own has a tooltip with the
+                             app's name under it. -->
                         <Button Style="{StaticResource Tile}" MouseEnter="Tile_Enter" MouseLeave="Tile_Leave"
                                 Click="Tile_Click" PreviewMouseRightButtonUp="Tile_RightUp"
-                                PreviewMouseLeftButtonDown="Tile_Down" AutomationProperties.Name="{Binding Title}">
+                                PreviewMouseLeftButtonDown="Tile_Down" AutomationProperties.Name="{Binding Title}"
+                                AutomationProperties.HelpText="{Binding AppName}" ToolTip="{Binding Tip}">
                             <StackPanel VerticalAlignment="Center">
                                 <Border Width="{DynamicResource BackdropPx}" Height="{DynamicResource BackdropPx}" CornerRadius="5"
                                         Background="{DynamicResource TileBackdrop}" HorizontalAlignment="Center">

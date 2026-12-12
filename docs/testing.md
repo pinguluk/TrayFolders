@@ -4,7 +4,7 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 264 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 280 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
@@ -44,6 +44,10 @@ buttons and boxes the way a click would, and compares what comes out. It reports
   as Windows draws them after a Tab and measured against the same place without them (3 to 1), in four looks
 - **R** animation effects: with Windows' "Animation effects" off (stood in for by `Themes.MotionOverride`) the
   pop-up appears at once and the pickers open without a fade; with them on, both fade in
+- **S** names of one's own for the icons in a folder: the name in the settings file and in one edited by
+  hand, the pencil, a double click, Enter, Esc, leaving the box and an empty name on a chip, the name kept
+  when the icon moves to another folder or is added to one, the pop-up's names and tooltips, the names put
+  back after version 0.1.0 rewrote the file, and finding the icon and Auto-group going by the app's own name
 
 Build first, then run it from the repository's folder:
 
