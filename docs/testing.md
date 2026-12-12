@@ -1,7 +1,55 @@
 # What is tested
 
-There are no automated tests: nearly everything the app does happens between Explorer, other programs'
-tray icons and the mouse. This is the record of what was tried by hand, and of what was not.
+## Automated checks
+
+`tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
+into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
+buttons and boxes the way a click would, and compares what comes out. It reports 226 checks, in parts:
+
+- **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
+  a broken one is reported, and the list in the repository passes the same check the build runs
+- **B** settings values: the defaults, and values edited by hand brought back into range
+- **C** themes: every colour is there in every theme, and text keeps its contrast over every theme, every
+  highlight colour and colours of one's own
+- **D** folder icons in the tray, with and without their tile, on a dark and a light taskbar
+- **E** the folder pop-up: its size and layout, reordering by dragging, icons of apps that are not running,
+  where it opens
+- **F** the window: both pages in several themes, and **App settings…** and **Folder settings…**
+- **G** the window's controls: reordering folders and icons, the add button, the eye buttons, the Exit
+  button, every choice on the Settings page and the saved file, the colour picker, the arrow's box, the
+  preview
+- **H** changes that Windows refuses: what the strip says, **Try again**, what `--restore` says and its exit
+  code
+- **I** the settings file after an older version of the app rewrote it, and one that is damaged, missing or
+  held by another program
+- **J** the card at the first start, what a run that was killed leaves behind, and **Put all icons back now**
+- **K** security software is left alone
+- **L** the version and name the app's files carry
+- **M** a second start, also while the first copy is still starting
+
+Build first, then run it from the repository's folder:
+
+```powershell
+dotnet build TrayFolders -c Release -r win-x64 --self-contained false
+pwsh -NoProfile -File tests\offscreen.ps1
+```
+
+It takes a minute or two. Each line says PASS or FAIL, what was done and what was seen. The last
+line gives the number of checks and of failures, and the exit code is 0 only when none failed. It warns at
+the start if a source file is newer than the built app it loads. Pictures of what it drew go to `tests\out`,
+which is not part of the repository.
+
+It never touches your own settings or Windows' real switches. The app's settings go to a test folder of the
+script's own. The made-up icon records and Windows' `^` arrow switch it writes go under
+`HKCU\Software\TrayFoldersTest\<process id>`, and where refusals are tested a hook makes chosen writes fail.
+The folder and the key are removed at the end. Windows' real icon records are only read, for their pictures:
+the same hook refuses any write to them for the whole run, and a check at the end says that none was tried.
+No click is sent and nothing is shown on screen.
+
+What it cannot check is what happens between Explorer, other programs' tray icons and the mouse. That is
+tried by hand: the rest of this page is the record of what was tried, and of what was not.
+
+## By hand
 
 All of it on one machine: Windows 11 23H2 (build 22631), one 3840×2160 display at 150 %, taskbar at the
 bottom, with the published `TrayFolders.exe` started from File Explorer and checked against the registry.

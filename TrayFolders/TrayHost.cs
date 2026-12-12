@@ -9,6 +9,8 @@ internal enum TrayEvent { Hover, HoverEnd, Click, ContextMenu }
 internal sealed class TrayHost : IDisposable
 {
     private const int CallbackMessage = Native.WM_APP + 17;
+    /// <summary>The longest tooltip a folder icon gets: its name is cut there, and that is the name the tray shows.</summary>
+    internal const int TipMax = 120;
     private readonly HwndSource _source;
     private readonly uint _taskbarCreated;
     private readonly Dictionary<uint, Folder> _folders = new();
@@ -63,7 +65,7 @@ internal sealed class TrayHost : IDisposable
             data.uFlags = Flags;
             data.uCallbackMessage = CallbackMessage;
             data.hIcon = icon;
-            data.szTip = Trim(f.Name, 120);
+            data.szTip = Trim(f.Name, TipMax);
             if (exists)
                 Native.Shell_NotifyIcon(Native.NIM_MODIFY, ref data);
             else
@@ -112,7 +114,7 @@ internal sealed class TrayHost : IDisposable
         data.uFlags = Flags;
         data.uCallbackMessage = CallbackMessage;
         data.hIcon = _icons.TryGetValue(uid, out IntPtr icon) ? icon : IntPtr.Zero;
-        data.szTip = Trim(f.Name, 120);
+        data.szTip = Trim(f.Name, TipMax);
         AddIcon(ref data);
     }
 
@@ -135,7 +137,11 @@ internal sealed class TrayHost : IDisposable
                     .Where(e => e.Uid == uid && string.Equals(e.ExePath, self, StringComparison.OrdinalIgnoreCase))
                     .ToList();
                 if (mine.Count == 0) continue;
-                foreach (var e in mine.Where(e => e.IsPromoted != true)) TrayRegistry.SetPromoted(e.Key, true);
+                foreach (var e in mine.Where(e => e.IsPromoted != true))
+                {
+                    if (!TrayRegistry.SetPromoted(e.Key, true) && Log.On && TrayRegistry.LastError != null)
+                        Log.Write($"folder icon {uid}: Windows refused to set it to show in the tray: {TrayRegistry.LastError}");
+                }
                 return;
             }
         });

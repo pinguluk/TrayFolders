@@ -8,15 +8,46 @@ on:
 permissions:
   contents: read
 
+# a newer push to the same branch or pull request replaces the run that is still going
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+
+      # The app fetches this file from the main branch when the user asks for the latest list,
+      # so a mistake in it reaches people without a release.
+      - name: The category list is one the app will accept
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # the list before this change: on the branch a pull request goes to, or before this push
+          $from = if ($env:BASE_REF) { $env:BASE_REF } elseif ($env:BEFORE -match '^[0-9a-f]{40}$' -and $env:BEFORE -notmatch '^0+$') { $env:BEFORE } else { '' }
+          $base = ''
+          if ($from) {
+            git fetch --no-tags --depth=1 origin $from
+            if ($LASTEXITCODE -eq 0) {
+              $base = Join-Path $env:RUNNER_TEMP 'categories-before.json'
+              [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)   # git's output is UTF-8
+              git show 'FETCH_HEAD:TrayFolders/categories.json' | Set-Content -LiteralPath $base
+              if ($LASTEXITCODE -ne 0) { $base = '' }
+            }
+          }
+          ./tools/check-categories.ps1 -Base $base
+          exit $LASTEXITCODE
 
       - name: Build
         run: dotnet build TrayFolders/TrayFolders.csproj -c Release -r win-x64 --self-contained false

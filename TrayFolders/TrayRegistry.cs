@@ -37,7 +37,26 @@ internal sealed class TrayRegEntry
 
 internal static class TrayRegistry
 {
-    private const string Root = @"Control Panel\NotifyIconSettings";
+    /// <summary>Under HKEY_CURRENT_USER. Not a constant: the off-screen tests point it at a key of their own.</summary>
+    internal static string Root = @"Control Panel\NotifyIconSettings";
+    /// <summary>
+    /// Only the off-screen tests set this. It is asked before each write of a tray switch (an icon's here, the
+    /// arrow's in <see cref="TrayChevron"/>) with the key's path; an error it returns is thrown in place of
+    /// the write, the way a write that Windows refuses throws.
+    /// </summary>
+    internal static Func<string, Exception?>? RefuseWrite = null;
+    // Kept per thread: the folder icons' own switch is set from a background task, and its outcome must not
+    // replace the one a pass over the grouped icons is about to read.
+    [ThreadStatic] private static string? _lastError, _lastReason;
+
+    /// <summary>
+    /// Why the last <see cref="SetPromoted"/> failed: the kind of error and Windows' message, for the log.
+    /// Null when it worked, and when the record was simply not there.
+    /// </summary>
+    public static string? LastError => _lastError;
+    /// <summary>The same in a few plain words, for the window.</summary>
+    public static string? LastReason => _lastReason;
+
     private static readonly Dictionary<Guid, string?> KnownFolders = new();
     private static readonly Dictionary<string, string> Descriptions = new(StringComparer.OrdinalIgnoreCase);
 
@@ -95,16 +114,35 @@ internal static class TrayRegistry
         catch { return true; }   // could not look: do not conclude that it is gone
     }
 
+    /// <summary>
+    /// Switch one icon to "show in the tray" or to hidden. False if the value could not be written:
+    /// <see cref="LastError"/> then says why, unless the record is simply gone.
+    /// </summary>
     public static bool SetPromoted(string key, bool promoted)
     {
+        _lastError = _lastReason = null;
         try
         {
             using var k = Registry.CurrentUser.OpenSubKey(Root + "\\" + key, writable: true);
             if (k == null) return false;
+            if (RefuseWrite?.Invoke(Root + "\\" + key) is { } refused) throw refused;
             k.SetValue("IsPromoted", promoted ? 1 : 0, RegistryValueKind.DWord);
             return true;
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            _lastError = $"{ex.GetType().Name}: {ex.Message}";
+            _lastReason = Reason(ex);
+            return false;
+        }
+    }
+
+    /// <summary>A registry write that failed, in a few plain words: "access denied", or Windows' own message.</summary>
+    internal static string Reason(Exception ex)
+    {
+        if (ex is UnauthorizedAccessException or System.Security.SecurityException) return "access denied";
+        string said = ex.Message.Trim().TrimEnd('.');
+        return said.Length > 0 ? said : ex.GetType().Name;
     }
 
     /// <summary>"{KNOWNFOLDERID}\rest\app.exe" → full path. Paths without a GUID prefix are returned unchanged.</summary>

@@ -1,20 +1,22 @@
 {
   "version": 1,
-  "updated": "2026-12-12",
+  "updated": "2026-12-13",
   "about": [
     "The table Auto-group sorts tray icons by. This file is the one place it lives: it is built into the app,",
     "and the app can fetch a newer copy from the project's GitHub repository when asked to.",
     "Categories are checked in this order and the first hit wins. A plain keyword matches at the start of a word",
     "('steam' also finds 'steamwebhelper'); '=word' must be a whole word; '*text' may sit anywhere ('*vpn' finds",
     "'nordvpn'). Keywords are lower case. They are compared with what the program says about itself (file name,",
-    "its two parent folders, description, product, company) and then with the icon's title."
+    "its two parent folders, description, product, company) and then with the icon's title.",
+    "'leaveAlone' names icons Auto-group leaves in the tray. A plain keyword there may sit anywhere; '=word' must",
+    "be a whole word. Antivirus programs are on it, and on a fixed list in the app that no category list can",
+    "change: the app never puts them in a folder by itself, never hides their icons and never sends them a message."
   ],
   "categories": [
     {
       "name": "Security",
-      "apps": ["bitdefender", "bdagent", "defender", "windows security", "malwarebytes", "kaspersky", "avast", "=avg",
-        "=eset", "norton", "mcafee", "sophos", "avira", "1password", "bitwarden", "keepass", "lastpass", "dashlane",
-        "nordpass", "proton pass", "yubikey", "authy"]
+      "apps": ["1password", "bitwarden", "keepass", "lastpass", "dashlane", "nordpass", "proton pass", "yubikey",
+        "authy"]
     },
     {
       "name": "AI",
@@ -87,5 +89,7 @@
         "monitorian"]
     }
   ],
-  "leaveAlone": ["virtual desktop", "virtualdesktop", "trafficmonitor", "netspeedmonitor", "taskbarx"]
+  "leaveAlone": ["virtual desktop", "virtualdesktop", "trafficmonitor", "netspeedmonitor", "taskbarx",
+    "bitdefender", "bdagent", "defender", "windows security", "malwarebytes", "kaspersky", "avast", "=avg", "=eset",
+    "norton", "mcafee", "sophos", "avira"]
 }

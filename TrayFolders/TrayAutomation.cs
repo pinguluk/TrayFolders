@@ -321,7 +321,7 @@ internal static class TrayAutomation
             Gate.Release();
             // this click took the long way: ask the app again in a moment, so that the next one need not
             if (channel == null)
-                Task.Delay(2500).ContinueWith(_ => TrayChannels.LearnAsync(new[] { item.ExePath }, againAfterMs: 30_000));
+                Task.Delay(2500).ContinueWith(_ => TrayChannels.LearnAsync(new[] { item }, againAfterMs: 30_000));
         }
     }
 
@@ -415,7 +415,7 @@ internal sealed class OverflowSession : IDisposable
         {
             // Windows' ^ arrow is switched off: nothing to press, and no way into the flyout. Switch it on for
             // as long as this click takes; Explorer follows within a moment (about a tenth of a second).
-            if (!TrayChevron.Set(false, "to reach an icon behind it")) return false;
+            if (!TrayChevron.Set(false, "to reach an icon behind it", lent: true)) return false;
             lock (Sync) _arrowBorrowed = true;
             var sw = Stopwatch.StartNew();
             while (chevron == null && sw.ElapsedMilliseconds < 2500)
@@ -453,7 +453,7 @@ internal sealed class OverflowSession : IDisposable
             if (!_arrowBorrowed) return;
             _arrowBorrowed = false;
         }
-        TrayChevron.Set(true, "the click is over");
+        TrayChevron.Set(true, "the click is over", lent: true);
     }
 
     private static bool SameLayout(List<TrayButton> a, List<TrayButton> b)

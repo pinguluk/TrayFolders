@@ -55,6 +55,9 @@ internal sealed class FolderCard
     public double IconOpacity => Hidden ? 0.4 : 1;
     public string HiddenNote { get; init; } = "";
     public Visibility HiddenVisibility => Hidden ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>Under the folder's icons, when one of them is security software: it is named, and that it stays in the tray.</summary>
+    public string SecurityNote { get; init; } = "";
+    public Visibility SecurityVisibility => SecurityNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>The folder whose "Folder settings" was chosen in the tray.</summary>
     public bool Marked { get; init; }
     public Brush Edge => Themes.Brush(Marked ? "Accent" : "Edge");
@@ -107,6 +110,10 @@ internal partial class ManagerWindow : Window
     private List<TrayRegEntry> _entries = new();
     private List<string> _behindArrow = new();   // icons behind Windows' ^ arrow that are in no folder
     private string _rowsSignature = "";
+    private string _cardsSignature = "";  // everything the folder cards on screen show (see CardsSignature)
+    private bool _cardsForce = true;      // a change made in this window: draw the cards anew at the next reload
+    private bool _cardsPending;           // the cards are behind, held back while a name was typed
+    private TextBox? _editingName;        // the folder name box that has the focus
     private int _version;
     private readonly bool _loading = true;
     private Point _dragStart;
@@ -130,6 +137,7 @@ internal partial class ManagerWindow : Window
         InitializeComponent();
         ShowSelection();
         SyncOptions();
+        ShowIntro();
         VersionText.Text = $"Tray Folders {AppInfo.Version}";
         ShowCategories();
         _loading = false;
@@ -140,6 +148,7 @@ internal partial class ManagerWindow : Window
         Activated += (_, _) =>
         {
             ShowChevron();   // it can be changed in Windows' settings too
+            ShowProblems();  // and what Windows refused about it is settled if the arrow is now as asked
             // apps come and go while we are in the background
             if (Environment.TickCount64 - _lastReload > 4000) Reload();
         };
@@ -149,6 +158,9 @@ internal partial class ManagerWindow : Window
 
     /// <summary>The two parts of the list of tray icons.</summary>
     internal const string TrayNow = "In the tray now", NotInTray = "Not in the tray now";
+
+    /// <summary>Said on a folder's card, and in the tooltip of the icon it is about (see <see cref="Categorizer.IsSecuritySoftware(FolderItem)"/>).</summary>
+    internal const string SecurityStays = "Security software always stays in the tray.";
 
     private static Folder? FolderFor(IEnumerable<TrayRegEntry> group, AppConfig cfg)
     {
@@ -181,6 +193,9 @@ internal partial class ManagerWindow : Window
     {
         int ver = ++_version;
         _lastReload = Environment.TickCount64;
+        ShowProblems();
+        ShowNotice();
+        ShowIntro();
         var cfg = App.Config;
         List<TrayRegEntry> entries;
         HashSet<string> running;
@@ -259,6 +274,8 @@ internal partial class ManagerWindow : Window
         var cards = cfg.Folders.Select(f =>
         {
             var pics = f.Items.Select(i => Gfx.PictureFor(i, entries)).ToList();
+            // security software put in a folder by hand: it can be clicked there, and is never hidden from the tray
+            var secure = f.Items.Where(i => Categorizer.IsSecuritySoftware(i)).ToList();
             return new FolderCard
             {
                 Folder = f,
@@ -269,6 +286,7 @@ internal partial class ManagerWindow : Window
                              (cfg.HideGrouped ? arrowOff ? " The icons in it stay out of the tray, and with Windows' ^ arrow off they show nowhere."
                                                          : " The icons in it stay out of the tray; Windows keeps them behind its ^ arrow."
                                               : " The icons in it are in the tray as usual (“Hide grouped icons from the tray” is off)."),
+                SecurityNote = secure.Count == 0 ? "" : string.Join(", ", secure.Select(i => i.Title)) + ": " + SecurityStays,
                 Items = f.Items.Select((i, n) =>
                 {
                     // open: its icon is in the tray now. An app can run without it (in the background, as a service)
@@ -281,7 +299,8 @@ internal partial class ManagerWindow : Window
                         ChipOpacity = up ? 1 : 0.55,
                         Tip = i.ExePath + (up ? ""
                                            : (background ? "\nRuns in the background, without a tray icon." : "\nNot running.") +
-                                             (hides ? " Left out of the folder until its icon is back." : " Clicking it in the folder starts the app.")),
+                                             (hides ? " Left out of the folder until its icon is back." : " Clicking it in the folder starts the app.")) +
+                              (secure.Contains(i) ? "\n" + SecurityStays : ""),
                         Hides = hides,
                         EyeEnabled = !all,
                         EyeTip = all ? "Left out of the folder while this app is closed:\n“Hide icons of apps that are not running” is on (Settings page)."
@@ -291,14 +310,81 @@ internal partial class ManagerWindow : Window
                 }).ToList(),
             };
         }).ToList();
-        FolderList.ItemsSource = cards;
-        NoFoldersHint.Visibility = cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var reveal = _reveal ? cards.FirstOrDefault(c => c.Marked) : null;
+        // Only draw the cards anew when something on them changed: a name being typed keeps its box, the list
+        // keeps its place and a tooltip stays open. A change made in this window always redraws (_cardsForce).
+        // Anything else waits while a name is typed, and follows once its box is left (_cardsPending).
+        string cardsSignature = CardsSignature(cards, entries, size, light, arrowOff);
+        bool cardsChanged = cardsSignature != _cardsSignature || !SameObjects(FolderList.ItemsSource as List<FolderCard>, cards);
+        if (_cardsForce || (cardsChanged && !EditingName()))
+        {
+            // the flags first: taking away a box that has the focus can raise its LostFocus during the swap
+            _cardsSignature = cardsSignature;
+            _cardsForce = _cardsPending = false;
+            _editingName = null;
+            FolderList.ItemsSource = cards;
+        }
+        else _cardsPending = cardsChanged;
+        NoFoldersHint.Visibility = cfg.Folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var reveal = _reveal ? (FolderList.ItemsSource as List<FolderCard>)?.FirstOrDefault(c => c.Folder.Id == _markedId) : null;
         _reveal = false;
         BringIntoView(reveal);
 
         await UpdateBanner(entries, running, ver);
         if (ver == _version) BringIntoView(reveal);   // the banner may just have taken room from the list
+    }
+
+    /// <summary>
+    /// Everything the folder cards show, in one string: the settings that shape a folder's icon and notes, the
+    /// theme's colours a card takes when it is made, and per folder and per icon what is written or drawn.
+    /// An icon's picture counts by the size of the snapshots Windows keeps of it, so a new picture counts too.
+    /// </summary>
+    private static string CardsSignature(List<FolderCard> cards, List<TrayRegEntry> entries, int size, bool light, bool arrowOff)
+    {
+        var cfg = App.Config;
+        var s = new System.Text.StringBuilder();
+        s.Append($"{size}|{light}|{arrowOff}|{cfg.HideGrouped}|{cfg.HideClosedApps}|{cfg.FolderIconStyle}|{cfg.FolderIconColor}");
+        foreach (string key in new[] { "Accent", "AccentSoft", "PanelBg", "Edge", "InkSoft", "InkFaint" })
+            s.Append('|').Append(Themes.Brush(key));
+        foreach (var card in cards)
+        {
+            var f = card.Folder;
+            s.Append($"\n{f.Id}|{f.Name}|{f.Hidden}|{f.Icon}|{card.Marked}|{card.IconTip}|{card.HiddenNote}|{card.SecurityNote}");
+            foreach (var chip in card.Items)
+            {
+                var i = chip.Item;
+                s.Append($"\n  {i.RegKey}|{i.ExePath}|{i.Title}|{chip.ChipOpacity}|{chip.Hides}|{chip.EyeEnabled}|{chip.Tip}|")
+                 .Append(TrayRegistry.Siblings(entries, i).Sum(e => e.IconPng?.Length ?? 0));
+            }
+        }
+        return s.ToString();
+    }
+
+    /// <summary>
+    /// The cards on screen stand for these very folders and icons, in this order. Settings read anew hold new
+    /// objects: cards made for the old ones would change nothing that is saved when clicked.
+    /// </summary>
+    private static bool SameObjects(List<FolderCard>? shown, List<FolderCard> cards)
+    {
+        if (shown == null || shown.Count != cards.Count) return false;
+        for (int n = 0; n < cards.Count; n++)
+        {
+            if (!ReferenceEquals(shown[n].Folder, cards[n].Folder) || shown[n].Items.Count != cards[n].Items.Count) return false;
+            for (int k = 0; k < cards[n].Items.Count; k++)
+                if (!ReferenceEquals(shown[n].Items[k].Item, cards[n].Items[k].Item)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// A folder's name is being typed: its box has the focus in the window that is in front, or it holds text
+    /// that is not the folder's name yet (the window was left while typing). Drawing the cards anew would take
+    /// the box away, and the text and the caret with it.
+    /// </summary>
+    private bool EditingName()
+    {
+        var box = _editingName;
+        if (box == null || !box.IsLoaded) return false;
+        return (IsActive && box.IsKeyboardFocusWithin) || box.Text.Trim() != (box.DataContext as FolderCard)?.Folder.Name;
     }
 
     private void BringIntoView(FolderCard? card)
@@ -371,9 +457,11 @@ internal partial class ManagerWindow : Window
         catch { return; }
         if (ver != _version) return;
 
-        int foldersHidden = cfg.Folders.Count(f => !visibleNames.Contains(f.Name));
-        int itemsShowing = cfg.HideGrouped
-            ? cfg.AllItems.Count(i => TrayRegistry.Siblings(entries, i).Any(e => visibleKeys.Contains(e.Key)))
+        int foldersHidden = FoldersBehindArrow(cfg.Folders, visibleNames);
+        // icons that show because Windows refused to hide them are the other strip's to explain: no restart helps.
+        // Security software shows on purpose: the folder's card says so.
+        int itemsShowing = cfg.HideGrouped && App.TrayProblem == null
+            ? cfg.AllItems.Count(i => !Categorizer.IsSecuritySoftware(i) && TrayRegistry.Siblings(entries, i).Any(e => visibleKeys.Contains(e.Key)))
             : 0;
         // Explorer often applies a change by itself within a few seconds: only speak up once it clearly has not
         bool settling = Environment.TickCount64 - _lastChange < SettleMs;
@@ -382,20 +470,50 @@ internal partial class ManagerWindow : Window
             Banner.Visibility = Visibility.Collapsed;
             return;
         }
-        var parts = new List<string>();
-        if (foldersHidden > 0)
-            parts.Add(foldersHidden == 1 ? "1 folder icon is still inside the ^ hidden-icons area"
-                                         : $"{foldersHidden} folder icons are still inside the ^ hidden-icons area");
-        if (itemsShowing > 0)
-            parts.Add(itemsShowing == 1 ? "1 grouped icon is still showing in the tray"
-                                        : $"{itemsShowing} grouped icons are still showing in the tray");
-        BannerText.Text = string.Join(" and ", parts) +
-                          ". Windows has not applied the change by itself: restart Explorer (or sign out / reboot) " +
-                          "to apply it. You can also drag icons in or out of the ^ area yourself.";
+        BannerText.Text = BannerMessage(foldersHidden, itemsShowing, TrayChevron.IsHidden);
         Banner.Visibility = Visibility.Visible;
     }
 
+    /// <summary>
+    /// The folders whose icon should be in the tray and is not among the names the tray shows. A folder the user
+    /// hid has no icon on purpose. The tray shows a name cut where the folder icon's tooltip is cut.
+    /// </summary>
+    internal static int FoldersBehindArrow(IEnumerable<Folder> folders, ICollection<string> visibleNames) =>
+        folders.Count(f => !f.Hidden && !visibleNames.Contains(f.Name.Length <= TrayHost.TipMax ? f.Name : f.Name[..TrayHost.TipMax]));
+
+    /// <summary>
+    /// What the yellow banner says. Dragging the icons is the gentle way and comes first; restarting Explorer
+    /// is offered after it. With Windows' ^ arrow off there is nowhere to drag them, so only the restart helps.
+    /// </summary>
+    internal static string BannerMessage(int foldersBehind, int itemsShowing, bool arrowOff)
+    {
+        var parts = new List<string>();
+        if (foldersBehind > 0)
+            parts.Add(foldersBehind == 1 ? "1 folder icon is still inside the ^ hidden-icons area"
+                                         : $"{foldersBehind} folder icons are still inside the ^ hidden-icons area");
+        if (itemsShowing > 0)
+            parts.Add(itemsShowing == 1 ? "1 grouped icon is still showing in the tray"
+                                        : $"{itemsShowing} grouped icons are still showing in the tray");
+        return string.Join(" and ", parts) +
+               (arrowOff
+                   ? ". Windows has not applied the change by itself, and with its ^ arrow off the icons cannot be dragged there: " +
+                     "restart Explorer (the button here), or sign out and in again."
+                   : ". Windows has not applied the change by itself. You can drag icons in or out of the ^ area yourself; " +
+                     "restarting Explorer (the button here) or signing out and in again applies it too.");
+    }
+
+    /// <summary>A change made in this window: it is saved and applied, and the folder cards are drawn anew at once.</summary>
     private void Changed()
+    {
+        _cardsForce = true;
+        SaveAndShow();
+    }
+
+    /// <summary>
+    /// Saves and applies a change, and reads the lists again, now and while Explorer settles. The folder cards
+    /// are drawn anew only if something on them differs and no name is being typed (see <see cref="Reload"/>).
+    /// </summary>
+    private void SaveAndShow()
     {
         App.Instance.ConfigChanged();
         _lastChange = Environment.TickCount64;
@@ -410,13 +528,66 @@ internal partial class ManagerWindow : Window
             Reload();
         };
         _recheck.Start();
-        ReportSaveProblem();
     }
 
-    private void ReportSaveProblem()
+    /// <summary>
+    /// The strip under both pages that says what Windows refused: changes to the tray icons, the switch of its
+    /// ^ arrow, or saving the settings. Each of the three is forgotten where it is kept as soon as a later try
+    /// works, so the strip goes away by itself.
+    /// </summary>
+    private void ShowProblems()
     {
+        var said = new List<string>();
+        if (App.TrayProblem != null) said.Add(App.TrayProblem);
+        if (TrayChevron.Problem is { } arrow) said.Add(arrow);
         if (AppConfig.SaveError != null)
-            Say($"Your folders and settings could not be saved to {AppConfig.FilePath} and will be lost when the app closes: {AppConfig.SaveError}");
+            said.Add($"Your folders and settings could not be saved to {AppConfig.FilePath} and will be lost when the app closes: {AppConfig.SaveError}");
+        if (said.Count > 0) said.Add("Security software can block these changes: see “Antivirus” on the Troubleshooting page.");
+        ProblemText.Text = string.Join("\n", said);
+        ProblemStrip.Visibility = said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ProblemRetry_Click(object sender, RoutedEventArgs e)
+    {
+        // the arrow is not the way it was asked for, so what was asked for is the opposite of how it is
+        if (TrayChevron.Problem != null) SetArrow(!TrayChevron.IsHidden);
+        Changed();   // saves the settings and goes over the tray icons once more
+    }
+
+    private void ProblemPage_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.TroubleshootingUrl);
+
+    /// <summary>
+    /// The strip that says what the app found at its start. What happened to the settings file when it was
+    /// read (<see cref="AppConfig.LoadNotice"/>): an older version of the app had rewritten it, or it was
+    /// damaged or missing. And that the last run did not end the normal way and left icons hidden
+    /// (<see cref="App.StartNotice"/>). It is said once: "OK" puts it away for good.
+    /// </summary>
+    private void ShowNotice()
+    {
+        var said = new[] { AppConfig.LoadNotice, App.StartNotice }.Where(s => s != null).ToList();
+        NoticeText.Text = string.Join("\n", said);
+        NoticeStrip.Visibility = said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void NoticeOk_Click(object sender, RoutedEventArgs e)
+    {
+        AppConfig.LoadNotice = null;
+        App.StartNotice = null;
+        ShowNotice();
+    }
+
+    /// <summary>
+    /// The card at the top of the Folders page that says what the app changes in Windows and how to undo it.
+    /// It is there from the first start (settings made new) until "Got it" puts it away.
+    /// </summary>
+    private void ShowIntro() => IntroCard.Visibility = App.Config.SeenIntro ? Visibility.Collapsed : Visibility.Visible;
+
+    private void IntroOk_Click(object sender, RoutedEventArgs e)
+    {
+        App.Config.SeenIntro = true;
+        App.Config.Save();
+        ShowIntro();
+        ShowProblems();   // a save that failed is said in the strip
     }
 
     private static void Tell(TextBlock where, string? text)
@@ -443,10 +614,13 @@ internal partial class ManagerWindow : Window
         foreach (var row in rows)
         {
             var e = row.Entry;
-            // an icon lives in one folder: take it out of wherever it was
+            bool IsThis(FolderItem i) => i.RegKey == e.Key || (Same(i.ExePath, e.ExePath) && Same(i.Title, e.Title));
+            // an icon lives in one folder: take it out of wherever it was, and keep what was set for it there
+            var item = cfg.Folders.SelectMany(f => f.Items).FirstOrDefault(IsThis) ?? new FolderItem();
             foreach (var f in cfg.Folders)
-                f.Items.RemoveAll(i => i.RegKey == e.Key || (Same(i.ExePath, e.ExePath) && Same(i.Title, e.Title)));
-            folder.Items.Add(new FolderItem { RegKey = e.Key, ExePath = e.ExePath, Title = e.Title });
+                f.Items.RemoveAll(IsThis);
+            item.RegKey = e.Key; item.ExePath = e.ExePath; item.Title = e.Title;
+            folder.Items.Add(item);
         }
         IconList.SelectedItems.Clear();
         Changed();
@@ -542,10 +716,14 @@ internal partial class ManagerWindow : Window
         if ((sender as FrameworkElement)?.DataContext is not FolderCard card) return;
         card.Folder.Hidden = !card.Folder.Hidden;
         Say(card.Folder.Hidden && App.Config.Folders.All(f => f.Hidden)
-            ? "Every folder is hidden now, so nothing of Tray Folders is in the tray. To get back to this window, start Tray Folders again."
+            ? "Every folder is hidden now, so nothing of Tray Folders is in the tray. It keeps running: start Tray Folders again " +
+              "to get back to this window, or press “Exit Tray Folders” above to stop it."
             : null);
         Changed();
     }
+
+    /// <summary>The button at the top right: the same as Exit in a folder icon's menu.</summary>
+    private void Exit_Click(object sender, RoutedEventArgs e) => App.Instance.RequestExit();
 
     private void DeleteFolder_Click(object sender, RoutedEventArgs e)
     {
@@ -581,10 +759,19 @@ internal partial class ManagerWindow : Window
         if (name.Length == 0) { box.Text = card.Folder.Name; return; }
         if (name == card.Folder.Name) return;
         card.Folder.Name = name;
-        Changed();
+        // The new name is in its box already, so no redraw is forced: the box of another folder that was
+        // clicked to get here keeps what is typed into it. The cards follow as soon as no name is typed.
+        SaveAndShow();
     }
 
-    private void FolderName_LostFocus(object sender, RoutedEventArgs e) => CommitName((TextBox)sender);
+    private void FolderName_GotFocus(object sender, RoutedEventArgs e) => _editingName = (TextBox)sender;
+
+    private void FolderName_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(_editingName, sender)) _editingName = null;   // not if another name box has the focus already
+        CommitName((TextBox)sender);
+        if (_cardsPending) Reload();   // what was held back while the name was typed
+    }
 
     // ---- a folder's own icon ----
 
@@ -657,9 +844,11 @@ internal partial class ManagerWindow : Window
     private void FolderName_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
+        _editingName = null;   // clearing the focus below raises no LostFocus
         CommitName((TextBox)sender);
         Keyboard.ClearFocus();
         e.Handled = true;
+        if (_cardsPending) Reload();
     }
 
     // ---- drag icons onto a folder ----
@@ -1082,6 +1271,7 @@ internal partial class ManagerWindow : Window
         _syncing = true;
         try { ShowThemes(); }
         finally { _syncing = false; }
+        _cardsForce = true;   // the cards take the theme's colours when they are made
         if (IsLoaded) Reload();
         ShowPreview();
     }
@@ -1090,7 +1280,7 @@ internal partial class ManagerWindow : Window
     {
         App.Instance.ConfigChanged();   // saves, and puts the new colours in place
         LookChanged();
-        ReportSaveProblem();
+        ShowProblems();
     }
 
     private void Theme_Click(object sender, RoutedEventArgs e)
@@ -1202,7 +1392,7 @@ internal partial class ManagerWindow : Window
             cfg.FolderIconColor = Themes.Hex(c);
             cfg.FolderIconStyle = "color";
             App.Instance.ConfigChanged();   // saves, and draws the folder icons in the tray again
-            ReportSaveProblem();
+            ShowProblems();
             ShowFolderBg();
             Reload();                       // the folder cards show the icon
             ShowPreview();
@@ -1260,17 +1450,24 @@ internal partial class ManagerWindow : Window
     private void Chevron_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        bool hide = ChevronBox.IsChecked == true;
+        SetArrow(ChevronBox.IsChecked == true);
+    }
+
+    /// <summary>
+    /// Switch Windows' ^ arrow off or on, as asked for with the box. If Windows refuses, the setting stays as
+    /// it was, the box goes back to how the arrow really is, and the strip under the page says what happened.
+    /// </summary>
+    private void SetArrow(bool hide)
+    {
         OverflowSession.ArrowDecided();
-        if (TrayChevron.Set(hide, "asked for on the Settings page"))
+        // refused, but the arrow is that way already (switched in Windows' own settings): the setting follows all the same
+        if (TrayChevron.Set(hide, "asked for on the Settings page") || TrayChevron.IsHidden == hide)
         {
             App.Config.HideChevron = hide;
             App.Config.Save();
-            ReportSaveProblem();
         }
-        else Say("Couldn't change Windows' “Hidden icon menu” setting.");
         ShowChevron();
-        Reload();        // a hidden folder's card says where its icons are
+        Reload();        // a hidden folder's card says where its icons are; the strip says what Windows refused
         ShowPreview();
         PreviewNote.Text = TrayChevron.IsHidden ? "Windows' ^ arrow is gone from the tray; hidden icons are reached through their folders."
                                                 : "Windows' ^ arrow is in the tray, left of the icons.";
@@ -1438,7 +1635,7 @@ internal partial class ManagerWindow : Window
             ShowFolderBg();
             Reload();   // the folder cards show the icon
         }
-        ReportSaveProblem();
+        ShowProblems();
         if (choice.GroupName == "Hover") PlayDemo("open");
         else
         {
@@ -1548,6 +1745,25 @@ internal partial class ManagerWindow : Window
                                       : "The grouped icons stay in the tray, next to their folder."
                 : PreviewHint;
         }
+    }
+
+    /// <summary>
+    /// "Put all icons back now": what --restore does, without leaving the app. Every icon the app hid shows in
+    /// the tray again, "Hide grouped icons" is unticked so that they stay, and Windows' ^ arrow is switched on
+    /// if the app had it off. The folders stay as they are. The line under the button says what was done or
+    /// what Windows refused; the strip under the page says the second too.
+    /// </summary>
+    private void PutBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Config.HideChevron) OverflowSession.ArrowDecided();   // a click still under way must not switch the arrow off again
+        string said = App.RestoreAll("Put all icons back now, on the Settings page");
+        SyncOptions();   // the boxes for hiding and for the arrow follow
+        Changed();       // the lists are read again, now and once Explorer has moved the icons; the strip says what Windows refused
+        ShowPreview();
+        PreviewNote.Text = "The grouped icons stay in the tray, next to their folder.";
+        Tell(PutBackStatus, said.Replace("\n\n", " ") + " “Hide grouped icons from the tray” is unticked now" +
+                            (App.TrayProblem == null && AppConfig.SaveError == null ? ", so they stay there. Tick it to hide them again."
+                                                     : ". “Try again” below tries once more."));
     }
 
     // ---- the preview on the settings page ----
