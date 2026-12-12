@@ -105,6 +105,7 @@ internal partial class ManagerWindow : Window
     private const string DragFormat = "TrayFolders.IconRows";
     private const string FolderFormat = "TrayFolders.Folder", ChipFormat = "TrayFolders.Chip";
     private List<TrayRegEntry> _entries = new();
+    private List<string> _behindArrow = new();   // icons behind Windows' ^ arrow that are in no folder
     private string _rowsSignature = "";
     private int _version;
     private readonly bool _loading = true;
@@ -138,6 +139,7 @@ internal partial class ManagerWindow : Window
         Loaded += (_, _) => Reload();
         Activated += (_, _) =>
         {
+            ShowChevron();   // it can be changed in Windows' settings too
             // apps come and go while we are in the background
             if (Environment.TickCount64 - _lastReload > 4000) Reload();
         };
@@ -209,6 +211,7 @@ internal partial class ManagerWindow : Window
         string filter = SearchBox.Text.Trim();
 
         var rows = new List<(IconRow row, int order)>();
+        var behind = new List<string>();
         foreach (var g in entries.Where(e => !Same(e.ExePath, self))
                                  .GroupBy(e => e.ExePath.ToLowerInvariant() + "\n" + e.Title.ToLowerInvariant()))
         {
@@ -216,6 +219,9 @@ internal partial class ManagerWindow : Window
             bool isRunning = running.Contains(rep.ExePath);
             bool hasIcon = g.Any(e => placed.Contains(e.Key));
             Folder? folder = FolderFor(g, cfg);
+            // behind Windows' ^ arrow and in no folder: out of reach while that arrow is switched off
+            if (hasIcon && folder == null && g.Where(e => placed.Contains(e.Key)).All(e => e.IsPromoted != true))
+                behind.Add(Matcher.FirstLine(rep.Title));
             if (!isRunning && !showAll && folder == null) continue;
             if (filter.Length > 0 &&
                 !rep.Title.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
@@ -230,6 +236,8 @@ internal partial class ManagerWindow : Window
                 Group = hasIcon ? TrayNow : NotInTray,
             }, (hasIcon ? 0 : 4) + (folder != null ? 2 : 0) + (isRunning ? 0 : 1)));
         }
+        _behindArrow = behind.Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
+        ShowChevron();
         var sorted = rows.OrderBy(r => r.order).ThenBy(r => r.row.Title, StringComparer.CurrentCultureIgnoreCase)
                          .Select(r => r.row).ToList();
 
@@ -247,6 +255,7 @@ internal partial class ManagerWindow : Window
 
         int size = PreviewPixels();
         bool light = Gfx.TaskbarIsLight();   // the previews sit on a backdrop in the taskbar's tone
+        bool arrowOff = TrayChevron.IsHidden;
         var cards = cfg.Folders.Select(f =>
         {
             var pics = f.Items.Select(i => Gfx.PictureFor(i, entries)).ToList();
@@ -257,7 +266,8 @@ internal partial class ManagerWindow : Window
                 Preview = Preview(Gfx.FolderIcon(f, pics, size, light)),
                 IconTip = IconTip(f, size),
                 HiddenNote = "Hidden: no icon for this folder in the tray." +
-                             (cfg.HideGrouped ? " The icons in it stay out of the tray; Windows keeps them behind its ^ arrow."
+                             (cfg.HideGrouped ? arrowOff ? " The icons in it stay out of the tray, and with Windows' ^ arrow off they show nowhere."
+                                                         : " The icons in it stay out of the tray; Windows keeps them behind its ^ arrow."
                                               : " The icons in it are in the tray as usual (“Hide grouped icons from the tray” is off)."),
                 Items = f.Items.Select((i, n) =>
                 {
@@ -588,7 +598,8 @@ internal partial class ManagerWindow : Window
 
         IconAutoButton.Background = symbol == null && !file ? ChosenFill : Brushes.Transparent;
         IconAutoPreview.Source = Preview(Gfx.RenderFolderIcon(card.Items.Select(c => c.Picture).ToList(), PreviewPixels(),
-                                                               Gfx.TaskbarIsLight(), App.Config.FolderIconStyle != "plain"));
+                                                               Gfx.TaskbarIsLight(), App.Config.FolderIconStyle != "plain",
+                                                               Gfx.FolderTile(App.Config)));
         IconChoices.ItemsSource = FolderIcons.List
             .Select(i => new IconChoice { Icon = i, Fill = ReferenceEquals(i, symbol) ? ChosenFill : Brushes.Transparent }).ToList();
         IconFileButton.Background = file ? ChosenFill : Brushes.Transparent;
@@ -928,6 +939,8 @@ internal partial class ManagerWindow : Window
             HoverSeg.IsEnabled = cfg.OpenOnHover;
             HoverSeg.Opacity = cfg.OpenOnHover ? 1 : 0.5;
             ShowThemes();
+            ShowFolderBg();
+            ShowChevron();
         }
         finally { _syncing = false; }
     }
@@ -1176,6 +1189,93 @@ internal partial class ManagerWindow : Window
 
     private string? _iconBgColor;
 
+    /// <summary>
+    /// "A colour…" behind the folder icons in the taskbar: a tile in a colour is put there at once (the one used
+    /// last, else the highlight colour), and the picker opens to change it.
+    /// </summary>
+    private void FolderBgColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _syncing) return;
+        var cfg = App.Config;
+        void Use(Color c)
+        {
+            cfg.FolderIconColor = Themes.Hex(c);
+            cfg.FolderIconStyle = "color";
+            App.Instance.ConfigChanged();   // saves, and draws the folder icons in the tray again
+            ReportSaveProblem();
+            ShowFolderBg();
+            Reload();                       // the folder cards show the icon
+            ShowPreview();
+            PreviewNote.Text = "The folder's icon in the taskbar sits on a tile in your colour.";
+        }
+        if (cfg.FolderIconStyle != "color" || !Themes.IsColor(cfg.FolderIconColor))
+        {
+            Color start = Themes.IsColor(cfg.FolderIconColor) ? Themes.Parse(cfg.FolderIconColor)
+                        : TryFindResource("Accent") is SolidColorBrush accent ? Color.FromRgb(accent.Color.R, accent.Color.G, accent.Color.B)
+                        : Themes.Parse("#2F6FDE");
+            Use(start);
+        }
+        OpenPicker(IconStyleSeg, "Colour behind folder icons", Themes.Parse(cfg.FolderIconColor), Use);
+    }
+
+    /// <summary>The choice of what is behind folder icons, and the sample of the colour when it is one.</summary>
+    private void ShowFolderBg()
+    {
+        var cfg = App.Config;
+        bool was = _syncing;
+        _syncing = true;
+        try { Pick(IconStyleSeg, cfg.FolderIconStyle); }
+        finally { _syncing = was; }
+        bool own = Gfx.FolderTile(cfg) != null;
+        FolderBgFill.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
+        if (own) FolderBgFill.Background = Frozen(Themes.Parse(cfg.FolderIconColor));
+    }
+
+    // ---- Windows' ^ arrow ----
+
+    /// <summary>
+    /// The box is ticked when the arrow is off in Windows (it can be switched there too) or when this app is
+    /// asked to keep it off; the two differ while a click borrows the arrow, or after it was switched on in
+    /// Windows' settings. The note under it names the icons that sit behind the arrow without being in a
+    /// folder: those are out of reach while it is off.
+    /// </summary>
+    private void ShowChevron()
+    {
+        bool off = TrayChevron.IsHidden, ours = App.Config.HideChevron;
+        ChevronBox.IsChecked = off || ours;
+        int n = _behindArrow.Count;
+        string names = string.Join(", ", _behindArrow.Take(4)) + (n > 4 ? $" and {n - 4} more" : "");
+        string loose = n == 0 ? ""
+            : (n == 1 ? " 1 icon behind it is in no folder and " : $" {n} icons behind it are in no folder and ") +
+              (off ? "cannot be reached now: " : "could not be reached then: ") + names + ".";
+        ChevronNote.Text =
+            (off ? ours ? "The arrow is off while Tray Folders runs, and back when it exits."
+                        : "The arrow is switched off in Windows. Tray Folders leaves it that way when it exits."
+                 : ours ? "The arrow is showing right now: it was switched on in Windows, or a click needed it. Tray Folders " +
+                          "switches it off again, at its next start at the latest. Untick to keep it."
+                        : "Grouped icons sit behind this arrow while they are hidden. Without it they are reached through their " +
+                          "folders only. It comes back when Tray Folders exits.") + loose;
+    }
+
+    private void Chevron_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool hide = ChevronBox.IsChecked == true;
+        OverflowSession.ArrowDecided();
+        if (TrayChevron.Set(hide, "asked for on the Settings page"))
+        {
+            App.Config.HideChevron = hide;
+            App.Config.Save();
+            ReportSaveProblem();
+        }
+        else Say("Couldn't change Windows' “Hidden icon menu” setting.");
+        ShowChevron();
+        Reload();        // a hidden folder's card says where its icons are
+        ShowPreview();
+        PreviewNote.Text = TrayChevron.IsHidden ? "Windows' ^ arrow is gone from the tray; hidden icons are reached through their folders."
+                                                : "Windows' ^ arrow is in the tray, left of the icons.";
+    }
+
     // ---- the colour picker ----
 
     private double _hue, _sat = 1, _val = 1;   // hue 0–360, the other two 0–1
@@ -1333,7 +1433,11 @@ internal partial class ManagerWindow : Window
             default: return;
         }
         App.Instance.ConfigChanged();
-        if (choice.GroupName == "IconStyle") Reload();   // the folder cards show the icon
+        if (choice.GroupName == "IconStyle")
+        {
+            ShowFolderBg();
+            Reload();   // the folder cards show the icon
+        }
         ReportSaveProblem();
         if (choice.GroupName == "Hover") PlayDemo("open");
         else
@@ -1345,7 +1449,10 @@ internal partial class ManagerWindow : Window
                 finally { _syncing = false; }
             }
             ShowPreview();
-            PreviewNote.Text = choice.GroupName != "IconBg" ? PreviewHint
+            PreviewNote.Text = choice.GroupName == "IconStyle"
+                    ? value == "plain" ? "Nothing is behind the folder's icon in the taskbar: the icons alone, a little larger."
+                                       : "The folder's icon in the taskbar sits on a soft tile in the taskbar's tone."
+                : choice.GroupName != "IconBg" ? PreviewHint
                 : value == "none" ? "Nothing is behind the icons in the folder."
                 : "The app decides: a soft square behind each icon only where they would be hard to see.";
         }
@@ -1511,7 +1618,8 @@ internal partial class ManagerWindow : Window
             PrevClock.Text = DateTime.Now.ToString("t");
             PrevDate.Text = DateTime.Now.ToString("d");
             PrevFolderIcon.Source = Preview(Gfx.RenderFolderIcon(pics, Math.Max(16, (int)Math.Round(16 * dpi.DpiScaleX)), light,
-                                                                 cfg.FolderIconStyle != "plain"));
+                                                                 cfg.FolderIconStyle != "plain", Gfx.FolderTile(cfg)));
+            PrevChevron.Visibility = TrayChevron.IsHidden ? Visibility.Collapsed : Visibility.Visible;
             PrevLoose.ItemsSource = cfg.HideGrouped ? null : pics.Where(p => p != null).Take(4).ToList();
 
             // the folder, open above it

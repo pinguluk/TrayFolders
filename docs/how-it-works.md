@@ -109,6 +109,9 @@ fallback.
   recorded icon by window and id; `PresentKeys` adds the icons whose current window and id the app itself
   told us (`TrayChannels.IconIds`), because some apps use a new id at every start. The manager window also
   adds what UI Automation sees in the visible tray.
+- `TrayChevron.cs`: Windows' "Hidden icon menu" switch (the `^` arrow), one registry value that Explorer
+  follows at once. The app switches it off at its start and on at its exit when asked to. `OverflowSession`
+  (in `TrayAutomation.cs`) switches it on for the length of a click that has to go through the flyout.
 - `Config.cs`: the settings file and its defaults; values edited by hand are brought back into range.
 - `TrayHost.cs`, `FlyoutWindow`, `ManagerWindow`, `App`: the folder icons and the UI. While a flyout is open it
   receives raw mouse input (button presses only are looked at) so that a click anywhere else closes it; this

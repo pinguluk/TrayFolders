@@ -161,7 +161,7 @@ internal static class Themes
     }
 
     /// <summary>Black or white, whichever reads better on a colour.</summary>
-    private static Color InkOn(Color surface) =>
+    public static Color InkOn(Color surface) =>
         Contrast(Colors.White, surface) >= Contrast(Colors.Black, surface) ? Colors.White : Colors.Black;
 
     public static void Apply(AppConfig cfg)

@@ -411,12 +411,49 @@ internal sealed class OverflowSession : IDisposable
     private bool OpenIt()
     {
         var chevron = TrayAutomation.FindChevron(_tray);
-        if (chevron == null) return false;
+        if (chevron == null && TrayChevron.IsHidden)
+        {
+            // Windows' ^ arrow is switched off: nothing to press, and no way into the flyout. Switch it on for
+            // as long as this click takes; Explorer follows within a moment (about a tenth of a second).
+            if (!TrayChevron.Set(false, "to reach an icon behind it")) return false;
+            lock (Sync) _arrowBorrowed = true;
+            var sw = Stopwatch.StartNew();
+            while (chevron == null && sw.ElapsedMilliseconds < 2500)
+            {
+                Thread.Sleep(40);
+                chevron = TrayAutomation.FindChevron(_tray);
+            }
+            if (Log.On) Log.Write(chevron != null ? $"  the ^ arrow is there after {sw.ElapsedMilliseconds} ms" : "  the ^ arrow did not come up");
+        }
+        if (chevron == null) { ReturnArrow(); return false; }
         MakeInvisible();
         try { TrayAutomation.Invoke(chevron); }
-        catch { RestoreAlpha(); return false; }
+        catch { RestoreAlpha(); ReturnArrow(); return false; }
         _opened = true;
         return true;
+    }
+
+    /// <summary>Windows' ^ arrow was off and one of our clicks switched it on to get into the flyout.</summary>
+    private static bool _arrowBorrowed;
+
+    /// <summary>
+    /// The arrow was just set on purpose (the Settings page, the app's exit): a click still under way must
+    /// not switch it off again when it ends.
+    /// </summary>
+    public static void ArrowDecided()
+    {
+        lock (Sync) _arrowBorrowed = false;
+    }
+
+    /// <summary>The flyout is closed again: switch Windows' ^ arrow off again if a click of ours switched it on.</summary>
+    private static void ReturnArrow()
+    {
+        lock (Sync)
+        {
+            if (!_arrowBorrowed) return;
+            _arrowBorrowed = false;
+        }
+        TrayChevron.Set(true, "the click is over");
     }
 
     private static bool SameLayout(List<TrayButton> a, List<TrayButton> b)
@@ -467,6 +504,7 @@ internal sealed class OverflowSession : IDisposable
             while (sw.ElapsedMilliseconds < 1000 && Native.IsWindowVisible(_hwnd)) Thread.Sleep(30);
         }
         RestoreAlpha();
+        ReturnArrow();
     }
 
     // ---- closing it again -------------------------------------------------------------------------

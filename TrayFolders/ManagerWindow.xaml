@@ -760,14 +760,20 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource Heading}" Text="Folder icons in the tray"/>
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Label}" Text="Automatic icon"/>
+                            <TextBlock Style="{StaticResource Label}" Text="Background"/>
                             <StackPanel x:Name="IconStyleSeg" Orientation="Horizontal">
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="tile" Content="On a tile" Checked="Seg_Checked"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="plain" Content="Icons only" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="tile" Content="Automatic" Checked="Seg_Checked"
+                                             ToolTip="A soft tile in the taskbar's tone"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="plain" Content="None" Checked="Seg_Checked"
+                                             ToolTip="The icons alone, a little larger"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="color" Content="A colour…" Click="FolderBgColor_Click"
+                                             ToolTip="A tile in a colour you pick. Click again to change the colour."/>
                             </StackPanel>
+                            <Border x:Name="FolderBgFill" Width="22" Height="22" CornerRadius="5" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1" Visibility="Collapsed"/>
                         </StackPanel>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="A folder without an icon of its own gets one made from the icons inside it. To give a folder a symbol or a picture instead, click its icon on the Folders page."/>
+                                   Text="What is behind a folder's icon in the taskbar. A folder without an icon of its own gets one made from the icons inside it; a colour is also put behind a folder's symbol, not behind a picture. To give a folder a symbol or a picture, click its icon on the Folders page."/>
                     </StackPanel>
                 </Border>
 
@@ -787,6 +793,9 @@
                         </StackPanel>
                         <CheckBox x:Name="HideBox" Content="Hide grouped icons from the tray" Margin="0,0,0,8" Click="Option_Click"
                                   ToolTip="Moves grouped icons into Windows' own hidden-icons area so only the folder shows"/>
+                        <CheckBox x:Name="ChevronBox" Content="Hide Windows' ^ arrow (its menu of hidden icons)" Margin="0,0,0,4" Click="Chevron_Click"
+                                  ToolTip="The same switch as in Windows: Settings → Personalization → Taskbar → Other system tray icons → Hidden icon menu"/>
+                        <TextBlock x:Name="ChevronNote" Style="{StaticResource Note}" Margin="26,0,0,10"/>
                         <CheckBox x:Name="RestoreBox" Content="Put the icons back in the tray when Tray Folders exits" Margin="0,0,0,8"
                                   Click="Option_Click"
                                   ToolTip="They return to the places they had, and are grouped again at the next start"/>
@@ -845,7 +854,7 @@
                             <Border x:Name="PrevTaskbar" VerticalAlignment="Bottom" Height="40" CornerRadius="0,0,6,6">
                                 <StackPanel x:Name="PrevTray" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                                             Margin="0,0,10,0" TextElement.FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets">
-                                    <TextBlock Text="&#xE70E;" FontSize="9" Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="PrevChevron" Text="&#xE70E;" FontSize="9" Margin="0,0,11,0" VerticalAlignment="Center"/>
                                     <!-- the grouped apps' own icons, while they are not hidden from the tray -->
                                     <ItemsControl x:Name="PrevLoose" VerticalAlignment="Center" Focusable="False">
                                         <ItemsControl.ItemsPanel>

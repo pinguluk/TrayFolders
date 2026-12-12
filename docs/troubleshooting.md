@@ -71,6 +71,9 @@ does to `TrayFolders.log` in the same folder. Delete `TrayFolders.debug` and res
   look static.
 - After an Explorer restart, the occasional app does not put its tray icon back until that app is restarted.
 - Tools that force "always show all tray icons" will fight the hiding.
+- With Windows' `^` arrow hidden by the app, a click that has to go through Explorer makes the arrow show
+  for as long as that click takes (while the clicked app's menu is open, for example). Clicks that reach the
+  app directly do not.
 - Whether an app's icon is in the tray right now is put together from what Explorer says about the icon's
   recorded id, what the app itself said when it registered the icon, and what is plainly visible in the
   tray. An icon that none of these finds counts as absent although it is there: the list then says

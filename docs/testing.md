@@ -107,7 +107,7 @@ picker, icon background, live preview, the list in two parts). Again without the
   and none for two apps whose icons were plainly there (one uses a new id at every start, one keeps its
   icon on a window the listing does not find). With what the apps registered and what is visible in the
   tray added, both are found; the list then split into 29 icons in the tray and 26 not
-- **By script, 111 checks, none failing**: the pop-up's colours for every combination of window and pop-up
+- **By script, 122 checks in the end, none failing**: the pop-up's colours for every combination of window and pop-up
   theme, including colours of one's own; a theme derived from each of 216 colours keeps a text contrast of
   at least 4.5 on its panels; icon background automatic, none and a colour; hand-edited values in the
   settings file are brought back; the eye on a chip and on a folder card (the folder leaves the list given
@@ -117,9 +117,34 @@ picker, icon background, live preview, the list in two parts). Again without the
 - **Looked at**, drawn outside the screen: the Settings page with own colours, the colour picker, a hidden
   folder's card, and the four pictures in `docs/images` (which use example folders, not a real tray)
 
-Not tested from this round: all of it with a real mouse on a real screen. In particular dragging inside
-the colour picker (it sits in a pop-up that closes on a click elsewhere), the eye buttons, the theme cards,
-the preview's animations, a hidden folder in the real tray, and starting an app by clicking its faded icon.
+- **Windows' ^ arrow, in the real session**: the registry value was switched by hand first. Explorer followed
+  within one look of the test (looks were 150 ms apart) in both directions, without a restart; with the
+  arrow off it still located all 29 icons. With the app: the box on the Settings page was ticked and
+  unticked with the mouse by the user (the log shows both); started with the setting on, the app switched
+  the arrow off and the tray had no ^ button; at its exit it wrote the value back to "on". With the arrow
+  off, the way a click through Explorer gets at the flyout was run up to the click itself: arrow switched
+  on and there after about 20 ms, 18 icons read from the invisible flyout 0.5 s after the start, flyout
+  closed, arrow off again 20 ms later
+- **Folder icon background, by script**: "A colour…" puts a tile in the highlight colour there at once and
+  opens the picker; a typed colour shows in the preview, on every folder card and in the saved file; a
+  symbol sits on the tile in white on a dark colour and in black on a pale one; "None" and "Automatic" keep
+  the colour for later; hand-edited values are brought back. Icons at 16, 24 and 32 px in four colours on a
+  dark and a light taskbar strip were looked at
+- **The arrow's box, by script**: ticking and unticking it changes Windows' value, the saved setting, the
+  preview and the note; an arrow switched off in Windows itself shows as ticked without the app taking it
+  over; with the setting on while the arrow shows (switched on in Windows, or lent to a click) the box stays
+  ticked and says so
+
+Not tested from this round: all of it, except the arrow's box, with a real mouse on a real screen. In
+particular dragging inside the colour picker (it sits in a pop-up that closes on a click elsewhere), the
+eye buttons, the theme cards, the preview's animations, a hidden folder in the real tray, starting an app
+by clicking its faded icon, a coloured folder icon in the real tray, and a real click through Explorer
+while the arrow is off (every grouped app on the test machine is reached directly).
+
+Seen, and explained by the numbers rather than by a test of its own: after an exit that put the icons back,
+Windows' value was "on" but the tray had no ^ button. All 24 icons were visible then, so nothing was behind
+the arrow, and Windows shows it only when something is. With icons still hidden (the manual tests above)
+the arrow was back at once.
 
 Not tested yet from the round before, because nothing was dragged or clicked with the mouse since: the new form of
 dragging on a real screen (the copy following the pointer, in the pop-up and during a drag in the window,

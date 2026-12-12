@@ -13,6 +13,9 @@ version starts with 0, anything may still change.
 - "Your own" theme for the window and for the pop-up, made from one colour, and a colour picker for it and
   for the highlight colour (it replaces the box for typing `#RRGGBB`)
 - Icon background in the pop-up: decided by the app, none, or a colour
+- Background of the folder icons in the tray: a soft tile, none, or a tile in a colour of your own
+- "Hide Windows' ^ arrow": Windows' own menu of hidden icons is off while the app runs and back when it
+  exits. A click that has to go through that menu switches the arrow on for as long as it takes
 - A live preview on the Settings page; changing "open on hover" or "close after a click" is acted out
 - The list of tray icons has two parts, "In the tray now" and "Not in the tray now", and finds icons that
   Explorer does not report by their recorded id

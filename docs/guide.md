@@ -63,16 +63,24 @@ If you would rather not see it:
 
 The eye on a folder's card takes the folder's icon out of the tray. The icons in it stay grouped, so with
 **Hide grouped icons from the tray** on they stay out of the tray too: a place for icons you never want to
-see. Windows still shows them behind its `^` arrow. If every folder is hidden, nothing of Tray Folders is in
-the tray: start it again to get its window.
+see. Windows still shows them behind its `^` arrow, unless that is switched off too (below). If every folder
+is hidden, nothing of Tray Folders is in the tray: start it again to get its window.
 
 ### Windows' own ^ arrow
 
 The `^` arrow at the left of the tray is Windows' own menu of hidden icons, and that is where grouped icons
-live while they are hidden. Windows can switch the arrow off: Settings → Personalization → Taskbar → Other
-system tray icons → **Hidden icon menu**. Tray Folders was not tested with it off. Clicks that go to an app
-directly do not need it; the fallback through Explorer (see [How it works](how-it-works.md)) presses the
-real icon inside that menu and cannot work without it.
+live while they are hidden. **Hide Windows' ^ arrow** (Settings page, under Behaviour) switches it off. It
+is the same switch as Windows' own (Settings → Personalization → Taskbar → Other system tray icons →
+**Hidden icon menu**), and Windows follows it at once, without restarting Explorer.
+
+- Tray Folders keeps the arrow off while it runs and switches it on again when it exits: without the app
+  there are no folders, and whatever is still hidden has to be reachable. `--restore` switches it on too.
+  An arrow you switched off in Windows yourself is left as it is. Windows shows the arrow only while
+  something is behind it, so after an exit that put every icon back there is none to see.
+- Icons behind the arrow that are in no folder cannot be reached while it is off. The note under the box
+  names them.
+- A click that has to go through Explorer (see [How it works](how-it-works.md)) needs that menu. The app
+  then switches the arrow on for as long as the click takes, and off again.
 
 ## Settings
 
@@ -88,9 +96,11 @@ the right is a live preview: it shows a folder with the settings as they are, an
   colour); icon size (small to extra large); icons per row (automatic, or 1 to 8); each icon's name under
   it; whether a left click on an icon closes the folder; whether icons of apps that are not running are
   left out.
-- **Folder icons in the tray**: automatic icons on a soft tile, or the icons alone.
-- **Behaviour**: open on hover and how long the pointer has to rest first, hide grouped icons, put the icons
-  back when the app exits, start with Windows.
+- **Folder icons in the tray**: what is behind a folder's icon. Automatic (a soft tile in the taskbar's
+  tone behind icons made from the icons inside), none (the icons alone, a little larger), or a tile in a
+  colour you pick, which is also put behind a folder's symbol.
+- **Behaviour**: open on hover and how long the pointer has to rest first, hide grouped icons, hide Windows'
+  `^` arrow, put the icons back when the app exits, start with Windows.
 - **App categories** and **About**: see [Auto-group](#auto-group) and
   [Your data](#your-data-and-removing-the-app).
 

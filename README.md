@@ -37,8 +37,9 @@ see [Troubleshooting](docs/troubleshooting.md#antivirus).
 - Left, right and double clicks in a folder reach the app that owns the icon
 - **Auto-group** sorts your tray by kind of app (games, chat, cloud, hardware and so on)
 - Drag icons and folders to put them in order
-- Themes for the window and for the pop-up, or a colour of your own; icon size, names, icons per row
+- Themes for the window and for the pop-up, or colours of your own; icon size, names, icons per row
 - Icons of apps that are not running can stay, faded, or be left out; a whole folder can be hidden
+- Windows' own `^` arrow can be switched off, so that only your folders are left
 - A folder's icon is made from the icons inside, or pick one of 48 symbols or a picture of your own
 
 ## More

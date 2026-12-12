@@ -66,13 +66,13 @@ internal static class FolderIcons
     /// The folder's own icon at size×size pixels. Null when it has none, or when the symbol or the file cannot
     /// be had (a file moved away, a Windows without the symbol font): the folder then shows the icons inside.
     /// </summary>
-    public static BitmapSource? Own(string? spec, int size, bool lightTaskbar)
+    public static BitmapSource? Own(string? spec, int size, bool lightTaskbar, Color? tile = null)
     {
         if (string.IsNullOrWhiteSpace(spec) || size <= 0) return null;
         try
         {
             if (spec.StartsWith(BuiltInPrefix, StringComparison.OrdinalIgnoreCase))
-                return BuiltIn(spec) is { } symbol ? DrawSymbol(symbol, size, lightTaskbar) : null;
+                return BuiltIn(spec) is { } symbol ? DrawSymbol(symbol, size, lightTaskbar, tile) : null;
             return FromFile(spec, size) is { } picture ? Fit(picture, size) : null;
         }
         catch { return null; }
@@ -95,14 +95,19 @@ internal static class FolderIcons
         }
     }
 
-    private static BitmapSource? DrawSymbol(BuiltInIcon symbol, int size, bool lightTaskbar)
+    /// <summary>
+    /// A symbol in the taskbar's text colour, filling the icon. With <paramref name="tile"/> it sits, smaller,
+    /// on a tile in that colour, in black or white, whichever reads better on it.
+    /// </summary>
+    private static BitmapSource? DrawSymbol(BuiltInIcon symbol, int size, bool lightTaskbar, Color? tile = null)
     {
         var face = FontWith(symbol.Code);
         if (face == null) return null;
         byte ink = lightTaskbar ? (byte)0 : (byte)255;
-        var brush = new SolidColorBrush(Color.FromRgb(ink, ink, ink));
+        var brush = new SolidColorBrush(tile is { } on ? Themes.InkOn(on) : Color.FromRgb(ink, ink, ink));
         brush.Freeze();
-        var text = new FormattedText(symbol.Glyph, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush, 1.0);
+        double room = tile != null ? Math.Max(8, Math.Round(size * 0.68)) : size;   // what the symbol may take
+        var text = new FormattedText(symbol.Glyph, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, room, brush, 1.0);
         var shape = text.BuildGeometry(new Point(0, 0));
         Rect drawn = shape.Bounds;
         if (drawn.IsEmpty || drawn.Width <= 0 || drawn.Height <= 0) return null;
@@ -110,8 +115,15 @@ internal static class FolderIcons
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
+            if (tile is { } back)
+            {
+                var fill = new SolidColorBrush(back);
+                fill.Freeze();
+                double radius = size * 0.24;
+                dc.DrawRoundedRectangle(fill, new Pen(fill, 1), new Rect(0.5, 0.5, size - 1, size - 1), radius, radius);
+            }
             // centre what is actually drawn; whole pixels keep the strokes as sharp as the font drew them
-            double fit = Math.Min(1, Math.Min(size / drawn.Width, size / drawn.Height));
+            double fit = Math.Min(1, Math.Min(room / drawn.Width, room / drawn.Height));
             if (fit < 1)
             {
                 dc.PushTransform(new TranslateTransform((size - drawn.Width * fit) / 2, (size - drawn.Height * fit) / 2));

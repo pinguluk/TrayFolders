@@ -199,22 +199,37 @@ internal static class Gfx
     /// </summary>
     public static IntPtr FolderIcon(Folder folder, IReadOnlyList<ImageSource?> minis, int size, bool lightTaskbar)
     {
-        var own = FolderIcons.Own(folder.Icon, size, lightTaskbar);
+        var cfg = App.Config;
+        Color? color = FolderTile(cfg);
+        var own = FolderIcons.Own(folder.Icon, size, lightTaskbar, color);
         IntPtr icon = own != null ? CreateHIcon(own) : IntPtr.Zero;
-        return icon != IntPtr.Zero ? icon : RenderFolderIcon(minis, size, lightTaskbar, App.Config.FolderIconStyle != "plain");
+        return icon != IntPtr.Zero ? icon : RenderFolderIcon(minis, size, lightTaskbar, cfg.FolderIconStyle != "plain", color);
     }
+
+    /// <summary>The colour the user picked for the tile behind folder icons; null: the soft tile, or none.</summary>
+    public static Color? FolderTile(AppConfig cfg) =>
+        cfg.FolderIconStyle == "color" && Themes.IsColor(cfg.FolderIconColor) ? Themes.Parse(cfg.FolderIconColor) : null;
 
     /// <summary>
     /// Tray-sized folder icon: up to four member icons, on a soft tile or (<paramref name="tile"/> false)
-    /// without one, which leaves the icons more room. Caller owns the HICON.
+    /// without one, which leaves the icons more room. With <paramref name="color"/> the tile is in that
+    /// colour. Caller owns the HICON.
     /// </summary>
-    public static IntPtr RenderFolderIcon(IReadOnlyList<ImageSource?> minis, int size, bool lightTaskbar, bool tile = true)
+    public static IntPtr RenderFolderIcon(IReadOnlyList<ImageSource?> minis, int size, bool lightTaskbar, bool tile = true,
+                                          Color? color = null)
     {
         var pics = minis.Where(m => m != null).Take(4).ToList();
         double s = size;
         byte ink = lightTaskbar ? (byte)0 : (byte)255;
         var fill = new SolidColorBrush(Color.FromArgb(0x38, ink, ink, ink));
         var edge = new Pen(new SolidColorBrush(Color.FromArgb(0x70, ink, ink, ink)), 1);
+        if (color is { } own)
+        {
+            tile = true;
+            fill = new SolidColorBrush(own);
+            edge = new Pen(fill, 1);
+            ink = Themes.InkOn(own) == Colors.White ? (byte)255 : (byte)0;   // for the dots of an empty folder
+        }
         fill.Freeze(); edge.Freeze();
 
         var dv = new DrawingVisual();

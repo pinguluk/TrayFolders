@@ -44,9 +44,16 @@ public partial class App : Application
             }
             Config.HideGrouped = false;
             ApplyHiding();
+            bool arrow = Config.HideChevron;
+            if (arrow)
+            {
+                TrayChevron.Set(false, "--restore");
+                Config.HideChevron = false;
+            }
             Config.Save();
             if (!Has("--quiet"))
-                MessageBox.Show("All grouped icons are set to show in the tray again.\n\n" +
+                MessageBox.Show("All grouped icons are set to show in the tray again." +
+                                (arrow ? " Windows' ^ arrow is switched on again." : "") + "\n\n" +
                                 "They normally reappear within a few seconds. If one does not, sign out and in again.", "Tray Folders");
             Shutdown();
             return;
@@ -61,6 +68,8 @@ public partial class App : Application
 
         TrayAutomation.ResetOverflowAlpha();
         ApplyHiding();
+        // the user wants Windows' ^ arrow off while the app runs; the last exit switched it on again
+        if (Config.HideChevron && !TrayChevron.IsHidden) TrayChevron.Set(true, "the app started");
         Themes.Apply(Config);
         // Windows switched between light and dark, or got a new accent colour: follow, the folder icons too
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, ev) =>
@@ -106,6 +115,11 @@ public partial class App : Application
     {
         base.OnSessionEnding(e);
         if (_ownsMutex && Config.RestoreOnExit && !Autostart.IsEnabled) RestoreIcons("Windows is closing and the app does not start with it");
+        if (_ownsMutex && Config.HideChevron && !Autostart.IsEnabled)
+        {
+            OverflowSession.ArrowDecided();
+            TrayChevron.Set(false, "Windows is closing and the app does not start with it");
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -199,6 +213,12 @@ public partial class App : Application
         _flyout?.Close();
         _manager?.Close();
         if (Config.RestoreOnExit) RestoreIcons("the app is leaving");
+        // without the app there are no folders: whatever stays hidden has to be reachable behind Windows' ^ arrow
+        if (Config.HideChevron)
+        {
+            OverflowSession.ArrowDecided();
+            TrayChevron.Set(false, "the app is leaving");
+        }
         Shutdown();
     }
 

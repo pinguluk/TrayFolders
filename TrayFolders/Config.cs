@@ -43,6 +43,12 @@ internal sealed class AppConfig
     public bool HideGrouped { get; set; } = true;
     /// <summary>Leaving the app puts the icons it hid back in the tray; the next start hides them again.</summary>
     public bool RestoreOnExit { get; set; } = true;
+    /// <summary>
+    /// Windows' ^ arrow (its menu of hidden icons) is kept switched off while the app runs and switched on
+    /// again when it leaves. Set only when the user asked for it here; an arrow that was switched off in
+    /// Windows' own settings is left as it is.
+    /// </summary>
+    public bool HideChevron { get; set; }
     public uint NextUid { get; set; } = 100;
 
     // ---- how it looks ----
@@ -73,8 +79,13 @@ internal sealed class AppConfig
     public int Columns { get; set; }
     /// <summary>Show each icon's name under it in the pop-up.</summary>
     public bool ShowNames { get; set; }
-    /// <summary>A folder icon made from the icons inside: "tile" puts them on a soft tile, "plain" leaves the tile out.</summary>
+    /// <summary>
+    /// What is behind a folder's icon in the tray: "tile" a soft tile in the taskbar's tone (for icons made from
+    /// the icons inside), "plain" nothing, "color" a tile in <see cref="FolderIconColor"/> (also behind a symbol).
+    /// </summary>
     public string FolderIconStyle { get; set; } = "tile";
+    /// <summary>The tile's colour for the style "color", as "#RRGGBB". Kept when another style is chosen.</summary>
+    public string FolderIconColor { get; set; } = "";
 
     // ---- how it behaves ----
     /// <summary>How long the pointer has to rest on a folder icon before it opens (open on hover).</summary>
@@ -126,7 +137,8 @@ internal sealed class AppConfig
         if (IconBackground != "none" && !Themes.IsColor(IconBackground)) IconBackground = "";
         IconSize = new[] { 16, 20, 24, 32 }.OrderBy(s => Math.Abs(s - IconSize)).First();
         Columns = Math.Clamp(Columns, 0, 8);
-        if (FolderIconStyle != "plain") FolderIconStyle = "tile";
+        if (!Themes.IsColor(FolderIconColor)) FolderIconColor = "";
+        if (FolderIconStyle == "color" ? FolderIconColor == "" : FolderIconStyle != "plain") FolderIconStyle = "tile";
         HoverDelayMs = Math.Clamp(HoverDelayMs, 0, 2000);
         Folders ??= new();
         LearnedNames ??= new();
