@@ -194,42 +194,81 @@ Check "new settings are written to the file" ($json -match '"Theme":"system"' -a
 
 # ---------- C. themes: every brush there, text readable ----------
 "== C. themes"
-function Lum($col) { $f = { param($v) $s = $v / 255.0; if ($s -le 0.03928) { $s / 12.92 } else { [Math]::Pow(($s + 0.055) / 1.055, 2.4) } }
-  0.2126 * (& $f $col.R) + 0.7152 * (& $f $col.G) + 0.0722 * (& $f $col.B) }
+$linear = foreach ($v in 0..255) { $s = $v / 255.0; if ($s -le 0.03928) { $s / 12.92 } else { [Math]::Pow(($s + 0.055) / 1.055, 2.4) } }
+function Lum($col) { 0.2126 * $linear[$col.R] + 0.7152 * $linear[$col.G] + 0.0722 * $linear[$col.B] }
 function Over($top, $under) { $a = $top.A / 255.0   # a see-through colour as it looks on what is under it
   [System.Windows.Media.Color]::FromRgb([byte]($top.R * $a + $under.R * (1 - $a)), [byte]($top.G * $a + $under.G * (1 - $a)), [byte]($top.B * $a + $under.B * (1 - $a))) }
 function Ratio($a, $b) { $la = Lum $a; $lb = Lum $b; ([Math]::Max($la, $lb) + 0.05) / ([Math]::Min($la, $lb) + 0.05) }
-$keys = 'WinBg', 'PanelBg', 'SunkenBg', 'Edge', 'Ink', 'InkSoft', 'InkFaint', 'Accent', 'AccentInk', 'AccentSoft', 'AccentSoftInk', 'ChosenFill', 'ControlBg', 'ControlEdge',
-        'HoverTint', 'PressTint', 'ScrollThumb', 'IconBackdrop', 'WarnBg', 'WarnEdge', 'WarnInk', 'StatusInk', 'FlyBg', 'FlyEdge', 'FlyInk', 'FlyInkSoft', 'FlyStatus', 'TileHover', 'TilePressed', 'TileBackdrop'
+$keys = 'WinBg', 'PanelBg', 'SunkenBg', 'Edge', 'Ink', 'InkSoft', 'InkFaint', 'Accent', 'AccentInk', 'AccentHover', 'AccentPress', 'AccentText', 'AccentSoft', 'AccentSoftInk',
+        'ChosenFill', 'ControlBg', 'ControlEdge', 'ControlHover', 'ControlPress', 'HoverTint', 'PressTint', 'ScrollThumb', 'IconBackdrop', 'WarnBg', 'WarnEdge', 'WarnInk', 'StatusInk',
+        'FlyBg', 'FlyEdge', 'FlyInk', 'FlyInkSoft', 'FlyStatus', 'TileHover', 'TilePressed', 'TileBackdrop'
 $apply = M $themesT 'Apply'
 $themeList = $themesT.GetField('List', $BF).GetValue($null)
 $accents = @('') + @($themesT.GetField('Accents', $BF).GetValue($null) | ForEach-Object { $_.Item2 }) + @('#FFFFFF', '#000000', '#FFFF00')
-$worst = @{}; $missing = @()
+$black = [System.Windows.Media.Colors]::Black; $white = [System.Windows.Media.Colors]::White
+# Every colour text is drawn in, on every surface it is drawn on, in the theme in use: the plain surfaces and the same
+# under the pointer and pressed (the tints are see-through, so they are measured as they look on the surface). The
+# pop-up is a little see-through itself: it is measured over a black and over a white desktop. 4.5 for all text; 7
+# for ordinary text on the plain surfaces of the built-in themes; 3 for the highlight colour next to a panel.
+function Text-Pairs([bool]$builtIn) {
+  $c = @{}; foreach ($k in $keys) { $c[$k] = (Brush $k).Color }
+  function Touched($name, $s) { [ordered]@{ $name = $s; "$name under the pointer" = (Over $c['HoverTint'] $s); "$name pressed" = (Over $c['PressTint'] $s) } }
+  $on = [ordered]@{ 'the window' = $c['WinBg'] }
+  foreach ($t in (Touched 'a panel' $c['PanelBg']), (Touched 'a sunken part' $c['SunkenBg']), (Touched 'a box or button' $c['ControlBg']),
+                 (Touched 'the chosen row' $c['ChosenFill']), (Touched 'a marked folder' $c['AccentSoft'])) { foreach ($k in $t.Keys) { $on[$k] = $t[$k] } }
+  foreach ($s in $on.Keys) {
+    , @('text', $s, $c['Ink'], $on[$s], $(if ($builtIn -and $s -in 'the window', 'a panel', 'a box or button') { 7 } else { 4.5 }))
+    , @('quieter text', $s, $c['InkSoft'], $on[$s], 4.5)
+  }
+  , @('text', 'a button under the pointer', $c['Ink'], $c['ControlHover'], 4.5); , @('text', 'a button pressed', $c['Ink'], $c['ControlPress'], 4.5)
+  foreach ($s in 'Accent', 'AccentHover', 'AccentPress') { , @('text on the highlight colour', $s, $c['AccentInk'], $c[$s], 4.5) }
+  , @('highlight colour next to a panel', 'a panel', $c['Accent'], $c['PanelBg'], 3)
+  foreach ($s in 'a panel', 'a panel under the pointer', 'a panel pressed', 'a sunken part', 'a sunken part under the pointer', 'a sunken part pressed',
+                 'a marked folder', 'a marked folder under the pointer', 'a marked folder pressed') { , @('highlight colour as a sign', $s, $c['AccentText'], $on[$s], 4.5) }
+  , @('a folder name on its badge', 'the badge', $c['AccentSoftInk'], $c['AccentSoft'], 4.5)
+  , @('text in a yellow strip', 'the strip', $c['WarnInk'], $c['WarnBg'], 7)
+  , @('status line', 'the window', $c['StatusInk'], $c['WinBg'], 4.5)
+  foreach ($desk in @(@('a black desktop', $black), @('a white desktop', $white))) {
+    $fly = Over $c['FlyBg'] $desk[1]
+    , @('pop-up text', "the pop-up over $($desk[0])", $c['FlyInk'], $fly, $(if ($builtIn) { 7 } else { 4.5 }))
+    , @('pop-up text', "a tile under the pointer over $($desk[0])", $c['FlyInk'], (Over $c['TileHover'] $fly), 4.5)
+    foreach ($s in @(@("the pop-up over $($desk[0])", $fly), @("a tile under the pointer over $($desk[0])", (Over $c['TileHover'] $fly)), @("a tile pressed over $($desk[0])", (Over $c['TilePressed'] $fly)))) {
+      , @('pop-up quieter text', $s[0], $c['FlyInkSoft'], $s[1], 4.5)
+    }
+    , @('pop-up status line', "the pop-up over $($desk[0])", $c['FlyStatus'], $fly, 4.5)
+  }
+}
+$worst = [ordered]@{}; $script:pairFails = 0
+function Measure-Look($label, [bool]$builtIn) {
+  foreach ($p in (Text-Pairs $builtIn)) {
+    $r = Ratio $p[2] $p[3]
+    if ($r -lt $p[4]) { $script:pairFails++; if ($script:pairFails -le 40) { "      below: {0} on {1}, {2}: {3:N2}, wanted {4}" -f $p[0], $p[1], $label, $r, $p[4] } }
+    $k = "$($p[0]) ($($p[4]))"
+    if (-not $worst.Contains($k) -or $r -lt $worst[$k][0]) { $worst[$k] = @($r, "$label, on $($p[1])") }
+  }
+}
+$missing = @(); $looks = 0
 foreach ($t in $themeList) {
   foreach ($acc in $accents) {
     $cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = $t.Key; $cfg.Accent = $acc
-    Call $apply $null @($cfg) | Out-Null
+    Call $apply $null @($cfg) | Out-Null; $looks++
     foreach ($k in $keys) { if (-not (Brush $k)) { $missing += "$($t.Key):$k" } }
-    $panel = (Brush 'PanelBg').Color; $win = (Brush 'WinBg').Color; $fly = Over (Brush 'FlyBg').Color ([System.Windows.Media.Color]::FromRgb(0x20, 0x20, 0x20))
-    $pairs = [ordered]@{
-      'text on panel' = @((Brush 'Ink').Color, $panel, 7); 'text on window' = @((Brush 'Ink').Color, $win, 7)
-      'soft text on panel' = @((Brush 'InkSoft').Color, $panel, 4.5); 'soft text on window' = @((Brush 'InkSoft').Color, $win, 4.5)
-      'text on accent' = @((Brush 'AccentInk').Color, (Brush 'Accent').Color, 4.5); 'accent on panel' = @((Brush 'Accent').Color, $panel, 3)
-      'badge text' = @((Brush 'AccentSoftInk').Color, (Brush 'AccentSoft').Color, 4.5); 'text on marked card' = @((Brush 'Ink').Color, (Brush 'AccentSoft').Color, 4.5); 'text on chosen row' = @((Brush 'Ink').Color, (Brush 'ChosenFill').Color, 4.5)
-      'text on control' = @((Brush 'Ink').Color, (Brush 'ControlBg').Color, 7); 'banner text' = @((Brush 'WarnInk').Color, (Brush 'WarnBg').Color, 7)
-      'status text' = @((Brush 'StatusInk').Color, $win, 4.5); 'pop-up text' = @((Brush 'FlyInk').Color, $fly, 7); 'pop-up status' = @((Brush 'FlyStatus').Color, $fly, 4.5)
-      'pop-up soft text' = @((Brush 'FlyInkSoft').Color, $fly, 4.5)
-    }
-    foreach ($p in $pairs.Keys) {
-      $r = Ratio $pairs[$p][0] $pairs[$p][1]
-      if ($r -lt $pairs[$p][2]) { $script:fails++; "FAIL  theme $($t.Key), accent '$acc': $p has contrast {0:N2}, wanted {1}" -f $r, $pairs[$p][2] }
-      if (-not $worst.ContainsKey($p) -or $r -lt $worst[$p][0]) { $worst[$p] = @($r, "$($t.Key) '$acc'") }
-    }
+    Measure-Look "theme $($t.Key), highlight '$acc'" $true
   }
 }
 Check "all $($keys.Count) colours exist in all $($themeList.Count) themes (missing: $($missing -join ' '))" ($missing.Count -eq 0)
-"      lowest contrast found per pair, over $($themeList.Count) themes x $($accents.Count) highlight colours:"
-foreach ($p in $worst.Keys | Sort-Object) { "        {0,-20} {1,5:N2}  ({2})" -f $p, $worst[$p][0], $worst[$p][1] }
+# a window colour of one's own: a light one, mid tones (the hardest for text) and a dark one, with every highlight colour
+$ownSamples = '#E8D5B5', '#808080', '#767676', '#C0392B', '#1E2A38'
+foreach ($own in $ownSamples) {
+  foreach ($acc in $accents) {
+    $cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = 'custom'; $cfg.ThemeColor = $own; $cfg.Accent = $acc
+    Call $apply $null @($cfg) | Out-Null; $looks++
+    Measure-Look "own colour $own, highlight '$acc'" $false
+  }
+}
+Check "every text colour on every surface it is drawn on, also under the pointer and pressed, over $looks looks ($($themeList.Count) themes and $($ownSamples.Count) colours of one's own, each with $($accents.Count) highlight colours): $($script:pairFails) below what it needs" ($script:pairFails -eq 0)
+"      lowest contrast found, by kind of text (what it needs):"
+foreach ($k in $worst.Keys) { "        {0,-45} {1,5:N2}  ({2})" -f $k, $worst[$k][0], $worst[$k][1] }
 
 $flyColor = M $themesT 'FlyColor'
 $taskbarTones = '#F7F3F3F6', '#F5202028'
@@ -237,32 +276,23 @@ $f1 = "$(Call $flyColor $null @('forest', '', $null, $null))"; $f2 = "$(Call $fl
 $f5 = "$(Call $flyColor $null @('custom', '', '#204060', $null))"; $f6 = "$(Call $flyColor $null @('forest', 'custom', $null, '#FFE0D0'))"; $f7 = "$(Call $flyColor $null @('forest', 'custom', $null, ''))"
 Check "pop-up colour with colours of one's own: window's own colour carries over ($f5), the pop-up's own wins ($f6), 'own' without a colour falls back to the window's ($f7)" `
   ($f5 -eq '#F5204060' -and $f6 -eq '#F7FFE0D0' -and $f7 -eq '#F217221B')
-# a theme made from one colour: text must stay readable whatever the colour
-$fromColor = M $themesT 'FromColor'; $worstInk = 99; $worstAt = ''; $worstWin = 99; $worstWinAt = ''; $n = 0
-foreach ($r in 0, 51, 102, 153, 204, 255) { foreach ($g in 0, 51, 102, 153, 204, 255) { foreach ($b in 0, 51, 102, 153, 204, 255) {
-  $t = Call $fromColor $null @([System.Windows.Media.Color]::FromRgb($r, $g, $b)); $n++
-  $cv = [System.Windows.Media.ColorConverter]
-  $ink = $cv::ConvertFromString($t.Ink); $panel = $cv::ConvertFromString($t.Panel); $window = $cv::ConvertFromString($t.Window)
-  $c1 = Ratio $ink $panel; $c2 = Ratio $ink $window
-  if ($c1 -lt $worstInk) { $worstInk = $c1; $worstAt = $t.Window }
-  if ($c2 -lt $worstWin) { $worstWin = $c2; $worstWinAt = $t.Window }
+# a window theme made from one colour, and a pop-up colour of one's own: every text stays readable whatever the colour
+$steps = 0, 51, 102, 153, 204, 255
+function Lowest { $k = @($worst.Keys | Sort-Object { $worst[$_][0] })[0]; "{0:N2} ({1}, {2})" -f $worst[$k][0], $k, $worst[$k][1] }
+$worst = [ordered]@{}; $script:pairFails = 0; $n = 0
+foreach ($r in $steps) { foreach ($g in $steps) { foreach ($b in $steps) {
+  $cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = 'custom'; $cfg.ThemeColor = '#{0:X2}{1:X2}{2:X2}' -f $r, $g, $b
+  Call $apply $null @($cfg) | Out-Null; $n++
+  Measure-Look "own colour $($cfg.ThemeColor)" $false
 } } }
-Check ("a theme from any of $n colours: text on its panels has contrast {0:N2} at worst (window $worstAt), on the window itself {1:N2} (window $worstWinAt)" -f $worstInk, $worstWin) ($worstInk -ge 4.5 -and $worstWin -ge 4.3)
-# a pop-up colour of one's own: its text, the quieter text and the status line stay readable whatever the colour,
-# over a dark and over a light taskbar (the pop-up is a little see-through)
-$underDark = [System.Windows.Media.Color]::FromRgb(0x20, 0x20, 0x20); $underLight = [System.Windows.Media.Color]::FromRgb(0xF0, 0xF0, 0xF0)
-$flyWorst = [ordered]@{ 'FlyInk' = @(99, ''); 'FlyInkSoft' = @(99, ''); 'FlyStatus' = @(99, '') }
+Check "a window theme made from any of $n colours (its pop-up takes the colour too): every text $($script:pairFails) times below what it needs; lowest $(Lowest)" ($script:pairFails -eq 0)
+$worst = [ordered]@{}; $script:pairFails = 0; $n = 0
 $cfg = [Activator]::CreateInstance($cfgT); $cfg.FlyoutTheme = 'custom'
-foreach ($r in 0, 51, 102, 153, 204, 255) { foreach ($g in 0, 51, 102, 153, 204, 255) { foreach ($b in 0, 51, 102, 153, 204, 255) {
-  $cfg.FlyoutColor = '#{0:X2}{1:X2}{2:X2}' -f $r, $g, $b; Call $apply $null @($cfg) | Out-Null
-  foreach ($under in $underDark, $underLight) {
-    $bg = Over (Brush 'FlyBg').Color $under
-    foreach ($k in @($flyWorst.Keys)) { $c1 = Ratio (Brush $k).Color $bg; if ($c1 -lt $flyWorst[$k][0]) { $flyWorst[$k] = @($c1, $cfg.FlyoutColor) } }
-  }
+foreach ($r in $steps) { foreach ($g in $steps) { foreach ($b in $steps) {
+  $cfg.FlyoutColor = '#{0:X2}{1:X2}{2:X2}' -f $r, $g, $b; Call $apply $null @($cfg) | Out-Null; $n++
+  Measure-Look "own pop-up colour $($cfg.FlyoutColor)" $false
 } } }
-Check ("a pop-up colour of one's own, any of 216, over a dark or a light taskbar: text has contrast {0:N2} at worst ({1}), the quieter text {2:N2} ({3}), the status line {4:N2} ({5})" -f `
-    $flyWorst['FlyInk'][0], $flyWorst['FlyInk'][1], $flyWorst['FlyInkSoft'][0], $flyWorst['FlyInkSoft'][1], $flyWorst['FlyStatus'][0], $flyWorst['FlyStatus'][1]) `
-  ($flyWorst['FlyInk'][0] -ge 4.3 -and $flyWorst['FlyInkSoft'][0] -ge 4.0 -and $flyWorst['FlyStatus'][0] -ge 4.0)
+Check "a pop-up colour of one's own, any of $n, over a black or a white desktop: every text $($script:pairFails) times below what it needs; lowest $(Lowest)" ($script:pairFails -eq 0)
 $cfg.FlyoutColor = '#4CAF50'; Call $apply $null @($cfg) | Out-Null
 Check "a mid green pop-up of one's own (#4CAF50): text $((Brush 'FlyInk').Color), quieter text $((Brush 'FlyInkSoft').Color), status $((Brush 'FlyStatus').Color)" ("$((Brush 'FlyInk').Color)" -eq '#FF000000')
 $cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = 'custom'; $cfg.ThemeColor = '#16324F'; $cfg.FlyoutTheme = 'custom'; $cfg.FlyoutColor = '#FFE9D6'; $cfg.IconBackground = '#C0FFEE'
@@ -1960,6 +1990,131 @@ try {
     ($lines.Count -eq 2 -and $lines[0] -match '^  chat\.exe was started \d+ ms ago: not starting it again$' -and $lines[1] -match '^  CHAT\.EXE was started \d+ ms ago: not starting it again$')
 }
 finally { $startF.SetValue($null, $null); $logF.SetValue($null, $null); $startedD.Clear() }
+
+# ---------- P. text as it is drawn ----------
+"== P. text as drawn"
+# The window and the pop-up are drawn outside the screen in every theme and in colours of one's own, and every text in
+# them is measured as it comes out. Each is drawn three times: without the text; with the box of each text filled in the
+# text's own colour (so anything faded around it counts as it does on screen); and filled in a colour no theme has, which
+# tells the texts in view from those scrolled away or covered. A text is measured at three places across it.
+$mark = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(0xFF, 0x00, 0xFF)); $mark.Freeze()
+function Snap($visual, [double]$w, [double]$h, $backdrop) {
+  $bmp = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int][Math]::Ceiling($w), [int][Math]::Ceiling($h), 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+  if ($backdrop) {
+    $dv = [System.Windows.Media.DrawingVisual]::new(); $dc = $dv.RenderOpen()
+    $dc.DrawRectangle($backdrop, $null, [System.Windows.Rect]::new(0, 0, $w, $h)); $dc.Close(); $bmp.Render($dv)
+  }
+  $bmp.Render($visual)
+  $px = [byte[]]::new($bmp.PixelWidth * $bmp.PixelHeight * 4); $bmp.CopyPixels($px, $bmp.PixelWidth * 4, 0)
+  @{ W = $bmp.PixelWidth; H = $bmp.PixelHeight; Px = $px; Bmp = $bmp }
+}
+function Px-At($s, [int]$x, [int]$y) { $i = ($y * $s.W + $x) * 4; [System.Windows.Media.Color]::FromRgb($s.Px[$i + 2], $s.Px[$i + 1], $s.Px[$i]) }
+$tbT = [System.Windows.Controls.TextBlock]; $boxT = [System.Windows.Controls.TextBox]
+function Texts($root) {
+  @(Find-All $root $tbT) + @(Find-All $root $boxT) | Where-Object {
+    $_.IsVisible -and $_.ActualWidth -gt 0 -and $_.ActualHeight -gt 0 -and "$($_.Text)".Trim().Length -gt 0 -and
+    $_.Foreground -is [System.Windows.Media.SolidColorBrush] -and $_.Foreground.Color.A -gt 0 }
+}
+$script:textWorst = @(99, ''); $script:textFails = 0; $script:textsMeasured = 0; $script:textsAway = 0
+function Measure-Texts($root, [double]$w, [double]$h, $backdrop, $label) {
+  $root.UpdateLayout()
+  $texts = @(Texts $root); $was = @($texts | ForEach-Object { $_.Visibility })
+  $vis = [System.Windows.UIElement]::VisibilityProperty
+  for ($i = 0; $i -lt $texts.Count; $i++) {
+    if ($texts[$i] -is $tbT) { $texts[$i].SetCurrentValue($vis, [System.Windows.Visibility]::Hidden) } else { $texts[$i].Foreground = [System.Windows.Media.Brushes]::Transparent }
+  }
+  $root.UpdateLayout(); $bare = Snap $root $w $h $backdrop
+  for ($i = 0; $i -lt $texts.Count; $i++) {
+    $t = $texts[$i]
+    if ($t -is $tbT) { $t.SetCurrentValue($vis, $was[$i]) } else { $t.ClearValue([System.Windows.Controls.Control]::ForegroundProperty) }
+    $t.Background = $t.Foreground
+  }
+  $root.UpdateLayout(); $inked = Snap $root $w $h $backdrop
+  foreach ($t in $texts) { $t.Background = $mark }
+  $marked = Snap $root $w $h $backdrop
+  foreach ($t in $texts) { $t.ClearValue($(if ($t -is $tbT) { [System.Windows.Controls.TextBlock]::BackgroundProperty } else { [System.Windows.Controls.Control]::BackgroundProperty })) }
+  $script:lastSnaps = @($bare, $inked, $root)
+  foreach ($t in $texts) {
+    $b = $t.TransformToAncestor($root).TransformBounds([System.Windows.Rect]::new(0, 0, $t.ActualWidth, $t.ActualHeight))
+    $y = [int][Math]::Floor($b.Top + $b.Height / 2); $low = $null; $at = ''
+    foreach ($f in 0.2, 0.5, 0.8) {
+      $x = [int][Math]::Floor($b.Left + $b.Width * $f)
+      if ($x -lt 0 -or $y -lt 0 -or $x -ge $bare.W -or $y -ge $bare.H) { continue }
+      $bg = Px-At $bare $x $y
+      if ((Px-At $marked $x $y) -eq $bg) { continue }   # nothing of this text is in view here
+      $fg = Px-At $inked $x $y; $r = Ratio $fg $bg
+      if ($null -eq $low -or $r -lt $low) { $low = $r; $at = "$fg on $bg" }
+    }
+    if ($null -eq $low) { $script:textsAway++; continue }
+    $script:textsMeasured++
+    $what = "$($t.Text)".Trim(); if ($what.Length -gt 24) { $what = $what.Substring(0, 24) + '…' }
+    if ($low -lt 4.5) { $script:textFails++; if ($script:textFails -le 40) { "      below: '{0}' {1:N2} ({2}), {3}" -f $what, $low, $at, $label } }
+    if ($low -lt $script:textWorst[0]) { $script:textWorst = @($low, "'$what' $at, $label") }
+  }
+}
+# what the last drawing shows at the middle of one text: its colour as drawn, on what is behind it
+function Seen($t) { $s = $script:lastSnaps; $b = $t.TransformToAncestor($s[2]).TransformBounds([System.Windows.Rect]::new(0, 0, $t.ActualWidth, $t.ActualHeight))
+  $x = [int][Math]::Floor($b.Left + $b.Width / 2); $y = [int][Math]::Floor($b.Top + $b.Height / 2); "$(Px-At $s[1] $x $y) on $(Px-At $s[0] $x $y)" }
+
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false; $cfg.ShowNames = $true
+$pA = New-Folder $cfg 'Desktop tools' '' 0 4
+$pB = New-Folder $cfg 'Closed apps' '' 4 3 -FakePaths       # their apps are not running: faded icons, quieter names
+$pC = New-Folder $cfg 'Hidden' 'builtin:games' 7 2; $pC.Hidden = $true
+$pFly = Closed-Folder $cfg @('run', 'off', 'run', 'off', 'run'); [void]$cfg.Folders.Remove($pFly)
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$win = [Activator]::CreateInstance($mgrT)
+$win.WindowStartupLocation = 'Manual'; $win.Left = -30000; $win.Top = -30000; $win.Height = 1280
+$win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.WindowStyle = 'ToolWindow'
+$iconPop = $win.FindName('IconPopup'); $iconBody = $iconPop.Child; $iconPop.Child = $null
+$colorPop = $win.FindName('ColorPopup'); $colorBody = $colorPop.Child; $colorPop.Child = $null
+$win.Show(); Pump 2000
+$flyP = [Activator]::CreateInstance($flyT)
+$cardT = T 'FolderCard'; $inf = [System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)
+function Lay($el) { $el.Measure($inf); $el.Arrange([System.Windows.Rect]::new($el.DesiredSize)); $el.UpdateLayout() }
+$pLooks = @($themeList | ForEach-Object { @{ Theme = $_.Key; Color = ''; Label = "theme $($_.Key)" } }) +
+          @('#E8D5B5', '#808080', '#1E2A38' | ForEach-Object { @{ Theme = 'custom'; Color = $_; Label = "own colour $_" } })
+$checkedMethod = $false
+foreach ($l in $pLooks) {
+  $cfg.Theme = $l.Theme; $cfg.ThemeColor = $l.Color; Call $apply $null @($cfg) | Out-Null; Call $look $win @() | Out-Null
+  # the Folders page: a row chosen, a folder marked, one hidden, the chips of apps that are not running
+  Call $select $win @($pB, $false) | Out-Null; Pump 1200
+  $list = $win.FindName('IconList'); if ($list.Items.Count -gt 0) { $list.SelectedIndex = 0 }; Pump 150
+  Measure-Texts $win $win.ActualWidth $win.ActualHeight $null "$($l.Label), Folders page"
+  if (-not $checkedMethod) {
+    $checkedMethod = $true; $heading = @(Find-All $win $tbT | Where-Object Text -eq 'Your folders')[0]
+    $want = "$((Brush 'Ink').Color) on $((Brush 'WinBg').Color)"
+    Check "how texts are measured, tried on the heading 'Your folders' in $($l.Label): drawn as $(Seen $heading), the theme's text on its window colour is $want" ((Seen $heading) -eq $want)
+  }
+  # the icon picker of a folder, drawn by itself
+  $iconButton = @(Find-All $win.FindName('FolderList') ([System.Windows.Controls.Button])) | Where-Object { $cardT.IsInstanceOfType($_.DataContext) -and $_.Content -is [System.Windows.Controls.StackPanel] } | Select-Object -First 1
+  Raise0 $iconButton; Lay $iconBody
+  Measure-Texts $iconBody $iconBody.DesiredSize.Width $iconBody.DesiredSize.Height (Brush 'WinBg') "$($l.Label), icon picker"
+  $iconPop.IsOpen = $false
+  # the Settings page from top to bottom, with a button, a row of choices and a box switched off
+  Call $select $win @($null, $true) | Out-Null; Pump 600
+  $off = @('UpdateButton', 'HoverSeg', 'AutostartBox' | ForEach-Object { $win.FindName($_) }); foreach ($o in $off) { $o.IsEnabled = $false }
+  $scroll = $win.FindName('SettingsScroll'); $at = 0.0
+  while ($true) {
+    $scroll.ScrollToVerticalOffset($at); $win.UpdateLayout()
+    Measure-Texts $win $win.ActualWidth $win.ActualHeight $null "$($l.Label), Settings page from $([int]$at)"
+    if ($at -ge $scroll.ScrollableHeight) { break }
+    $at = [Math]::Min($scroll.ScrollableHeight, $at + $scroll.ViewportHeight * 0.8)
+  }
+  $scroll.ScrollToVerticalOffset(0); foreach ($o in $off) { $o.IsEnabled = $true }
+  # the colour picker, opened by the last highlight colour (nothing is changed by opening it), drawn by itself
+  Raise0 (@(Find-Buttons $win.FindName('AccentChoices')) | Where-Object { $_.DataContext.Hex -eq 'pick' })
+  Lay $colorBody
+  Measure-Texts $colorBody $colorBody.DesiredSize.Width $colorBody.DesiredSize.Height (Brush 'WinBg') "$($l.Label), colour picker"
+  $colorPop.IsOpen = $false
+  # the folder pop-up, with names, two of its apps not running; over a black and over a white desktop
+  Call $fill $flyP @($pFly, $entries, $upSet) | Out-Null; $card = $flyP.Content; Lay $card
+  foreach ($desk in @(@('black', [System.Windows.Media.Brushes]::Black), @('white', [System.Windows.Media.Brushes]::White))) {
+    Measure-Texts $card $card.DesiredSize.Width $card.DesiredSize.Height $desk[1] "$($l.Label), pop-up over a $($desk[0]) desktop"
+  }
+}
+Check ("every text in the window (both pages, the icon picker, the colour picker) and in the pop-up, as drawn in {0} looks: {1} measured ({2} out of view), {3} below 4.5; lowest {4:N2}: {5}" -f `
+    $pLooks.Count, $script:textsMeasured, $script:textsAway, $script:textFails, $script:textWorst[0], $script:textWorst[1]) ($script:textFails -eq 0 -and $script:textsMeasured -gt 100 * $pLooks.Count)
+$flyP.Close(); $win.Close()
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)

@@ -4,13 +4,14 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 255 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 258 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
 - **B** settings values: the defaults, and values edited by hand brought back into range
-- **C** themes: every colour is there in every theme, and text keeps its contrast over every theme, every
-  highlight colour and colours of one's own
+- **C** themes: every colour is there in every theme, and every text colour keeps its contrast on every
+  surface it is drawn on, also under the pointer and pressed, over every theme, every highlight colour and
+  colours of one's own
 - **D** folder icons in the tray, with and without their tile, on a dark and a light taskbar
 - **E** the folder pop-up: its size and layout, reordering by dragging, icons of apps that are not running,
   where it opens
@@ -34,6 +35,9 @@ buttons and boxes the way a click would, and compares what comes out. It reports
 - **O** a closed app is started once: another start of it within five seconds does nothing, while a later
   one, one after a click reached its icon, and one after a start that failed go through. Nothing is started:
   the starts are only counted
+- **P** text as drawn: the window (both pages, the icon picker, the colour picker) and the pop-up are drawn
+  in every theme and in three colours of one's own, and every text in view is measured against what is
+  drawn behind it, with anything faded around it counted as it shows
 
 Build first, then run it from the repository's folder:
 

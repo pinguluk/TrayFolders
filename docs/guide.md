@@ -65,7 +65,7 @@ Each folder has a card on the Folders page, with from left to right:
   icon in the tray
 - the eye: takes the folder's icon out of the tray (see [Hiding a folder](#hiding-a-folder))
 - **Add selected icons**: puts the icons selected in the list on the left into this folder. It says how many
-  are selected, and is greyed out when none are
+  are selected, and cannot be pressed when none are (it has no edge then, and quieter text)
 - **Delete**: deletes the folder, after asking if it holds icons. Its icons go back to where Windows had
   them before
 
@@ -85,7 +85,8 @@ Windows keeps a record of every app that ever showed a tray icon, so the list ha
 
 ### Apps that are not running
 
-An icon in a folder whose app shows no tray icon right now is drawn faded. A click on it starts the app.
+An icon in a folder whose app shows no tray icon right now is drawn faded. Its name stays readable: on the
+Folders page it is written in the quieter colour. A click on the icon in the pop-up starts the app.
 A double click, or another click within five seconds while the app comes up, starts it only once.
 If you would rather not see it:
 
@@ -153,6 +154,10 @@ the right is a live preview: it shows a folder with the settings as they are, an
 "Your own" and "A colour…" open a colour picker: drag on the square (how strong, how bright) or on the
 strip (which colour), or type a colour as `#RRGGBB` and press Enter. The colour is put to use each time you
 let go of the mouse.
+
+Whatever the theme and the colours, text keeps a contrast of at least 4.5 to 1 with what is behind it. For
+that, a window colour of your own in the middle tones is taken a little darker or lighter, and a highlight
+colour is drawn a little darker or lighter where text or a sign is drawn in it.
 
 ## Messages in the window
 

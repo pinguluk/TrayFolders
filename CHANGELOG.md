@@ -76,7 +76,7 @@ version starts with 0, anything may still change.
   ordinary files; keep them together in one folder. The small download is unchanged
 - The list of tray icons has two parts, "In the tray now" and "Not in the tray now", and finds icons that
   Explorer does not report by their recorded id
-- "Add selected" is now "Add selected icons": it shows how many are selected and is greyed out when none are
+- "Add selected" is now "Add selected icons": it shows how many are selected and cannot be pressed when none are
 - The yellow banner suggests dragging the icons first and restarting Explorer second, or only the restart
   when Windows' `^` arrow is off
 - The exe is called "Tray Folders" in Task Manager and in its Properties
@@ -115,6 +115,12 @@ version starts with 0, anything may still change.
 - A double click, or two quick clicks, on the faded icon of a closed app starts the app once. Before, it was
   started twice. Another start of the same app within five seconds does nothing; a click after that, or
   after a click has reached its icon, starts it as before
+- Every text in the window and in the pop-up keeps a contrast of at least 4.5 to 1 with what is behind it,
+  in every theme, with every highlight colour, on colours of your own, and under the pointer. Before, the
+  names of apps that are not running, buttons and choices that cannot be pressed, and the quieter text could
+  be too pale or see-through. An app that is not running now has only its icon faded, its name stays
+  readable in the quieter colour; a button that cannot be pressed loses its edge instead of fading. A window
+  colour of your own in the middle tones is taken a little darker or lighter so that its text reads well
 - The README and "How it works" said that the app changes nothing in Windows and that nothing is lost after
   a kill. They now list what is changed and the ways back, the one by hand included
 

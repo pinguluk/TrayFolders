@@ -16,7 +16,9 @@ internal sealed class IconRow
     public ImageSource? Picture { get; init; }
     public string Badge { get; init; } = "";
     public Visibility BadgeVisibility => Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public double RowOpacity { get; init; } = 1;
+    /// <summary>An app with no icon in the tray now: its icon is faded and its name quieter (still readable).</summary>
+    public double IconOpacity { get; init; } = 1;
+    public bool Faded => IconOpacity < 1;
     /// <summary>The part of the list the row stands in: in the tray at this moment, or not.</summary>
     public string Group { get; init; } = "";
 }
@@ -27,13 +29,15 @@ internal sealed class Chip
     public required FolderItem Item { get; init; }
     public string Title => Item.Title;
     public ImageSource? Picture { get; init; }
-    public double ChipOpacity { get; init; } = 1;
+    /// <summary>The app is not running: its icon is faded and its name quieter (still readable).</summary>
+    public double IconOpacity { get; init; } = 1;
+    public bool Faded => IconOpacity < 1;
     public string Tip { get; init; } = "";
     /// <summary>While its app is not running, this icon is left out of the folder (its own switch, or the setting for all).</summary>
     public bool Hides { get; init; }
     /// <summary>The switch on the chip: an eye, crossed out when the icon hides. Not to be pressed while the setting for all is on.</summary>
     public string EyeGlyph => Hides ? "\uED1A" : "\uE7B3";
-    public Brush EyeBrush => Themes.Brush(Hides ? "Accent" : "InkFaint");
+    public Brush EyeBrush => Themes.Brush(Hides ? "AccentText" : "InkSoft");
     public bool EyeEnabled { get; init; } = true;
     public string EyeTip { get; init; } = "";
 }
@@ -49,7 +53,7 @@ internal sealed class FolderCard
     // hidden: the folder has no icon in the tray
     public bool Hidden => Folder.Hidden;
     public string EyeGlyph => Hidden ? "\uED1A" : "\uE7B3";
-    public Brush EyeBrush => Themes.Brush(Hidden ? "Accent" : "InkSoft");
+    public Brush EyeBrush => Themes.Brush(Hidden ? "AccentText" : "InkSoft");
     public string EyeTip => Hidden ? "Hidden: this folder has no icon in the tray. Click to show it again."
                                    : "Shown in the tray. Click to hide this folder: no icon for it in the tray,\nand the icons in it stay out of the tray too.";
     public double IconOpacity => Hidden ? 0.4 : 1;
@@ -247,7 +251,7 @@ internal partial class ManagerWindow : Window
                 Sub = rep.ExeName + (hasIcon ? "" : isRunning ? "  ·  running, no icon found" : "  ·  not running"),
                 Picture = Gfx.Picture(rep),
                 Badge = folder?.Name ?? "",
-                RowOpacity = hasIcon ? 1 : isRunning ? 0.75 : 0.55,
+                IconOpacity = hasIcon ? 1 : isRunning ? 0.75 : 0.55,
                 Group = hasIcon ? TrayNow : NotInTray,
             }, (hasIcon ? 0 : 4) + (folder != null ? 2 : 0) + (isRunning ? 0 : 1)));
         }
@@ -257,7 +261,7 @@ internal partial class ManagerWindow : Window
                          .Select(r => r.row).ToList();
 
         // only swap the list when something changed, so selection and scroll position survive
-        string signature = string.Join("|", sorted.Select(r => $"{r.Entry.Key}:{r.Badge}:{r.RowOpacity}:{r.Group}"));
+        string signature = string.Join("|", sorted.Select(r => $"{r.Entry.Key}:{r.Badge}:{r.IconOpacity}:{r.Group}"));
         if (signature != _rowsSignature)
         {
             var selected = IconList.SelectedItems.Cast<IconRow>().Select(r => r.Entry.Key).ToHashSet();
@@ -296,7 +300,7 @@ internal partial class ManagerWindow : Window
                     return new Chip
                     {
                         Folder = f, Item = i, Picture = pics[n],
-                        ChipOpacity = up ? 1 : 0.55,
+                        IconOpacity = up ? 1 : 0.55,
                         Tip = i.ExePath + (up ? ""
                                            : (background ? "\nRuns in the background, without a tray icon." : "\nNot running.") +
                                              (hides ? " Left out of the folder until its icon is back." : " Clicking it in the folder starts the app.")) +
@@ -343,7 +347,7 @@ internal partial class ManagerWindow : Window
         var cfg = App.Config;
         var s = new System.Text.StringBuilder();
         s.Append($"{size}|{light}|{arrowOff}|{cfg.HideGrouped}|{cfg.HideClosedApps}|{cfg.FolderIconStyle}|{cfg.FolderIconColor}");
-        foreach (string key in new[] { "Accent", "AccentSoft", "PanelBg", "Edge", "InkSoft", "InkFaint" })
+        foreach (string key in new[] { "Accent", "AccentSoft", "AccentText", "PanelBg", "Edge", "InkSoft" })
             s.Append('|').Append(Themes.Brush(key));
         foreach (var card in cards)
         {
@@ -352,7 +356,7 @@ internal partial class ManagerWindow : Window
             foreach (var chip in card.Items)
             {
                 var i = chip.Item;
-                s.Append($"\n  {i.RegKey}|{i.ExePath}|{i.Title}|{chip.ChipOpacity}|{chip.Hides}|{chip.EyeEnabled}|{chip.Tip}|")
+                s.Append($"\n  {i.RegKey}|{i.ExePath}|{i.Title}|{chip.IconOpacity}|{chip.Hides}|{chip.EyeEnabled}|{chip.Tip}|")
                  .Append(TrayRegistry.Siblings(entries, i).Sum(e => e.IconPng?.Length ?? 0));
             }
         }
@@ -956,7 +960,7 @@ internal partial class ManagerWindow : Window
             ghost?.Close();
             if (stays != null)
             {
-                // back to what it was: the binding's value where there is one (an icon whose app is not running is faded).
+                // back to what it was: the binding's value where there is one.
                 // After a drop the list has been drawn anew and this element is no longer part of it.
                 try
                 {
@@ -1125,8 +1129,7 @@ internal partial class ManagerWindow : Window
             Pick(ColumnsSeg, cfg.Columns.ToString());
             Pick(IconStyleSeg, cfg.FolderIconStyle);
             Pick(HoverSeg, cfg.HoverDelayMs.ToString());
-            HoverSeg.IsEnabled = cfg.OpenOnHover;
-            HoverSeg.Opacity = cfg.OpenOnHover ? 1 : 0.5;
+            HoverSeg.IsEnabled = cfg.OpenOnHover;   // its choices then look switched off (the Seg style)
             ShowThemes();
             ShowFolderBg();
             ShowChevron();
@@ -1184,7 +1187,7 @@ internal partial class ManagerWindow : Window
             Accent = look != null ? Frozen(Themes.OwnAccent(look)) : Brushes.Transparent,
             Ring = Themes.Brush(key == chosen ? "Accent" : "Edge"),
             Glyph = key == Themes.Custom ? PickGlyph : "",
-            GlyphInk = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.White,
+            GlyphInk = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.Black,   // black reads on every colour of the rainbow
         };
         var cards = Themes.List.Select(t => Card(t.Key, t.Name,
             t.Key == Themes.System ? "Light or dark, whichever Windows is set to" : $"The {t.Name} theme",
@@ -1203,7 +1206,7 @@ internal partial class ManagerWindow : Window
             new()
             {
                 Hex = "", Name = "The theme's own", Fill = Frozen(own), Mark = "A",
-                MarkInk = Themes.Luma(own) > 0.18 ? Brushes.Black : Brushes.White,
+                MarkInk = Themes.InkOn(own) == Colors.White ? Brushes.White : Brushes.Black,
                 Ring = custom ? Brushes.Transparent : Themes.Brush("Ink"),
             },
         };
@@ -1215,7 +1218,7 @@ internal partial class ManagerWindow : Window
         accents.Add(new AccentChoice
         {
             Hex = PickColor, Name = picked ? $"Your own colour ({Themes.Hex(now)}). Click to change it." : "A colour of your own: click to pick it",
-            Fill = picked ? Frozen(now) : Rainbow, Mark = picked ? "" : "+",
+            Fill = picked ? Frozen(now) : Rainbow, Mark = picked ? "" : "+", MarkInk = Brushes.Black,
             Ring = picked ? Themes.Brush("Ink") : Brushes.Transparent,
         });
         AccentChoices.ItemsSource = accents;
@@ -1239,7 +1242,7 @@ internal partial class ManagerWindow : Window
                 Ink = colour == null ? Brushes.Transparent : iconInk,
                 Ring = Themes.Brush(key == flyKey ? "Accent" : "Edge"),
                 Glyph = key == Themes.Custom ? PickGlyph : "",
-                GlyphInk = colour == null || !light ? Brushes.White : Brushes.Black,
+                GlyphInk = colour is Color on && Themes.InkOn(Color.FromRgb(on.R, on.G, on.B)) == Colors.White ? Brushes.White : Brushes.Black,
             };
         }
         var flies = new List<ThemeChoice>
@@ -1722,7 +1725,6 @@ internal partial class ManagerWindow : Window
         cfg.CloseAfterClick = CloseBox.IsChecked == true;
         cfg.HideClosedApps = HideClosedBox.IsChecked == true;
         HoverSeg.IsEnabled = cfg.OpenOnHover;
-        HoverSeg.Opacity = cfg.OpenOnHover ? 1 : 0.5;
         try
         {
             bool want = AutostartBox.IsChecked == true;

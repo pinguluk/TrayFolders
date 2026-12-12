@@ -9,37 +9,54 @@
          theme shows at once. The standard controls get templates of their own here for the same reason: their
          built-in ones are light whatever the theme. -->
     <Window.Resources>
+        <!-- A button's colours change with solid colours, not by fading it: faded text would be hard to read.
+             Switched off, it loses its edge and its text is the quieter one. -->
+        <ControlTemplate x:Key="BtnShape" TargetType="Button">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+        </ControlTemplate>
         <Style x:Key="Btn" TargetType="Button">
             <Setter Property="Padding" Value="12,5"/>
             <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ControlEdge}"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+            <Setter Property="Template" Value="{StaticResource BtnShape}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ControlHover}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ControlPress}"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
-        <Style x:Key="AccentBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+        <Style x:Key="AccentBtn" TargetType="Button">
+            <Setter Property="Padding" Value="12,5"/>
             <Setter Property="Background" Value="{DynamicResource Accent}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
             <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+            <Setter Property="Template" Value="{StaticResource BtnShape}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentHover}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentPress}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentPress}"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <!-- a flat, borderless button: the folder's icon on its card, the rows of the icon picker, a theme -->
         <Style x:Key="Choice" TargetType="Button">
@@ -131,13 +148,34 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHover}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Accent}"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
                             </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsChecked" Value="True"/>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHover}"/>
+                            </MultiTrigger>
+                            <!-- switched off (the wait before a folder opens, while folders open on click only): the
+                                 choices in the quieter text, the one picked still framed in the highlight colour -->
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlBg}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="Transparent"/>
+                                <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsChecked" Value="True"/>
+                                    <Condition Property="IsEnabled" Value="False"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -167,7 +205,8 @@
                                 <Setter TargetName="Box" Property="Opacity" Value="0.85"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.5"/>
+                                <Setter TargetName="Box" Property="Opacity" Value="0.5"/>
+                                <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -308,6 +347,14 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
+        <!-- an app's name in the list and on a chip: in the quieter text while the app has no icon in the tray -->
+        <Style x:Key="AppName" TargetType="TextBlock">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Faded}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <!-- the upright bar that shows where a dragged icon would land -->
         <Style x:Key="DropBar" TargetType="Border">
             <Setter Property="Width" Value="3"/>
@@ -420,20 +467,21 @@
                         </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid Margin="0,3" Opacity="{Binding RowOpacity}">
+                                <Grid Margin="0,3">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="38"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <!-- a backdrop in the taskbar's tone: tray icons are drawn for the taskbar -->
+                                    <!-- a backdrop in the taskbar's tone: tray icons are drawn for the taskbar. An app with
+                                         no icon in the tray now: the icon is faded, the name quieter but readable. -->
                                     <Border Width="28" Height="28" CornerRadius="5" Background="{DynamicResource IconBackdrop}"
-                                            HorizontalAlignment="Left">
+                                            HorizontalAlignment="Left" Opacity="{Binding IconOpacity}">
                                         <Image Source="{Binding Picture}" Width="18" Height="18"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                     </Border>
                                     <StackPanel Grid.Column="1">
-                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Style="{StaticResource AppName}"/>
                                         <TextBlock Text="{Binding Sub}" FontSize="11" Foreground="{DynamicResource InkSoft}"
                                                    TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
@@ -537,20 +585,21 @@
                                                                  would land: "before" or "after" this one. -->
                                                             <Grid Margin="-3,8,3,0" Background="Transparent" AllowDrop="True"
                                                                   DragOver="Chip_DragOver" DragLeave="Drop_Leave" Drop="Chip_Drop">
-                                                            <Border CornerRadius="14" Padding="4,3,4,3" Margin="3,0" Opacity="{Binding ChipOpacity}"
+                                                            <Border CornerRadius="14" Padding="4,3,4,3" Margin="3,0"
                                                                     ToolTip="{Binding Tip}" Cursor="SizeAll"
                                                                     Background="{DynamicResource SunkenBg}" BorderBrush="{DynamicResource Edge}"
                                                                     BorderThickness="1"
                                                                     MouseLeftButtonDown="Chip_MouseDown" MouseMove="Chip_MouseMove"
                                                                     MouseLeftButtonUp="Drag_MouseUp">
                                                                 <StackPanel Orientation="Horizontal">
+                                                                    <!-- the app is not running: its icon faded, its name quieter -->
                                                                     <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource IconBackdrop}"
-                                                                            VerticalAlignment="Center">
+                                                                            VerticalAlignment="Center" Opacity="{Binding IconOpacity}">
                                                                         <Image Source="{Binding Picture}" Width="14" Height="14"
                                                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                                                     </Border>
                                                                     <TextBlock Text="{Binding Title}" Margin="6,0,2,0" VerticalAlignment="Center"
-                                                                               MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+                                                                               MaxWidth="170" TextTrimming="CharacterEllipsis" Style="{StaticResource AppName}"/>
                                                                     <!-- stay in the folder, faded, or be left out while the app is not running -->
                                                                     <Button Style="{StaticResource Ghost}" Content="{Binding EyeGlyph}"
                                                                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
