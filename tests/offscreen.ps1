@@ -1,0 +1,875 @@
+# Off-screen checks of themes, the settings page, reordering and the categories file.
+# Build first (from TrayFolders\): dotnet build -c Release -r win-x64 --self-contained false
+# Then: pwsh -NoProfile -File tests\offscreen.ps1    (about a minute; the last line says how many checks failed)
+# No click is sent and nothing is shown on screen: windows sit far outside it, or are only laid out in memory.
+# The app saves its settings while this runs: into a test folder of its own (AppConfig.DirOverride), and the one
+# registry value it writes (Windows' ^ arrow) goes to a test key (TrayChevron.KeyPath). Both are removed at the end.
+# The user's settings.json and the real arrow switch are never read or written.
+param([string]$Dll = (Join-Path $PSScriptRoot '..\TrayFolders\bin\Release\net8.0-windows\win-x64\TrayFolders.dll'),
+      [string]$OutDir = (Join-Path $PSScriptRoot 'out'))
+$ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase
+$asm = [Reflection.Assembly]::LoadFrom($Dll)
+$BF = [Reflection.BindingFlags]'Public,NonPublic,Static,Instance'
+function T($n) { $asm.GetType("TrayFolders.$n", $true) }
+function Call($method, $target, [object[]]$a) {
+  $raw = [object[]]::new($a.Length)
+  for ($i = 0; $i -lt $a.Length; $i++) { $v = $a[$i]; if ($null -ne $v -and $v -is [psobject]) { $v = $v.psobject.BaseObject }; $raw[$i] = $v }
+  , $method.Invoke($target, $raw)
+}
+function M($type, $name) { $m = $type.GetMethod($name, $BF); if (-not $m) { throw "no method $name on $($type.Name)" }; $m }
+function F($obj, $name) { $obj.GetType().GetField($name, $BF).GetValue($obj) }
+function SetF($obj, $name, $value) { $obj.GetType().GetField($name, $BF).SetValue($obj, $value) }
+function Save-Png($bmp, $path) {
+  $enc = [System.Windows.Media.Imaging.PngBitmapEncoder]::new()
+  $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+  $fs = [IO.File]::Create($path); $enc.Save($fs); $fs.Close()
+}
+function Pump([int]$ms) {
+  $frame = [System.Windows.Threading.DispatcherFrame]::new()
+  $timer = [System.Windows.Threading.DispatcherTimer]::new()
+  $timer.Interval = [TimeSpan]::FromMilliseconds($ms)
+  $timer.add_Tick({ $frame.Continue = $false; $timer.Stop() }.GetNewClosure())
+  $timer.Start()
+  [System.Windows.Threading.Dispatcher]::PushFrame($frame)
+}
+function Render($visual, [double]$w, [double]$h, [double]$scale, $path, $backdrop = $null) {
+  $r = [System.Windows.Media.Imaging.RenderTargetBitmap]::new([int]($w * $scale), [int]($h * $scale), 96 * $scale, 96 * $scale, [System.Windows.Media.PixelFormats]::Pbgra32)
+  if ($backdrop) {
+    $dv = [System.Windows.Media.DrawingVisual]::new(); $dc = $dv.RenderOpen()
+    $dc.DrawRectangle($backdrop, $null, [System.Windows.Rect]::new(0, 0, $w, $h)); $dc.Close(); $r.Render($dv)
+  }
+  $r.Render($visual); Save-Png $r $path
+}
+function Raise0($el) { $el.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)) }
+function Find-All($el, [type]$type) {
+  $n = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($el)
+  for ($i = 0; $i -lt $n; $i++) { $ch = [System.Windows.Media.VisualTreeHelper]::GetChild($el, $i); if ($type.IsInstanceOfType($ch)) { $ch }; Find-All $ch $type }
+}
+function Opaque-Pixels($bmp) {
+  $stride = $bmp.PixelWidth * 4; $buf = [byte[]]::new($stride * $bmp.PixelHeight); $bmp.CopyPixels($buf, $stride, 0)
+  $n = 0; for ($i = 3; $i -lt $buf.Length; $i += 4) { if ($buf[$i] -gt 40) { $n++ } }; $n
+}
+function Win-Rect($hwnd) { $a = [object[]]@($hwnd, $null); [void](T 'Native').GetMethod('GetWindowRect', $BF).Invoke($null, $a); $a[1] }
+function Check($what, $ok) { "{0}  {1}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $what; if (-not $ok) { $script:fails++ } }
+$script:fails = 0
+$dataDir = Join-Path $OutDir "testdata-$PID"
+$testKey = "Software\TrayFoldersTest\$PID"
+New-Item -ItemType Directory -Force $dataDir | Out-Null
+$settings = Join-Path $dataDir 'settings.json'
+$ownList = Join-Path $dataDir 'my-categories.json'
+$ownListWasThere = $false
+
+$appT = T 'App'; $cfgT = T 'AppConfig'; $themesT = T 'Themes'; $folderT = T 'Folder'; $itemT = T 'FolderItem'
+$mgrT = T 'ManagerWindow'; $flyT = T 'FlyoutWindow'; $gfx = T 'Gfx'; $catsT = T 'Categories'; $catzT = T 'Categorizer'
+# before anything of the app runs: its settings folder and the arrow's registry value are test copies
+$cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
+(T 'TrayChevron').GetField('KeyPath', $BF).SetValue($null, "$testKey\TrayNotify")
+"test settings folder: $((T 'AppConfig').GetProperty('Dir', $BF).GetValue($null)); test registry key: HKCU\$testKey"
+# The app object is only here to carry the theme's colours and to answer App.Instance. It must never START:
+# creating a WPF Application queues its start-up (OnStartup: the real settings, the single-instance check, a
+# "show your window" signal to the copy that is running). That queued step is caught here and cancelled.
+$dispatcher = [System.Windows.Threading.Dispatcher]::CurrentDispatcher
+# the window's code waits for background work and expects to carry on on this thread afterwards, as it does in the app
+[System.Threading.SynchronizationContext]::SetSynchronizationContext([System.Windows.Threading.DispatcherSynchronizationContext]::new($dispatcher))
+$script:queued = [System.Collections.ArrayList]::new()
+$hook = [System.Windows.Threading.DispatcherHookEventHandler] { param($s, $e) [void]$script:queued.Add($e.Operation) }
+$dispatcher.Hooks.add_OperationPosted($hook)
+$app = [Activator]::CreateInstance($appT)
+$dispatcher.Hooks.remove_OperationPosted($hook)
+$aborted = @($script:queued | ForEach-Object { $_.Abort() })
+if ($aborted.Count -ne 1 -or -not $aborted[0]) { throw "the app's queued start-up could not be cancelled ($($aborted -join ',')): stopping before anything runs" }
+"the app's queued start-up step was cancelled: $($aborted[0])"
+$app.ShutdownMode = 'OnExplicitShutdown'
+function Set-Config($cfg) { Call $appT.GetProperty('Config', $BF).GetSetMethod($true) $null @($cfg) | Out-Null }
+function Brush($key) { $app.Resources[$key] }
+
+try {
+# ---------- A. categories ----------
+"== A. categories"
+$table = $catsT.GetProperty('Current', $BF).GetValue($null)
+Check "built-in list: $($table.Rules.Count) categories, $($table.Names) app names, dated $($table.Updated), downloaded=$($table.Downloaded)" ($table.Rules.Count -eq 12 -and $table.Names -eq 285 -and -not $table.Downloaded)
+$cat = $catzT.GetMethod('CategoryOf', $BF, $null, [Type[]]@([string], [string], [string]), $null)
+$expect = [ordered]@{ 'C:\Program Files (x86)\Steam\steam.exe|Steam' = 'Games'; 'C:\Apps\Discord\Discord.exe|Discord' = 'Chat'
+  'C:\Program Files\NordVPN\NordVPN.exe|NordVPN' = 'Network'; 'C:\Apps\ShareX\ShareX.exe|ShareX' = 'Screenshots'
+  'C:\Apps\Acme\timesheet.exe|Acme Timesheet' = $null }
+foreach ($k in $expect.Keys) {
+  $p, $t = $k -split '\|'; $got = (Call $cat $null @($p, $t, ''))
+  Check "'$t' -> $(if ($null -eq $got) { 'no category' } else { $got })" ($got -eq $expect[$k])
+}
+if (-not $ownListWasThere) {
+  Call (M $catsT 'EnsureOwnFile') $null @() | Out-Null
+  $t2 = (Call (M $catsT 'Reload') $null @())
+  Check "the starter file for the user's own list (comments and all) is read without complaint: own names $($t2.OwnNames), problem '$($t2.OwnProblem)'" ($null -eq $t2.OwnProblem -and $t2.OwnNames -eq 0)
+  Set-Content $ownList '{ "categories": [ { "name": "Work", "apps": ["=acme", "Timesheet"] }, { "name": "Games", "apps": ["discord"] } ], "leaveAlone": ["sharex"] }'
+  $t3 = (Call (M $catsT 'Reload') $null @())
+  Check "own list: $($t3.OwnNames) names on top of $($t3.Names); first rules: $(($t3.Rules | Select-Object -First 3 | ForEach-Object { $_.Item1 }) -join ', ')" ($t3.OwnNames -eq 3 -and $t3.Rules[0].Item1 -eq 'Work')
+  Check "own category wins: Acme Timesheet -> $((Call $cat $null @('C:\Apps\Acme\timesheet.exe', 'Acme Timesheet', '')))" ((Call $cat $null @('C:\Apps\Acme\timesheet.exe', 'Acme Timesheet', '')) -eq 'Work')
+  Check "own entry for a built-in category wins: Discord -> $((Call $cat $null @('C:\Apps\Discord\Discord.exe', 'Discord', '')))" ((Call $cat $null @('C:\Apps\Discord\Discord.exe', 'Discord', '')) -eq 'Games')
+  Check "own leave-alone list is added: $($t3.LeaveAlone -contains 'sharex')" ($t3.LeaveAlone -contains 'sharex')
+  Set-Content $ownList '{ this is not json'
+  $t4 = (Call (M $catsT 'Reload') $null @())
+  Check "a broken own list is reported and the built-in one still works: '$($t4.OwnProblem)', $($t4.Rules.Count) categories" ($t4.OwnProblem -and $t4.Rules.Count -eq 12)
+  Remove-Item $ownList
+  Call (M $catsT 'Reload') $null @() | Out-Null
+} else { "SKIP  own-list checks: a my-categories.json already exists and is left alone" }
+
+# ---------- B. settings values ----------
+"== B. settings"
+$c = [Activator]::CreateInstance($cfgT)
+Check "defaults: theme=$($c.Theme) accent='$($c.Accent)' icon=$($c.IconSize) columns=$($c.Columns) names=$($c.ShowNames) style=$($c.FolderIconStyle) hover=$($c.HoverDelayMs) closeAfterClick=$($c.CloseAfterClick) restoreOnExit=$($c.RestoreOnExit)" `
+  ($c.Theme -eq 'system' -and $c.Accent -eq '' -and $c.IconSize -eq 16 -and $c.Columns -eq 0 -and -not $c.ShowNames -and $c.FolderIconStyle -eq 'tile' -and $c.HoverDelayMs -eq 170 -and $c.CloseAfterClick -and $c.RestoreOnExit)
+$c.Theme = 'nope'; $c.Accent = 'zzz'; $c.IconSize = 23; $c.Columns = 99; $c.HoverDelayMs = -5; $c.FolderIconStyle = 'weird'
+Call (M $cfgT 'Tidy') $c @() | Out-Null
+Check "hand-edited nonsense is brought back: theme=$($c.Theme) accent='$($c.Accent)' icon=$($c.IconSize) columns=$($c.Columns) hover=$($c.HoverDelayMs) style=$($c.FolderIconStyle)" `
+  ($c.Theme -eq 'system' -and $c.Accent -eq '' -and $c.IconSize -eq 24 -and $c.Columns -eq 8 -and $c.HoverDelayMs -eq 0 -and $c.FolderIconStyle -eq 'tile')
+$old = '{"Folders":[{"Id":"x","Name":"Old","Uid":100,"Items":[]}],"OpenOnHover":true,"HideGrouped":true}'
+$loaded = (Call (M $cfgT 'Tidy') ([System.Text.Json.JsonSerializer]::Deserialize($old, $cfgT)) @())
+Check "a settings file from the previous version loads with the new defaults: $($loaded.Folders.Count) folder, theme=$($loaded.Theme), icon=$($loaded.IconSize), restoreOnExit=$($loaded.RestoreOnExit)" ($loaded.Folders.Count -eq 1 -and $loaded.Theme -eq 'system' -and $loaded.IconSize -eq 16 -and $loaded.RestoreOnExit)
+$json = [System.Text.Json.JsonSerializer]::Serialize($c, $cfgT)
+Check "new settings are written to the file" ($json -match '"Theme":"system"' -and $json -match '"IconSize":24' -and $json -match '"ClickLayouts"')
+
+# ---------- C. themes: every brush there, text readable ----------
+"== C. themes"
+function Lum($col) { $f = { param($v) $s = $v / 255.0; if ($s -le 0.03928) { $s / 12.92 } else { [Math]::Pow(($s + 0.055) / 1.055, 2.4) } }
+  0.2126 * (& $f $col.R) + 0.7152 * (& $f $col.G) + 0.0722 * (& $f $col.B) }
+function Over($top, $under) { $a = $top.A / 255.0   # a see-through colour as it looks on what is under it
+  [System.Windows.Media.Color]::FromRgb([byte]($top.R * $a + $under.R * (1 - $a)), [byte]($top.G * $a + $under.G * (1 - $a)), [byte]($top.B * $a + $under.B * (1 - $a))) }
+function Ratio($a, $b) { $la = Lum $a; $lb = Lum $b; ([Math]::Max($la, $lb) + 0.05) / ([Math]::Min($la, $lb) + 0.05) }
+$keys = 'WinBg', 'PanelBg', 'SunkenBg', 'Edge', 'Ink', 'InkSoft', 'InkFaint', 'Accent', 'AccentInk', 'AccentSoft', 'AccentSoftInk', 'ChosenFill', 'ControlBg', 'ControlEdge',
+        'HoverTint', 'PressTint', 'ScrollThumb', 'IconBackdrop', 'WarnBg', 'WarnEdge', 'WarnInk', 'StatusInk', 'FlyBg', 'FlyEdge', 'FlyInk', 'FlyStatus', 'TileHover', 'TilePressed', 'TileBackdrop'
+$apply = M $themesT 'Apply'
+$themeList = $themesT.GetField('List', $BF).GetValue($null)
+$accents = @('') + @($themesT.GetField('Accents', $BF).GetValue($null) | ForEach-Object { $_.Item2 }) + @('#FFFFFF', '#000000', '#FFFF00')
+$worst = @{}; $missing = @()
+foreach ($t in $themeList) {
+  foreach ($acc in $accents) {
+    $cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = $t.Key; $cfg.Accent = $acc
+    Call $apply $null @($cfg) | Out-Null
+    foreach ($k in $keys) { if (-not (Brush $k)) { $missing += "$($t.Key):$k" } }
+    $panel = (Brush 'PanelBg').Color; $win = (Brush 'WinBg').Color; $fly = Over (Brush 'FlyBg').Color ([System.Windows.Media.Color]::FromRgb(0x20, 0x20, 0x20))
+    $pairs = [ordered]@{
+      'text on panel' = @((Brush 'Ink').Color, $panel, 7); 'text on window' = @((Brush 'Ink').Color, $win, 7)
+      'soft text on panel' = @((Brush 'InkSoft').Color, $panel, 4.5); 'soft text on window' = @((Brush 'InkSoft').Color, $win, 4.5)
+      'text on accent' = @((Brush 'AccentInk').Color, (Brush 'Accent').Color, 4.5); 'accent on panel' = @((Brush 'Accent').Color, $panel, 3)
+      'badge text' = @((Brush 'AccentSoftInk').Color, (Brush 'AccentSoft').Color, 4.5); 'text on marked card' = @((Brush 'Ink').Color, (Brush 'AccentSoft').Color, 4.5); 'text on chosen row' = @((Brush 'Ink').Color, (Brush 'ChosenFill').Color, 4.5)
+      'text on control' = @((Brush 'Ink').Color, (Brush 'ControlBg').Color, 7); 'banner text' = @((Brush 'WarnInk').Color, (Brush 'WarnBg').Color, 7)
+      'status text' = @((Brush 'StatusInk').Color, $win, 4.5); 'pop-up text' = @((Brush 'FlyInk').Color, $fly, 7); 'pop-up status' = @((Brush 'FlyStatus').Color, $fly, 4.5)
+    }
+    foreach ($p in $pairs.Keys) {
+      $r = Ratio $pairs[$p][0] $pairs[$p][1]
+      if ($r -lt $pairs[$p][2]) { $script:fails++; "FAIL  theme $($t.Key), accent '$acc': $p has contrast {0:N2}, wanted {1}" -f $r, $pairs[$p][2] }
+      if (-not $worst.ContainsKey($p) -or $r -lt $worst[$p][0]) { $worst[$p] = @($r, "$($t.Key) '$acc'") }
+    }
+  }
+}
+Check "all $($keys.Count) colours exist in all $($themeList.Count) themes (missing: $($missing -join ' '))" ($missing.Count -eq 0)
+"      lowest contrast found per pair, over $($themeList.Count) themes x $($accents.Count) highlight colours:"
+foreach ($p in $worst.Keys | Sort-Object) { "        {0,-20} {1,5:N2}  ({2})" -f $p, $worst[$p][0], $worst[$p][1] }
+
+$flyColor = M $themesT 'FlyColor'
+$taskbarTones = '#F7F3F3F6', '#F5202028'
+$f1 = "$(Call $flyColor $null @('forest', '', $null, $null))"; $f2 = "$(Call $flyColor $null @('forest', 'sand', $null, $null))"; $f3 = "$(Call $flyColor $null @('forest', 'system', $null, $null))"; $f4 = "$(Call $flyColor $null @('system', '', $null, $null))"
+$f5 = "$(Call $flyColor $null @('custom', '', '#204060', $null))"; $f6 = "$(Call $flyColor $null @('forest', 'custom', $null, '#FFE0D0'))"; $f7 = "$(Call $flyColor $null @('forest', 'custom', $null, ''))"
+Check "pop-up colour with colours of one's own: window's own colour carries over ($f5), the pop-up's own wins ($f6), 'own' without a colour falls back to the window's ($f7)" `
+  ($f5 -eq '#F5204060' -and $f6 -eq '#F7FFE0D0' -and $f7 -eq '#F217221B')
+# a theme made from one colour: text must stay readable whatever the colour
+$fromColor = M $themesT 'FromColor'; $worstInk = 99; $worstAt = ''; $worstWin = 99; $worstWinAt = ''; $n = 0
+foreach ($r in 0, 51, 102, 153, 204, 255) { foreach ($g in 0, 51, 102, 153, 204, 255) { foreach ($b in 0, 51, 102, 153, 204, 255) {
+  $t = Call $fromColor $null @([System.Windows.Media.Color]::FromRgb($r, $g, $b)); $n++
+  $cv = [System.Windows.Media.ColorConverter]
+  $ink = $cv::ConvertFromString($t.Ink); $panel = $cv::ConvertFromString($t.Panel); $window = $cv::ConvertFromString($t.Window)
+  $c1 = Ratio $ink $panel; $c2 = Ratio $ink $window
+  if ($c1 -lt $worstInk) { $worstInk = $c1; $worstAt = $t.Window }
+  if ($c2 -lt $worstWin) { $worstWin = $c2; $worstWinAt = $t.Window }
+} } }
+Check ("a theme from any of $n colours: text on its panels has contrast {0:N2} at worst (window $worstAt), on the window itself {1:N2} (window $worstWinAt)" -f $worstInk, $worstWin) ($worstInk -ge 4.5 -and $worstWin -ge 4.3)
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = 'custom'; $cfg.ThemeColor = '#16324F'; $cfg.FlyoutTheme = 'custom'; $cfg.FlyoutColor = '#FFE9D6'; $cfg.IconBackground = '#C0FFEE'
+Call $apply $null @($cfg) | Out-Null
+$cur = $themesT.GetProperty('Current', $BF).GetValue($null)
+Check "own window colour #16324F, own pop-up #FFE9D6, own icon background: window $((Brush 'WinBg').Color) (dark: $($cur.Dark)), text $((Brush 'Ink').Color), pop-up $((Brush 'FlyBg').Color) with text $((Brush 'FlyInk').Color), behind icons $((Brush 'TileBackdrop').Color)" `
+  ("$((Brush 'WinBg').Color)" -eq '#FF16324F' -and $cur.Dark -and "$((Brush 'FlyBg').Color)" -eq '#F7FFE9D6' -and "$((Brush 'FlyInk').Color)" -eq '#FF000000' -and "$((Brush 'TileBackdrop').Color)" -eq '#FFC0FFEE')
+$cfg.IconBackground = 'none'; Call $apply $null @($cfg) | Out-Null; $b1 = "$((Brush 'TileBackdrop').Color)"
+$cfg.IconBackground = ''; $cfg.FlyoutTheme = 'light'; Call $apply $null @($cfg) | Out-Null; $b2 = "$((Brush 'TileBackdrop').Color)"
+Check "icon background 'none': $b1; left to the app on a light pop-up: $b2 (a soft dark square when the taskbar is dark, nothing when it is light)" ($b1 -eq '#00FFFFFF' -and $b2 -in '#FF2B2B30', '#00FFFFFF')
+$t1 = [Activator]::CreateInstance($cfgT); $t1.Theme = 'custom'; $t1.FlyoutTheme = 'CUSTOM'; $t1.FlyoutColor = '#102030'; $t1.IconBackground = 'zzz'; $t1.ThemeColor = 'nonsense'
+[void]$t1.Tidy()
+Check "a settings file edited by hand: 'custom' without a colour -> $($t1.Theme); pop-up 'CUSTOM' with one -> $($t1.FlyoutTheme); nonsense icon background -> '$($t1.IconBackground)', nonsense colour -> '$($t1.ThemeColor)'" `
+  ($t1.Theme -eq 'system' -and $t1.FlyoutTheme -eq 'custom' -and $t1.IconBackground -eq '' -and $t1.ThemeColor -eq '')
+Check "pop-up theme: none = the window's ($f1), one of its own wins ($f2), 'like the taskbar' ($f3), window on Match Windows ($f4)" `
+  ($f1 -eq '#F217221B' -and $f2 -eq '#F7F6F1E8' -and $f3 -in $taskbarTones -and $f4 -in $taskbarTones)
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = 'dark'; $cfg.FlyoutTheme = 'rose'; Call $apply $null @($cfg) | Out-Null
+Check "window Dark with pop-up Rose: window $((Brush 'WinBg').Color), pop-up $((Brush 'FlyBg').Color), its text $((Brush 'FlyInk').Color)" `
+  ("$((Brush 'WinBg').Color)" -eq '#FF202020' -and "$((Brush 'FlyBg').Color)" -eq '#F7FCF3F5' -and "$((Brush 'FlyInk').Color)" -eq '#FF000000')
+$cfg.FlyoutTheme = 'no such theme'; [void](Call (M $cfgT 'Tidy') $cfg @())
+Check "a pop-up theme that does not exist is dropped: '$($cfg.FlyoutTheme)'" ($cfg.FlyoutTheme -eq '')
+
+# ---------- D. folder icon with and without the tile ----------
+"== D. folder icon styles"
+$entries = (Call (M (T 'TrayRegistry') 'ReadAll') $null @())
+$usable = @($entries | Where-Object { $_.ExePath -and (Test-Path $_.ExePath) -and $_.ExeName -ne 'TrayFolders.exe' -and $_.IconPng } | Group-Object ExePath | ForEach-Object { $_.Group[0] } | Select-Object -First 12)
+"      tray records read: $($entries.Count); with a picture and a program that exists: $($usable.Count)"
+$pic = $gfx.GetMethod('Picture', $BF, $null, [Type[]]@((T 'TrayRegEntry')), $null)
+$render = $gfx.GetMethod('RenderFolderIcon', $BF)
+$dv = [System.Windows.Media.DrawingVisual]::new(); $dc = $dv.RenderOpen()
+$dc.DrawRectangle([System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(0x20, 0x20, 0x24)), $null, [System.Windows.Rect]::new(0, 0, 420, 50))
+$dc.DrawRectangle([System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(0xEE, 0xEE, 0xF2)), $null, [System.Windows.Rect]::new(0, 50, 420, 50))
+$x = 8; $made = 0
+foreach ($count in 0, 1, 2, 3, 4) {
+  foreach ($tile in $true, $false) {
+    foreach ($light in $false, $true) {
+      $pics = [System.Collections.Generic.List[System.Windows.Media.ImageSource]]::new()
+      for ($i = 0; $i -lt $count -and $i -lt $usable.Count; $i++) { $pics.Add((Call $pic $null @($usable[$i]))) }
+      $h = (Call $render $null @($pics, 32, $light, $tile, $null))
+      if ($h -ne [IntPtr]::Zero) {
+        $made++
+        $src = [System.Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($h, [System.Windows.Int32Rect]::Empty, [System.Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
+        $dc.DrawImage($src, [System.Windows.Rect]::new($x, $(if ($light) { 59 } else { 9 }), 32, 32))
+        [void](Call (M (T 'Native') 'DestroyIcon') $null @($h))
+      }
+    }
+    $x += 40
+  }
+}
+$dc.Close()
+$sheet = [System.Windows.Media.Imaging.RenderTargetBitmap]::new(420, 100, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32); $sheet.Render($dv)
+$dv2 = [System.Windows.Media.DrawingVisual]::new(); [System.Windows.Media.RenderOptions]::SetBitmapScalingMode($dv2, 'NearestNeighbor')
+$dc2 = $dv2.RenderOpen(); $dc2.DrawImage($sheet, [System.Windows.Rect]::new(0, 0, 1260, 300)); $dc2.Close()
+$zoom = [System.Windows.Media.Imaging.RenderTargetBitmap]::new(1260, 300, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32); $zoom.Render($dv2)
+Save-Png $zoom (Join-Path $OutDir 'folder-icons.png')
+Check "folder icons drawn for 0-4 members, with and without tile, dark and light taskbar: $made of 20" ($made -eq 20)
+
+# ---------- E. the pop-up: looks, and dragging an icon to another place ----------
+"== E. folder pop-up"
+function New-Folder($cfg, $name, $icon, $from, $count, [switch]$FakePaths) {
+  $fo = (Call (M $cfgT 'AddFolder') $cfg @($name)); $fo.Icon = $icon
+  for ($i = $from; $i -lt $from + $count -and $i -lt $usable.Count; $i++) {
+    $it = [Activator]::CreateInstance($itemT); $it.RegKey = $usable[$i].Key; $it.Title = $usable[$i].Title
+    $it.ExePath = $(if ($FakePaths) { "C:\TrayFoldersTest\app$i.exe" } else { $usable[$i].ExePath })
+    $fo.Items.Add($it)
+  }
+  $fo
+}
+$looks = @(
+  @{ name = 'small-dark'; theme = 'dark'; icon = 16; names = $false; cols = 0; n = 7 },
+  @{ name = 'medium-names-light'; theme = 'light'; icon = 20; names = $true; cols = 3; n = 7 },
+  @{ name = 'large-midnight'; theme = 'midnight'; icon = 24; names = $false; cols = 4; n = 7 },
+  @{ name = 'xl-names-sand'; theme = 'sand'; icon = 32; names = $true; cols = 0; n = 5 },
+  @{ name = 'system-two'; theme = 'system'; icon = 16; names = $false; cols = 0; n = 2 },
+  @{ name = 'one-row-of-eight'; theme = 'grape'; icon = 20; names = $false; cols = 8; n = 8 }
+)
+$fill = M $flyT 'Fill'
+foreach ($l in $looks) {
+  $cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false
+  $cfg.Theme = $l.theme; $cfg.IconSize = $l.icon; $cfg.ShowNames = $l.names; $cfg.Columns = $l.cols
+  $fo = New-Folder $cfg 'Desktop tools' '' 0 $l.n
+  Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+  $fly = [Activator]::CreateInstance($flyT)
+  Call $fill $fly @($fo, $entries, $null) | Out-Null
+  $card = $fly.Content
+  $card.Measure([System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity))
+  $card.Arrange([System.Windows.Rect]::new($card.DesiredSize)); $card.UpdateLayout()
+  $cols = F $fly '_cols'; $tw = F $fly '_tileW'; $th = F $fly '_tileH'
+  $rows = [Math]::Ceiling($fo.Items.Count / $cols)
+  $tiles = $fly.FindName('Tiles')
+  $taskbar = [System.Windows.Media.SolidColorBrush]::new($(if ((Call (M $gfx 'TaskbarIsLight') $null @())) { [System.Windows.Media.Color]::FromRgb(0xE6, 0xE6, 0xEA) } else { [System.Windows.Media.Color]::FromRgb(0x1C, 0x1C, 0x1F) }))
+  Render $card $card.DesiredSize.Width $card.DesiredSize.Height 2 (Join-Path $OutDir "popup-$($l.name).png") $taskbar
+  Check ("pop-up '{0}': {1} icons at {2} px in {3} column(s) x {4} row(s), cell {5}x{6}, icon area {7}x{8}, card {9}x{10}" -f $l.name, $fo.Items.Count, $l.icon, $cols, $rows, $tw, $th,
+      [int]$tiles.ActualWidth, [int]$tiles.ActualHeight, [int]$card.DesiredSize.Width, [int]$card.DesiredSize.Height) `
+    ([Math]::Abs($tiles.ActualWidth - $cols * $tw) -lt 1 -and [Math]::Abs($tiles.ActualHeight - $rows * $th) -lt 1)
+  $fly.Close()
+}
+
+# dragging: 7 icons, 3 per row. Like in Windows' tray: the icon stays (faded), a copy is carried, a bar shows the place
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false; $cfg.Columns = 3
+$fo = New-Folder $cfg 'Drag test' '' 0 7 -FakePaths
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$fly = [Activator]::CreateInstance($flyT)
+Call $fill $fly @($fo, $entries, $null) | Out-Null
+SetF $fly '<Folder>k__BackingField' $fo
+$card = $fly.Content
+$card.Measure([System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity))
+$card.Arrange([System.Windows.Rect]::new($card.DesiredSize)); $card.UpdateLayout()
+$script:reordered = 0
+try {
+  $actionT = [Action`1].MakeGenericType($folderT)
+  $handler = [System.Management.Automation.LanguagePrimitives]::ConvertTo({ $script:reordered++ }, $actionT)
+  $flyT.GetEvent('Reordered', $BF).GetAddMethod($true).Invoke($fly, @($handler)) | Out-Null
+  $listening = $true
+} catch { $listening = $false; "      (could not listen for the Reordered signal from the script: $($_.Exception.Message))" }
+$tw = F $fly '_tileW'; $th = F $fly '_tileH'
+$tilesBox = $fly.FindName('Tiles'); $bar = $fly.FindName('DropBar')
+$orig = @($fo.Items | ForEach-Object Title)
+function Order { (@(F $fly '_tiles') | ForEach-Object { [array]::IndexOf($orig, $_.Item.Title) }) -join '' }
+function FolderOrder { (@($fo.Items) | ForEach-Object { [array]::IndexOf($orig, $_.Title) }) -join '' }
+function Pt($x, $y) { [System.Windows.Point]::new($x, $y) }
+function Bar { if ($bar.Visibility -ne 'Visible') { 'hidden' } else { '{0:0.#},{1:0.#}' -f [System.Windows.Controls.Canvas]::GetLeft($bar), [System.Windows.Controls.Canvas]::GetTop($bar) } }
+function At($col, $row) { '{0:0.#},{1:0.#}' -f ($col * $tw - 1.5), ($row * $th + 5) }
+# the left button goes down in the middle of the icon in place $i
+function Press($i) {
+  $card.UpdateLayout()
+  $tile = (F $fly '_tiles')[$i]
+  $button = @(Find-All $tilesBox ([System.Windows.Controls.Button])) | Where-Object { [object]::ReferenceEquals($_.DataContext, $tile) } | Select-Object -First 1
+  SetF $fly '_pressTile' $tile; SetF $fly '_pressElement' $button
+  SetF $fly '_pressAt' (Pt (($i % 3 + 0.5) * $tw) (([Math]::Floor($i / 3) + 0.5) * $th))
+  $tile
+}
+$begin = M $flyT 'BeginDrag'; $dragTo = M $flyT 'DragTo'; $end = M $flyT 'EndDrag'
+Check "icons start in order $(Order)" ((Order) -eq '0123456')
+[void](Press 0); Call $end $fly @($true) | Out-Null
+Check "a press that never moved changes nothing: $(FolderOrder), signal sent $($script:reordered) time(s)" ((FolderOrder) -eq '0123456' -and $script:reordered -eq 0)
+
+$dragged = Press 0; Call $begin $fly @() | Out-Null
+$ghost = F $fly '_ghost'
+Check "the dragged icon is marked (drawn faded) and stays in its place: $(Order)" ($dragged.Dragging -and (Order) -eq '0123456')
+if ($ghost) {
+  $pic = $ghost.Content.Source; $hwnd = F $ghost '_hwnd'
+  $ex = (T 'Native').GetMethod('GetWindowLongPtr', $BF).Invoke($null, @($hwnd, -20)).ToInt64()
+  $r0 = Win-Rect $hwnd
+  Save-Png $pic (Join-Path $OutDir 'ghost-icon.png')
+  Check ("a copy is carried: picture {0}x{1} px with {2} drawn pixels, held at {3},{4}" -f $pic.PixelWidth, $pic.PixelHeight, (Opaque-Pixels $pic), (F $ghost '_grabX'), (F $ghost '_grabY')) `
+    ((Opaque-Pixels $pic) -gt 50 -and [Math]::Abs((F $ghost '_grabX') - $pic.PixelWidth / 2) -le 2 -and [Math]::Abs((F $ghost '_grabY') - $pic.PixelHeight / 2) -le 2)
+  Check ("the copy's window lets the mouse through, takes no focus, is no taskbar window: style 0x{0:X}" -f $ex) (($ex -band 0x20) -and ($ex -band 0x08000000) -and ($ex -band 0x80) -and ($ex -band 0x80000))
+  Check "until the pointer moves it waits outside the screen: at $($r0.Left),$($r0.Top)" ($r0.Left -lt -20000)
+  [void]$ghost.GetType().GetMethod('MoveTo', $BF).Invoke($ghost, @(-20000, -21000)); $r1 = Win-Rect $hwnd
+  Check "it goes where it is told, held by its grab point: $($r1.Left),$($r1.Top)" ($r1.Left -eq -20000 - (F $ghost '_grabX') -and $r1.Top -eq -21000 - (F $ghost '_grabY'))
+} else { Check "a copy is carried" $false }
+Call $dragTo $fly @((Pt ($tw * 2.6) ($th * 1.5))) | Out-Null
+Check "pointer at the end of row 2: would land in front of number $(F $fly '_dropAt'), bar at $(Bar); nothing moved: $(Order)" ((F $fly '_dropAt') -eq 6 -and (Bar) -eq (At 3 1) -and (Order) -eq '0123456')
+Call $dragTo $fly @((Pt -9 -9)) | Out-Null
+Check "pointer past the top left corner: in front of number $(F $fly '_dropAt'), bar at $(Bar)" ((F $fly '_dropAt') -eq 0 -and (Bar) -eq (At 0 0))
+Call $dragTo $fly @((Pt 5000 5000)) | Out-Null
+Check "pointer far past the bottom right: after the last icon ($(F $fly '_dropAt')), bar at $(Bar)" ((F $fly '_dropAt') -eq 7 -and (Bar) -eq (At 1 2))
+Call $dragTo $fly @((Pt ($tw * 1.6) ($th * 0.5))) | Out-Null
+Check "pointer between the 2nd and 3rd icon of row 1: in front of number $(F $fly '_dropAt'), bar at $(Bar)" ((F $fly '_dropAt') -eq 2 -and (Bar) -eq (At 2 0))
+$card.UpdateLayout()
+Render $card $card.DesiredSize.Width $card.DesiredSize.Height 3 (Join-Path $OutDir 'popup-dragging.png') $taskbar
+Check "nothing has moved or been saved while the button is down: shown $(Order), folder $(FolderOrder)" ((Order) -eq '0123456' -and (FolderOrder) -eq '0123456' -and $script:reordered -eq 0)
+Call $end $fly @($true) | Out-Null
+Check "letting go puts it there: shown $(Order), folder $(FolderOrder); mark gone: $(-not $dragged.Dragging); bar $(Bar); copy gone: $($null -eq (F $fly '_ghost'))" `
+  ((Order) -eq '1023456' -and (FolderOrder) -eq '1023456' -and -not $dragged.Dragging -and (Bar) -eq 'hidden' -and $null -eq (F $fly '_ghost'))
+if ($listening) { Check "the app is told once that the order changed: $($script:reordered)" ($script:reordered -eq 1) }
+
+[void](Press 6); Call $begin $fly @() | Out-Null; Call $dragTo $fly @((Pt 1 1)) | Out-Null
+Call $end $fly @($false) | Out-Null
+Check "a drag that is broken off (pop-up closes, mouse taken away) moves nothing: $(FolderOrder), bar $(Bar)" ((FolderOrder) -eq '1023456' -and (Bar) -eq 'hidden' -and $script:reordered -eq 1)
+[void](Press 3); Call $begin $fly @() | Out-Null; Call $dragTo $fly @((Pt ($tw * 0.2) ($th * 1.5))) | Out-Null; $d1 = F $fly '_dropAt'; Call $end $fly @($true) | Out-Null
+[void](Press 3); Call $begin $fly @() | Out-Null; Call $dragTo $fly @((Pt ($tw * 0.9) ($th * 1.5))) | Out-Null; $d2 = F $fly '_dropAt'; Call $end $fly @($true) | Out-Null
+Check "dropped right in front of itself ($d1) or right after itself ($d2): stays, nothing sent: $(FolderOrder)" ($d1 -eq 3 -and $d2 -eq 4 -and (FolderOrder) -eq '1023456' -and $script:reordered -eq 1)
+[void](Press 0); Call $begin $fly @() | Out-Null; Call $dragTo $fly @((Pt 5000 5000)) | Out-Null; Call $end $fly @($true) | Out-Null
+Check "first icon dropped after the last one: $(FolderOrder)" ((FolderOrder) -eq '0234561' -and $script:reordered -eq 2)
+[void](Press 6); Call $begin $fly @() | Out-Null; Call $dragTo $fly @((Pt 1 1)) | Out-Null
+$fo.Items.RemoveAt(3)      # the folder is edited in the settings window while the icon is in the air
+Call $end $fly @($true) | Out-Null
+Check "if the folder was changed meanwhile, the drop is ignored: folder holds $(FolderOrder), shown $(Order)" ((FolderOrder) -eq '023561' -and (Order) -eq '0234561')
+$fly.Close()
+
+# icons of apps that are not running: faded (as before), or left out, per icon or for all
+$me = (Get-Process -Id $PID).Path     # a program that is certainly running: this script's own
+function Closed-Folder($cfg, [string[]]$kinds) {   # 'run' = a running program, 'off' = one that is not, 'off-hide' = not running and set to hide
+  $fo = (Call (M $cfgT 'AddFolder') $cfg @('Closed test')); $i = 0
+  foreach ($k in $kinds) {
+    $it = [Activator]::CreateInstance($itemT); $it.RegKey = $usable[$i % $usable.Count].Key; $it.Title = "$k$i"
+    $it.ExePath = $(if ($k -eq 'run') { $me } else { "C:\TrayFoldersTest\closed$i.exe" }); $it.HideWhenClosed = ($k -eq 'off-hide')
+    $fo.Items.Add($it); $i++
+  }
+  $fo
+}
+$upSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase); [void]$upSet.Add($me)   # what counts as open in these checks
+function Shown($fly) { (@(F $fly '_tiles') | ForEach-Object { $_.Item.Title }) -join ' ' }
+$sw = [Diagnostics.Stopwatch]::StartNew(); $runningNow = (Call (M (T 'ProcessSnapshot') 'RunningPaths') $null @()); $sw.Stop()
+Check "the list of running programs takes $($sw.ElapsedMilliseconds) ms ($($runningNow.Count) programs; this script's own is in it: $($runningNow.Contains($me)))" ($runningNow.Contains($me) -and $sw.ElapsedMilliseconds -lt 400)
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false
+$fo = Closed-Folder $cfg @('off', 'run', 'off-hide', 'run', 'off')
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$fly = [Activator]::CreateInstance($flyT); Call $fill $fly @($fo, $entries, $upSet) | Out-Null
+Check "one icon set to hide while its app is closed: the pop-up shows [$(Shown $fly)]" ((Shown $fly) -eq 'off0 run1 run3 off4')
+$cfg.HideClosedApps = $true; Call $fill $fly @($fo, $entries, $upSet) | Out-Null
+Check "'hide icons of apps that are not running' for all: [$(Shown $fly)]" ((Shown $fly) -eq 'run1 run3')
+$cfg.HideClosedApps = $false; $fo.Items[2].HideWhenClosed = $false; Call $fill $fly @($fo, $entries, $upSet) | Out-Null
+Check "neither: all five, as before: [$(Shown $fly)]" ((Shown $fly) -eq 'off0 run1 off-hide2 run3 off4')
+$none = Closed-Folder $cfg @('off-hide', 'off-hide'); Call $fill $fly @($none, $entries, $upSet) | Out-Null
+$emptyText = $fly.FindName('EmptyText')
+Check "a folder whose apps are all closed and hidden says so: '$($emptyText.Text)' ($($emptyText.Visibility))" ($emptyText.Visibility -eq 'Visible' -and $emptyText.Text -like 'None of*')
+$empty = (Call (M $cfgT 'AddFolder') $cfg @('Nothing in it')); Call $fill $fly @($empty, $entries, $upSet) | Out-Null
+Check "an empty folder still says it is empty: '$($emptyText.Text)'" ($emptyText.Text -like 'Empty folder*')
+# reordering while some icons are left out: those keep their places in the folder
+$fo = Closed-Folder $cfg @('off-hide', 'run', 'off-hide', 'run', 'run')
+Call $fill $fly @($fo, $entries, $upSet) | Out-Null; SetF $fly '<Folder>k__BackingField' $fo
+$card = $fly.Content; $card.Measure([System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $card.Arrange([System.Windows.Rect]::new($card.DesiredSize)); $card.UpdateLayout()
+$tilesBox = $fly.FindName('Tiles'); $bar = $fly.FindName('DropBar'); $tw = F $fly '_tileW'; $th = F $fly '_tileH'
+SetF $fly '_pressTile' (F $fly '_tiles')[0]; Call $begin $fly @() | Out-Null; Call $dragTo $fly @((Pt 5000 5)) | Out-Null; Call $end $fly @($true) | Out-Null
+Check "with two icons left out, the first shown one dragged to the end: shown [$(Shown $fly)], folder [$(($fo.Items | ForEach-Object Title) -join ' ')]" `
+  ((Shown $fly) -eq 'run3 run4 run1' -and (($fo.Items | ForEach-Object Title) -join ' ') -eq 'off-hide0 run3 off-hide2 run4 run1')
+$fly.Close()
+
+# the same with a real window (outside the screen): does showing the carried copy disturb the drag?
+Add-Type -Namespace T -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern IntPtr GetCapture();'
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false; $cfg.Columns = 3
+$fo = New-Folder $cfg 'Drag test' '' 0 7 -FakePaths
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$fly = [Activator]::CreateInstance($flyT)
+Call $fill $fly @($fo, $entries, $null) | Out-Null
+SetF $fly '<Folder>k__BackingField' $fo
+$fly.Left = -30000; $fly.Top = -30000
+[System.Windows.Window].GetMethod('Show').Invoke($fly, @()) | Out-Null; Pump 500
+$card = $fly.Content; $tilesBox = $fly.FindName('Tiles'); $bar = $fly.FindName('DropBar')
+$tw = F $fly '_tileW'; $th = F $fly '_tileH'
+$front = [T.U]::GetForegroundWindow()
+$flyHwnd = [System.Windows.Interop.WindowInteropHelper]::new($fly).Handle
+function Ghosts { @($app.Windows | Where-Object { $_.GetType().Name -eq 'DragGhost' }).Count }
+# 1. the pop-up takes the mouse as a drag does, then the copy appears, moves and goes away
+$took = $tilesBox.CaptureMouse()
+$button = @(Find-All $tilesBox ([System.Windows.Controls.Button]))[1]
+$gh = (T 'DragGhost').GetMethod('Carry', $BF).Invoke($null, @($button, (Pt 5 5), 1.0, $null)); Pump 400
+$held1 = $tilesBox.IsMouseCaptured -and [T.U]::GetCapture() -eq $flyHwnd
+[void]$gh.GetType().GetMethod('MoveTo', $BF).Invoke($gh, @(-25000, -25000)); Pump 200
+$held2 = $tilesBox.IsMouseCaptured -and [T.U]::GetCapture() -eq $flyHwnd
+$shown = $gh.IsVisible; $r = Win-Rect (F $gh '_hwnd')
+$gh.Close(); Pump 200
+$held3 = $tilesBox.IsMouseCaptured -and [T.U]::GetCapture() -eq $flyHwnd
+Check "shown for real: the pop-up took the mouse ($took) and keeps it when the copy appears ($held1), moves ($held2, now at $($r.Left),$($r.Top)) and goes away ($held3)" ($took -and $held1 -and $held2 -and $held3 -and $shown)
+Check "the copy never came to the front: the window in front is still the same one; copies left: $(Ghosts)" ([T.U]::GetForegroundWindow() -eq $front -and (Ghosts) -eq 0)
+$tilesBox.ReleaseMouseCapture(); Pump 100
+# 2. a drag started while the real mouse button is up (as it is for this script): WPF reports that at once, from
+#    inside the start itself. The drag must end there, cleanly, without a copy left behind.
+$dragged = Press 1; Call $begin $fly @() | Out-Null; Pump 300
+Check "a drag started with the button up ends at once and leaves nothing: dragging=$(F $fly '_dragging') marked=$($dragged.Dragging) bar=$(Bar) mouse held=$($tilesBox.IsMouseCaptured) copies=$(Ghosts) order=$(FolderOrder)" `
+  (-not (F $fly '_dragging') -and -not $dragged.Dragging -and (Bar) -eq 'hidden' -and -not $tilesBox.IsMouseCaptured -and (Ghosts) -eq 0 -and (FolderOrder) -eq '0123456')
+Call $end $fly @($false) | Out-Null
+$fly.Close()
+
+# ---------- F. the window: both pages in several themes ----------
+"== F. window"
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false
+$fA = New-Folder $cfg 'Desktop tools' '' 0 4
+$fB = New-Folder $cfg 'Games' 'builtin:games' 4 3
+$fC = New-Folder $cfg 'Network' '' 7 2
+$fD = New-Folder $cfg 'Empty' 'builtin:star' 0 0
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$win = [Activator]::CreateInstance($mgrT)
+$win.WindowStartupLocation = 'Manual'; $win.Left = -30000; $win.Top = -30000; $win.Height = 1280
+$win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.WindowStyle = 'ToolWindow'
+$win.Show(); Pump 2500
+$select = M $mgrT 'Select'; $look = M $mgrT 'LookChanged'
+$foldersPage = $win.FindName('FoldersPage'); $settingsPage = $win.FindName('SettingsPage')
+Check "the window opens on the Folders page" ($foldersPage.Visibility -eq 'Visible' -and $settingsPage.Visibility -eq 'Collapsed')
+foreach ($theme in 'light', 'dark', 'midnight', 'sand') {
+  $cfg.Theme = $theme; Call $apply $null @($cfg) | Out-Null; Call $look $win @() | Out-Null
+  Call $select $win @($fB, $false) | Out-Null; Pump 1800
+  Render $win $win.ActualWidth 700 1.25 (Join-Path $OutDir "window-folders-$theme.png")
+  Call $select $win @($null, $true) | Out-Null; Pump 600
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir "window-settings-$theme.png")
+}
+Check "'App settings' shows the Settings page" ($settingsPage.Visibility -eq 'Visible' -and $foldersPage.Visibility -eq 'Collapsed')
+$view = $win.FindName('IconList').ItemsSource
+$parts = @($view.Groups); $rows = @($view)
+$rowsNow = @($rows | Where-Object Group -eq 'In the tray now'); $rowsNot = @($rows | Where-Object Group -eq 'Not in the tray now')
+Check "the list of tray icons is in parts: $(($parts | ForEach-Object { "$($_.Name) ($($_.ItemCount))" }) -join ', '); no row says otherwise than its part" `
+  ($parts.Count -eq 2 -and $parts[0].Name -eq 'In the tray now' -and $rowsNow.Count -gt 0 -and $rowsNot.Count -gt 0 -and
+   @($rowsNow | Where-Object { $_.Sub -like '*no icon found' -or $_.Sub -like '*not running' }).Count -eq 0 -and
+   @($rowsNot | Where-Object { $_.Sub -notlike '*no icon found' -and $_.Sub -notlike '*not running' }).Count -eq 0)
+"      in the tray now: $(($rowsNow | ForEach-Object { $_.Entry.ExeName } | Sort-Object -Unique) -join ', ')"
+"      not in the tray now: $(($rowsNot | ForEach-Object { $_.Entry.ExeName + $(if ($_.Sub -like '*not running') { ' (stopped)' }) } | Sort-Object -Unique) -join ', ')"
+# what Explorer says about three real apps: one with its icon in the tray, one running without it, one not running
+$present = M (T 'IconLocator') 'Present'
+function Item-Of($row) { $it = [Activator]::CreateInstance($itemT); $it.RegKey = $row.Entry.Key; $it.ExePath = $row.Entry.ExePath; $it.Title = $row.Entry.Title; $it }
+$open = Item-Of $rowsNow[0]; $background = Item-Of (@($rowsNot | Where-Object { $_.Sub -like '*no icon found' })[0]); $stopped = Item-Of (@($rowsNot | Where-Object { $_.Sub -like '*not running' })[0])
+$three = [Activator]::CreateInstance([System.Collections.Generic.List`1].MakeGenericType($itemT)); $three.Add($open); $three.Add($background); $three.Add($stopped)
+$there = Call $present $null @($three, $entries)
+Check "open or closed, as Explorer has it: with its icon ($([IO.Path]::GetFileName($open.ExePath))) $($there.Contains($open)); running without one ($([IO.Path]::GetFileName($background.ExePath))) $($there.Contains($background)); not running ($([IO.Path]::GetFileName($stopped.ExePath))) $($there.Contains($stopped))" `
+  ($there.Contains($open) -and -not $there.Contains($background) -and -not $there.Contains($stopped))
+$real = (Call (M $cfgT 'AddFolder') $cfg @('Real three')); $real.Items.AddRange($three); $background.HideWhenClosed = $true
+$fly2 = [Activator]::CreateInstance($flyT); Call $fill $fly2 @($real, $entries, $null) | Out-Null
+$shown1 = (@(F $fly2 '_tiles') | ForEach-Object { [IO.Path]::GetFileName($_.Item.ExePath) }) -join ' '
+$cfg.HideClosedApps = $true; Call $fill $fly2 @($real, $entries, $null) | Out-Null
+$shown2 = (@(F $fly2 '_tiles') | ForEach-Object { [IO.Path]::GetFileName($_.Item.ExePath) }) -join ' '
+$cfg.HideClosedApps = $false; $background.HideWhenClosed = $false; $fly2.Close(); [void]$cfg.Folders.Remove($real)
+Check "a real folder of the three: the one running without an icon set to hide -> [$shown1]; hide all closed -> [$shown2]" `
+  ($shown1 -eq "$([IO.Path]::GetFileName($open.ExePath)) $([IO.Path]::GetFileName($stopped.ExePath))" -and $shown2 -eq [IO.Path]::GetFileName($open.ExePath))
+$inner = $win.FindName('SettingsScroll').Content
+Check ("settings page: content {0} wide, {1} high; shown in a window {2} wide" -f [int]$inner.ActualWidth, [int]$inner.ActualHeight, [int]$win.ActualWidth) ($inner.ActualHeight -gt 600)
+Check "theme choices: $(@($win.FindName('ThemeChoices').ItemsSource).Count); highlight colours: $(@($win.FindName('AccentChoices').ItemsSource).Count)" (@($win.FindName('ThemeChoices').ItemsSource).Count -eq 11 -and @($win.FindName('AccentChoices').ItemsSource).Count -eq 10)
+"      categories line: $($win.FindName('CategoryInfo').Text)"
+"      version line: $($win.FindName('VersionText').Text)"
+Call $select $win @($fC, $false) | Out-Null; Pump 1500
+Check "'Folder settings' goes back to the Folders page and marks the folder: $(($win.FindName('FolderList').ItemsSource | Where-Object Marked | ForEach-Object Name) -join ',')" `
+  ($foldersPage.Visibility -eq 'Visible' -and (($win.FindName('FolderList').ItemsSource | Where-Object Marked | ForEach-Object Name) -join ',') -eq 'Network')
+$win.Close()
+
+# ---------- G. the window: reordering and the settings controls (folders with made-up program paths) ----------
+"== G. reordering and controls"
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false
+$A = New-Folder $cfg 'A' '' 0 3 -FakePaths; $B = New-Folder $cfg 'B' '' 3 2 -FakePaths; $C = New-Folder $cfg 'C' '' 0 0 -FakePaths
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$a1, $a2, $a3 = $A.Items[0], $A.Items[1], $A.Items[2]; $b1, $b2 = $B.Items[0], $B.Items[1]
+$names = @{}; $names[$a1] = 'a1'; $names[$a2] = 'a2'; $names[$a3] = 'a3'; $names[$b1] = 'b1'; $names[$b2] = 'b2'
+function State { ($cfg.Folders | ForEach-Object { "$($_.Name)[" + ((@($_.Items) | ForEach-Object { $names[$_] }) -join ' ') + ']' }) -join ' ' }
+$win = [Activator]::CreateInstance($mgrT)
+$win.WindowStartupLocation = 'Manual'; $win.Left = -30000; $win.Top = -30000; $win.Height = 1280
+$win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.WindowStyle = 'ToolWindow'
+$picker = $win.FindName('ColorPopup'); $pickerBody = $picker.Child; $picker.Child = $null
+$win.Show(); Pump 2000
+$chipT = T 'Chip'
+function Chip($folder, $item) { $c = [Activator]::CreateInstance($chipT); $chipT.GetProperty('Folder').SetValue($c, $folder); $chipT.GetProperty('Item').SetValue($c, $item); $c }
+$moveItem = M $mgrT 'MoveItem'; $moveFolder = M $mgrT 'MoveFolder'
+Check "start: $(State)" ((State) -eq 'A[a1 a2 a3] B[b1 b2] C[]')
+Call $moveItem $win @((Chip $A $a1), $A, $a3, $true) | Out-Null
+Check "a1 dropped on the right half of a3: $(State)" ((State) -eq 'A[a2 a3 a1] B[b1 b2] C[]')
+Call $moveItem $win @((Chip $A $a1), $A, $a2, $false) | Out-Null
+Check "a1 dropped on the left half of a2: $(State)" ((State) -eq 'A[a1 a2 a3] B[b1 b2] C[]')
+Call $moveItem $win @((Chip $A $a2), $B, $b1, $false) | Out-Null
+Check "a2 dropped on the left half of b1 (another folder): $(State)" ((State) -eq 'A[a1 a3] B[a2 b1 b2] C[]')
+Call $moveItem $win @((Chip $B $b2), $C, $null, $true) | Out-Null
+Check "b2 dropped on the empty folder's card: $(State)" ((State) -eq 'A[a1 a3] B[a2 b1] C[b2]')
+Call $moveItem $win @((Chip $A $a1), $A, $null, $true) | Out-Null
+Check "a1 dropped on its own folder's card (goes to the end): $(State)" ((State) -eq 'A[a3 a1] B[a2 b1] C[b2]')
+Call $moveItem $win @((Chip $A $a3), $A, $a1, $false) | Out-Null
+Check "a3 dropped where it already is: $(State)" ((State) -eq 'A[a3 a1] B[a2 b1] C[b2]')
+Call $moveItem $win @((Chip $B $a3), $C, $null, $true) | Out-Null
+Check "a stale drag (the icon is no longer in that folder) does nothing: $(State)" ((State) -eq 'A[a3 a1] B[a2 b1] C[b2]')
+Call $moveFolder $win @($C, $A, $false) | Out-Null
+Check "folder C dropped on the top half of A: $(State)" ((State) -eq 'C[b2] A[a3 a1] B[a2 b1]')
+Call $moveFolder $win @($C, $B, $true) | Out-Null
+Check "folder C dropped on the bottom half of B: $(State)" ((State) -eq 'A[a3 a1] B[a2 b1] C[b2]')
+Call $moveFolder $win @($A, $B, $false) | Out-Null
+Check "folder A dropped on the top half of B (where it already is): $(State)" ((State) -eq 'A[a3 a1] B[a2 b1] C[b2]')
+Call $moveFolder $win @($B, $A, $false) | Out-Null
+Check "folder B dropped on the top half of A: $(State)" ((State) -eq 'B[a2 b1] A[a3 a1] C[b2]')
+Pump 1200
+Check "the cards follow: $(($win.FindName('FolderList').ItemsSource | ForEach-Object Name) -join ' ')" ((($win.FindName('FolderList').ItemsSource | ForEach-Object Name) -join ' ') -eq 'B A C')
+$saved = Get-Content $settings -Raw | ConvertFrom-Json
+Check "the saved file has the same order: $(($saved.Folders | ForEach-Object Name) -join ' ')" ((($saved.Folders | ForEach-Object Name) -join ' ') -eq 'B A C')
+
+# the drop marks: an element tagged "before"/"after" shows the line
+$folderList = $win.FindName('FolderList')
+$container = $folderList.ItemContainerGenerator.ContainerFromIndex(1)
+$grid = [System.Windows.Media.VisualTreeHelper]::GetChild($container, 0)
+$lines = @($grid.Children | Where-Object { $_ -is [System.Windows.Controls.Border] -and $_.Height -eq 3 })
+$grid.Tag = 'before'; $win.UpdateLayout(); $v1 = "$($lines[0].Visibility)/$($lines[1].Visibility)"
+$grid.Tag = 'after'; $win.UpdateLayout(); $v2 = "$($lines[0].Visibility)/$($lines[1].Visibility)"
+$grid.Tag = $null; $win.UpdateLayout(); $v3 = "$($lines[0].Visibility)/$($lines[1].Visibility)"
+Check "drop line of a folder card (top/bottom): before=$v1 after=$v2 none=$v3" ($v1 -eq 'Visible/Collapsed' -and $v2 -eq 'Collapsed/Visible' -and $v3 -eq 'Collapsed/Collapsed')
+
+# an icon's chip: the bar in the gap beside it, and what is carried along
+$chipT2 = T 'Chip'
+$chipGrids = @(Find-All $folderList ([System.Windows.Controls.Grid])) | Where-Object { $_.AllowDrop -and $chipT2.IsInstanceOfType($_.DataContext) }
+$g = $chipGrids[0]; $bars = @($g.Children | Where-Object { $_ -is [System.Windows.Controls.Border] -and $_.Width -eq 3 })
+$g.Tag = 'before'; $win.UpdateLayout(); $v1 = "$($bars[0].Visibility)/$($bars[1].Visibility)"
+$g.Tag = 'after'; $win.UpdateLayout(); $v2 = "$($bars[0].Visibility)/$($bars[1].Visibility)"
+$g.Tag = $null; $win.UpdateLayout(); $v3 = "$($bars[0].Visibility)/$($bars[1].Visibility)"
+Check "$($chipGrids.Count) icon chips; bar beside a chip (left/right): before=$v1 after=$v2 none=$v3" ($chipGrids.Count -eq 5 -and $v1 -eq 'Visible/Collapsed' -and $v2 -eq 'Collapsed/Visible' -and $v3 -eq 'Collapsed/Collapsed')
+$chipBorder = $g.Children[0]
+$carry = (T 'DragGhost').GetMethod('Carry', $BF)
+$gh = $carry.Invoke($null, @($chipBorder, (Pt 10 10), 0.95, $null))
+$pic = $gh.Content.Source; Save-Png $pic (Join-Path $OutDir 'ghost-chip.png'); $r = Win-Rect (F $gh '_hwnd')
+Check ("what is carried for an icon: its chip, {0}x{1} px ({2} drawn), chip itself {3:0}x{4:0}; waiting off-screen at {5}" -f $pic.PixelWidth, $pic.PixelHeight, (Opaque-Pixels $pic), $chipBorder.ActualWidth, $chipBorder.ActualHeight, $r.Left) `
+  ((Opaque-Pixels $pic) -gt 500 -and $r.Left -lt -20000)
+$gh.Close()
+$cardB = @($folderList.ItemsSource)[0]
+$gh = (M $mgrT 'CarryFolder').Invoke($win, @($cardB))
+$pic = $gh.Content.Source; Save-Png $pic (Join-Path $OutDir 'ghost-folder.png')
+Check ("what is carried for a folder: a label with its icon and name, {0}x{1} px ({2} drawn)" -f $pic.PixelWidth, $pic.PixelHeight, (Opaque-Pixels $pic)) ((Opaque-Pixels $pic) -gt 1500 -and $pic.PixelHeight -lt 120)
+$gh.Close()
+# how it looks mid-drag: the first chip faded where it is, the bar after the second one; the first folder faded, a line under the second
+$chipBorder.SetCurrentValue([System.Windows.UIElement]::OpacityProperty, 0.35); $chipGrids[1].Tag = 'after'
+$win.UpdateLayout(); Pump 200
+Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-dragging-icon.png')
+$chipGrids[1].Tag = $null; $chipBorder.SetCurrentValue([System.Windows.UIElement]::OpacityProperty, 1.0)
+$grid0 = [System.Windows.Media.VisualTreeHelper]::GetChild($folderList.ItemContainerGenerator.ContainerFromIndex(0), 0)
+$grid0.Children[0].SetCurrentValue([System.Windows.UIElement]::OpacityProperty, 0.35); $grid.Tag = 'after'
+$win.UpdateLayout(); Pump 200
+Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-dragging-folder.png')
+$grid0.Children[0].ClearValue([System.Windows.UIElement]::OpacityProperty); $grid.Tag = $null; $win.UpdateLayout()
+
+# the "add" button on a folder says what it will add; the eye on a folder hides it from the tray
+$iconList = $win.FindName('IconList'); $addBefore = "$($win.Resources['AddSelText'])/$($win.Resources['AddSelOn'])"
+$iconList.SelectedItems.Add(@($iconList.Items)[0]); $iconList.SelectedItems.Add(@($iconList.Items)[1]); Pump 100
+$addTwo = "$($win.Resources['AddSelText'])/$($win.Resources['AddSelOn'])"
+$addButton = @(Find-All $folderList ([System.Windows.Controls.Button])) | Where-Object { "$($_.Content)" -like 'Add the 2*' } | Select-Object -First 1
+$iconList.SelectedItems.Clear(); Pump 100
+Check "the add button: nothing selected '$addBefore', two selected '$addTwo' (on a card: '$($addButton.Content)', enabled $($addButton.IsEnabled)), cleared '$($win.Resources['AddSelText'])/$($win.Resources['AddSelOn'])'" `
+  ($addBefore -eq 'Add selected icons/False' -and $addTwo -eq 'Add the 2 selected icons/True' -and $addButton -and "$($win.Resources['AddSelOn'])" -eq 'False')
+$cardA = @($folderList.ItemsSource) | Where-Object Name -eq 'A'
+$hideA = (M $mgrT 'FolderHide_Click')
+$eyeA = @(Find-All $folderList ([System.Windows.Controls.Button])) | Where-Object { [object]::ReferenceEquals($_.DataContext, $cardA) -and $_.ToolTip -like 'Shown in the tray*' } | Select-Object -First 1
+Raise0 $eyeA; Pump 1500
+$cardA2 = @($folderList.ItemsSource) | Where-Object Name -eq 'A'
+$savedHidden = (@((Get-Content $settings -Raw | ConvertFrom-Json).Folders | Where-Object Hidden) | ForEach-Object Name) -join ','
+$shownInTray = ($cfg.Folders | Where-Object { -not $_.Hidden } | ForEach-Object Name) -join ' '
+Check "the eye on folder A: hidden=$($A.Hidden); its card says '$($cardA2.HiddenNote)' ($($cardA2.HiddenVisibility)); saved as hidden: $savedHidden; folders that get a tray icon: $shownInTray" `
+  ($A.Hidden -and $cardA2.HiddenVisibility -eq 'Visible' -and $cardA2.HiddenNote -like 'Hidden: no icon*' -and $savedHidden -eq 'A' -and $shownInTray -eq 'B C')
+Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-folder-hidden.png')
+$eyeA = @(Find-All $folderList ([System.Windows.Controls.Button])) | Where-Object { [object]::ReferenceEquals($_.DataContext, $cardA2) -and $_.ToolTip -like 'Hidden:*' } | Select-Object -First 1
+Raise0 $eyeA; Pump 1200
+Check "the eye again: hidden=$($A.Hidden)" (-not $A.Hidden)
+
+# the eye on a chip: leave this icon out of the folder while its app is not running
+function Chip-Grids { @(Find-All $folderList ([System.Windows.Controls.Grid])) | Where-Object { $_.AllowDrop -and $chipT2.IsInstanceOfType($_.DataContext) } }
+$first = (Chip-Grids)[0]; $item = $first.DataContext.Item
+$eye = @(Find-All $first ([System.Windows.Controls.Button]))[0]
+$before = "$($first.DataContext.Hides)/$($first.DataContext.EyeEnabled)"
+$eye.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)); Pump 1500
+$chipNow = ((Chip-Grids) | Where-Object { [object]::ReferenceEquals($_.DataContext.Item, $item) }).DataContext
+$savedHides = @((Get-Content $settings -Raw | ConvertFrom-Json).Folders | ForEach-Object { $_.Items } | Where-Object HideWhenClosed).Count
+Check "the eye on a chip (was hides/enabled $before): the icon's switch is $($item.HideWhenClosed), the chip shows it ($($chipNow.Hides)), saved for $savedHides icon" `
+  ($before -eq 'False/True' -and $item.HideWhenClosed -and $chipNow.Hides -and $savedHides -eq 1)
+Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-chip-eye.png')
+
+# settings controls
+Call $select $win @($null, $true) | Out-Null; Pump 800
+$hb = $win.FindName('HideClosedBox'); $wasAll = $hb.IsChecked
+$hb.IsChecked = $true; $hb.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)); Pump 1500
+$chips = @((Chip-Grids) | ForEach-Object DataContext)
+Check "'Hide icons of apps that are not running' (was $wasAll): setting=$($cfg.HideClosedApps); all $($chips.Count) chips show it and their eyes are not to be pressed: $(@($chips | Where-Object { $_.Hides -and -not $_.EyeEnabled }).Count)" `
+  ($wasAll -eq $false -and $cfg.HideClosedApps -and $chips.Count -eq 5 -and @($chips | Where-Object { $_.Hides -and -not $_.EyeEnabled }).Count -eq 5)
+$hb.IsChecked = $false; $hb.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)); Pump 1200
+function Pick($panelName, $tag) { ($win.FindName($panelName).Children | Where-Object { $_.Tag -eq $tag }).IsChecked = $true }
+function Picked($panelName) { ($win.FindName($panelName).Children | Where-Object IsChecked | ForEach-Object Tag) -join ',' }
+Check "controls show the settings: icon=$(Picked 'IconSizeSeg') columns=$(Picked 'ColumnsSeg') style=$(Picked 'IconStyleSeg') hover=$(Picked 'HoverSeg') names=$($win.FindName('NamesBox').IsChecked) close=$($win.FindName('CloseBox').IsChecked) restore=$($win.FindName('RestoreBox').IsChecked)" `
+  ((Picked 'IconSizeSeg') -eq '16' -and (Picked 'ColumnsSeg') -eq '0' -and (Picked 'IconStyleSeg') -eq 'tile' -and (Picked 'HoverSeg') -eq '170' -and -not $win.FindName('NamesBox').IsChecked -and $win.FindName('CloseBox').IsChecked -and $win.FindName('RestoreBox').IsChecked)
+Pick 'IconSizeSeg' '24'; Pick 'ColumnsSeg' '5'; Pick 'IconStyleSeg' 'plain'; Pick 'HoverSeg' '400'
+Check "picking choices sets them: icon=$($cfg.IconSize) columns=$($cfg.Columns) style=$($cfg.FolderIconStyle) hover=$($cfg.HoverDelayMs)" ($cfg.IconSize -eq 24 -and $cfg.Columns -eq 5 -and $cfg.FolderIconStyle -eq 'plain' -and $cfg.HoverDelayMs -eq 400)
+$click = [System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)
+foreach ($box in 'NamesBox', 'CloseBox', 'RestoreBox') { $b = $win.FindName($box); $b.IsChecked = -not $b.IsChecked; $b.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)) }
+Check "ticking boxes sets them: names=$($cfg.ShowNames) closeAfterClick=$($cfg.CloseAfterClick) restoreOnExit=$($cfg.RestoreOnExit)" ($cfg.ShowNames -and -not $cfg.CloseAfterClick -and -not $cfg.RestoreOnExit)
+function Find-Buttons($el) {
+  $n = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($el)
+  for ($i = 0; $i -lt $n; $i++) { $ch = [System.Windows.Media.VisualTreeHelper]::GetChild($el, $i); if ($ch -is [System.Windows.Controls.Button]) { $ch }; Find-Buttons $ch }
+}
+$themeButtons = @(Find-Buttons $win.FindName('ThemeChoices'))
+($themeButtons | Where-Object { $_.DataContext.Key -eq 'forest' }).RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+$current = $themesT.GetProperty('Current', $BF).GetValue($null)
+Check "clicking the Forest theme: setting=$($cfg.Theme), in use=$($current.Key), window colour $((Brush 'WinBg').Color), its picture is framed: $((@($win.FindName('ThemeChoices').ItemsSource) | Where-Object { $_.Ring.Color -eq (Brush 'Accent').Color } | ForEach-Object Key) -join ',')" `
+  ($cfg.Theme -eq 'forest' -and $current.Key -eq 'forest' -and "$((Brush 'WinBg').Color)" -eq '#FF16201A')
+Pump 300   # the choices were drawn anew for the new theme
+$accentButtons = @(Find-Buttons $win.FindName('AccentChoices'))
+($accentButtons | Where-Object { $_.DataContext.Name -eq 'Orange' }).RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+Check "clicking the Orange highlight: setting=$($cfg.Accent), in use $((Brush 'Accent').Color)" ($cfg.Accent -eq '#E0632B' -and "$((Brush 'Accent').Color)" -eq '#FFE0632B')
+Pump 300
+# the colour picker (its content is out of the pop-up here, so nothing shows): the last highlight colour opens it
+$pickAt = M $mgrT 'PickAt'; $typed = M $mgrT 'UseTypedColor'; $hexBox = $win.FindName('ColorHex'); $title = $win.FindName('ColorTitle')
+$accentButtons = @(Find-Buttons $win.FindName('AccentChoices'))
+($accentButtons | Where-Object { $_.DataContext.Hex -eq 'pick' }).RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+$opened = "$($picker.IsOpen) '$($title.Text)' starts at $($hexBox.Text)"
+Call $pickAt $win @([double](210 / 360), [double]0.8, [double]0.0, $false) | Out-Null; $during = "$($hexBox.Text), setting still $($cfg.Accent)"
+Call $pickAt $win @($null, $null, $null, $true) | Out-Null; Pump 300
+$last = @($win.FindName('AccentChoices').ItemsSource)[-1]
+Check "the picker for the highlight colour: open $opened; while dragging $during; let go: setting=$($cfg.Accent), in use $((Brush 'Accent').Color); the last dot shows it ($($last.Fill.Color)) and is ringed ($($last.Ring -ne [System.Windows.Media.Brushes]::Transparent))" `
+  ($opened -eq "True 'Highlight colour' starts at #E0632B" -and $during -eq '#3399FF, setting still #E0632B' -and $cfg.Accent -eq '#3399FF' -and "$($last.Fill.Color)" -eq '#FF3399FF' -and $last.Ring -ne [System.Windows.Media.Brushes]::Transparent)
+$hexBox.Text = '33aaff'; Call $typed $win @() | Out-Null
+Check "typing 33aaff in the picker's box: setting=$($cfg.Accent)" ($cfg.Accent -eq '#33AAFF')
+$hexBox.Text = 'not a colour'; Call $typed $win @() | Out-Null
+Check "typing nonsense leaves it: setting=$($cfg.Accent), box shows '$($hexBox.Text)'" ($cfg.Accent -eq '#33AAFF' -and $hexBox.Text -eq '#33AAFF')
+# what the picker looks like, drawn by itself
+$pickerBody.Measure([System.Windows.Size]::new(400, 600)); $pickerBody.Arrange([System.Windows.Rect]::new(0, 0, $pickerBody.DesiredSize.Width, $pickerBody.DesiredSize.Height)); $pickerBody.UpdateLayout()
+Call $pickAt $win @($null, $null, $null, $false) | Out-Null; $pickerBody.UpdateLayout()
+Render $pickerBody $pickerBody.DesiredSize.Width $pickerBody.DesiredSize.Height 2 (Join-Path $OutDir 'colour-picker.png') (Brush 'WinBg')
+$picker.IsOpen = $false; Pump 200
+$accentButtons = @(Find-Buttons $win.FindName('AccentChoices'))
+($accentButtons | Where-Object { $_.DataContext.Hex -eq '' }).RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+Check "the first dot (A) goes back to the theme's own: setting='$($cfg.Accent)', in use $((Brush 'Accent').Color)" ($cfg.Accent -eq '' -and "$((Brush 'Accent').Color)" -eq '#FF6FCF8E')
+$saved = Get-Content $settings -Raw | ConvertFrom-Json
+Check "all of it is in the saved file: theme=$($saved.Theme) icon=$($saved.IconSize) columns=$($saved.Columns) style=$($saved.FolderIconStyle) hover=$($saved.HoverDelayMs) names=$($saved.ShowNames)" `
+  ($saved.Theme -eq 'forest' -and $saved.IconSize -eq 24 -and $saved.Columns -eq 5 -and $saved.FolderIconStyle -eq 'plain' -and $saved.HoverDelayMs -eq 400 -and $saved.ShowNames)
+# the preview
+function Raise($el) { $el.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)) }
+function Pixel($bmp, [double]$x, [double]$y) {   # at a place given in the picture's own units (1/96 inch)
+  $px = [byte[]]::new(4); $bmp.CopyPixels([System.Windows.Int32Rect]::new([int]($x * $bmp.DpiX / 96), [int]($y * $bmp.DpiY / 96), 1, 1), $px, 4, 0)
+  '#{0:X2}{1:X2}{2:X2}' -f $px[2], $px[1], $px[0]
+}
+$popNew = $win.FindName('PrevPopNew'); $popBox = $win.FindName('PrevPopBox'); $pointer = $win.FindName('PrevPointer'); $note = $win.FindName('PreviewNote')
+$pane = $win.FindName('PreviewPane'); $loose = $win.FindName('PrevLoose'); $folderIcon = $win.FindName('PrevFolderIcon')
+Pump 600
+Check ("the preview: a folder {0}x{1}, its tray icon {2} px, the grouped icons beside it (they are not hidden here): {3}; motion is {4}" -f [int]$popNew.Source.Width, [int]$popNew.Source.Height, $folderIcon.Source.PixelWidth, @($loose.ItemsSource).Count, [System.Windows.SystemParameters]::ClientAreaAnimation) `
+  ($pane.Visibility -eq 'Visible' -and $popNew.Source -ne $null -and $folderIcon.Source -ne $null -and @($loose.ItemsSource).Count -gt 0)
+$h0 = $popNew.Source.Height
+$nb = $win.FindName('NamesBox'); $nb.IsChecked = $false; Raise $nb; Pump 700; $h1 = $popNew.Source.Height
+Check "names off: the preview's folder gets lower ($([int]$h0) -> $([int]$h1))" ($h1 -lt $h0)
+$xl = @(Find-All $win.FindName('IconSizeSeg') ([System.Windows.Controls.RadioButton])) | Where-Object Tag -eq '32'; $xl.IsChecked = $true; Pump 700; $h2 = $popNew.Source.Height
+Check "extra large icons: it grows ($([int]$h1) -> $([int]$h2)); setting $($cfg.IconSize)" ($h2 -gt $h1 -and $cfg.IconSize -eq 32)
+$hc = $win.FindName('HideClosedBox'); $hc.IsChecked = $true; Raise $hc; Pump 700; $h3 = $popNew.Source.Height; $w3 = $popNew.Source.Width
+Check "hide icons of apps that are not running: the example's stopped app is gone (6 icons in rows of 5 -> 5: height $([int]$h2) -> $([int]$h3)); note: '$($note.Text)'" ($h3 -lt $h2 -and $note.Text -like '*left out*')
+$hc.IsChecked = $false; Raise $hc; Pump 700
+Check "and back: height $([int]$popNew.Source.Height); note: '$($note.Text)'" ($popNew.Source.Height -eq $h2 -and $note.Text -like '*faded*')
+$flyButtons = @(Find-Buttons $win.FindName('FlyThemeChoices'))
+Raise ($flyButtons | Where-Object { $_.DataContext.Key -eq 'rose' }); Pump 700
+$inside = Pixel $popNew.Source 24 24
+$ringed = (@($win.FindName('FlyThemeChoices').ItemsSource) | Where-Object { $_.Ring.Color -eq (Brush 'Accent').Color } | ForEach-Object Name) -join ','
+Check "the Rose pop-up theme ($($flyButtons.Count) cards): setting=$($cfg.FlyoutTheme), pop-up $((Brush 'FlyBg').Color), window still $((Brush 'WinBg').Color), framed card: $ringed, preview's folder is $inside there, saved: $((Get-Content $settings -Raw | ConvertFrom-Json).FlyoutTheme)" `
+  ($flyButtons.Count -eq 12 -and $cfg.FlyoutTheme -eq 'rose' -and "$((Brush 'FlyBg').Color)" -eq '#F7FCF3F5' -and "$((Brush 'WinBg').Color)" -eq '#FF16201A' -and $ringed -eq 'Rose' -and $inside -match '^#[EF][0-9A-F][EF][0-9A-F][EF][0-9A-F]$' -and (Get-Content $settings -Raw | ConvertFrom-Json).FlyoutTheme -eq 'rose')
+# both rows of theme cards are drawn the same size
+$tb = @(Find-Buttons $win.FindName('ThemeChoices'))[0]; $fb = @(Find-Buttons $win.FindName('FlyThemeChoices'))[0]
+Check ("theme cards, window and pop-up alike: {0:0}x{1:0} and {2:0}x{3:0}" -f $tb.ActualWidth, $tb.ActualHeight, $fb.ActualWidth, $fb.ActualHeight) ($tb.ActualWidth -eq $fb.ActualWidth -and $tb.ActualHeight -eq $fb.ActualHeight -and $tb.ActualWidth -gt 80)
+# what is behind each icon
+function Seg($panel, $tag) { $win.FindName($panel).Children | Where-Object { $_.Tag -eq $tag } }
+(Seg 'IconBgSeg' 'none').IsChecked = $true; Pump 500
+$none = "$($cfg.IconBackground) $((Brush 'TileBackdrop').Color) '$($note.Text)'"
+$colourChoice = Seg 'IconBgSeg' 'color'; $colourChoice.IsChecked = $true; Raise $colourChoice; Pump 500
+$first = "$($cfg.IconBackground) open=$($picker.IsOpen) sample=$($win.FindName('IconBgFill').Visibility)"
+Call $pickAt $win @([double](120 / 360), [double]0.5, [double]0.2, $true) | Out-Null; Pump 500
+$behind = Pixel $popNew.Source 22 54
+$own = "$($cfg.IconBackground) $((Brush 'TileBackdrop').Color) sample $($win.FindName('IconBgFill').Background.Color)"
+$picker.IsOpen = $false
+Check "icon background: none -> [$none]; a colour -> at once [$first], then picked [$own], in the preview behind the first icon: $behind; saved: $((Get-Content $settings -Raw | ConvertFrom-Json).IconBackground)" `
+  ($none -like "none #00FFFFFF 'Nothing is behind*" -and $first -eq '#D9DDE6 open=True sample=Visible' -and $own -eq '#66CC66 #FF66CC66 sample #FF66CC66' -and (Get-Content $settings -Raw | ConvertFrom-Json).IconBackground -eq '#66CC66')
+(Seg 'IconBgSeg' '').IsChecked = $true; Pump 500
+Check "icon background back to automatic: '$($cfg.IconBackground)', sample $($win.FindName('IconBgFill').Visibility), choice shown: '$(Picked 'IconBgSeg')'" ($cfg.IconBackground -eq '' -and $win.FindName('IconBgFill').Visibility -eq 'Collapsed' -and (Picked 'IconBgSeg') -eq '')
+# ---- what is behind the folder icons in the taskbar: automatic, none, a colour
+function Px($bmp, [int]$ix, [int]$iy) {
+  $c = [System.Windows.Media.Imaging.FormatConvertedBitmap]::new($bmp, [System.Windows.Media.PixelFormats]::Bgra32, $null, 0)
+  $buf = [byte[]]::new(4); $c.CopyPixels([System.Windows.Int32Rect]::new($ix, $iy, 1, 1), $buf, 4, 0)
+  '#{0:X2}{1:X2}{2:X2}{3:X2}' -f $buf[3], $buf[2], $buf[1], $buf[0]
+}
+$prevIcon = $win.FindName('PrevFolderIcon'); $fbFill = $win.FindName('FolderBgFill')
+function TileTop { $s = $prevIcon.Source; Px $s ([int]($s.PixelWidth / 2)) 1 }   # the tile's upper edge, above the icons
+$t0 = "$(Picked 'IconStyleSeg') sample=$($fbFill.Visibility) edge=$((TileTop).Substring(0, 3))"
+$fc = Seg 'IconStyleSeg' 'color'; $fc.IsChecked = $true; Raise $fc; Pump 700
+$accentNow = '#{0:X2}{1:X2}{2:X2}' -f (Brush 'Accent').Color.R, (Brush 'Accent').Color.G, (Brush 'Accent').Color.B
+$t1 = "$($cfg.FolderIconStyle) $($cfg.FolderIconColor) open=$($picker.IsOpen) '$($title.Text)' sample=$($fbFill.Visibility) edge=$(TileTop)"
+Check "folder icon background: at first [$t0]; 'A colour…' puts the highlight colour ($accentNow) there at once and opens the picker: [$t1]" `
+  ($t0 -match '^(tile|plain) sample=Collapsed edge=#' -and $t0 -notlike '*edge=#FF' -and $t1 -eq "color $accentNow open=True 'Colour behind folder icons' sample=Visible edge=#FF$($accentNow.Substring(1))")
+$hexBox.Text = 'C2416B'; Call $typed $win @() | Out-Null; Pump 900
+$cards = @($win.FindName('FolderList').ItemsSource)
+$cardEdge = ($cards | ForEach-Object { $p = $_.Preview; Px $p ([int]($p.PixelWidth / 2)) 1 }) -join ','
+$savedNow = Get-Content $settings -Raw | ConvertFrom-Json
+Check "typed C2416B: setting $($cfg.FolderIconColor), preview edge $(TileTop), sample $($fbFill.Background.Color), the $($cards.Count) folder cards' icons: $cardEdge; saved: $($savedNow.FolderIconStyle) $($savedNow.FolderIconColor); note: '$($note.Text)'" `
+  ($cfg.FolderIconColor -eq '#C2416B' -and (TileTop) -eq '#FFC2416B' -and "$($fbFill.Background.Color)" -eq '#FFC2416B' -and $cards.Count -ge 2 -and
+   @($cardEdge -split ',' | Where-Object { $_ -ne '#FFC2416B' }).Count -eq 0 -and $savedNow.FolderIconStyle -eq 'color' -and $savedNow.FolderIconColor -eq '#C2416B' -and $note.Text -like '*tile in your colour*')
+$picker.IsOpen = $false
+# a folder with a symbol of its own gets the tile too, with the symbol in black or white
+$symbols = (T 'FolderIcons').GetField('List', $BF).GetValue($null)
+$sym = $symbols[3]; $spec = "builtin:$($sym.Key)"
+$ownM = M (T 'FolderIcons') 'Own'
+$plainSym = Call $ownM $null @($spec, 32, $false, $null)
+$onTile = Call $ownM $null @($spec, 32, $false, [System.Windows.Media.Color]::FromRgb(0xC2, 0x41, 0x6B))
+$onPale = Call $ownM $null @($spec, 32, $false, [System.Windows.Media.Color]::FromRgb(0xFF, 0xE9, 0xD6))
+function Inks($bmp) {   # the opaque colours in a picture, most frequent first
+  $c = [System.Windows.Media.Imaging.FormatConvertedBitmap]::new($bmp, [System.Windows.Media.PixelFormats]::Bgra32, $null, 0)
+  $buf = [byte[]]::new($c.PixelWidth * $c.PixelHeight * 4); $c.CopyPixels($buf, $c.PixelWidth * 4, 0); $n = @{}
+  for ($i = 0; $i -lt $buf.Length; $i += 4) { if ($buf[$i + 3] -eq 255) { $k = '#{0:X2}{1:X2}{2:X2}' -f $buf[$i + 2], $buf[$i + 1], $buf[$i]; $n[$k] = 1 + [int]$n[$k] } }
+  ($n.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 2 | ForEach-Object { "$($_.Key)x$($_.Value)" }) -join ' '
+}
+$i1 = Inks $plainSym; $i2 = Inks $onTile; $i3 = Inks $onPale
+Check "symbol '$($sym.Key)' at 32 px: alone [$i1]; on the #C2416B tile [$i2]; on a pale #FFE9D6 tile [$i3]" `
+  ($i1 -like '#FFFFFFx*' -and $i2 -like '#C2416Bx* #FFFFFFx*' -and $i3 -like '#FFE9D6x* #000000x*')
+(Seg 'IconStyleSeg' 'plain').IsChecked = $true; Pump 700
+$t2 = "$($cfg.FolderIconStyle) colour kept: $($cfg.FolderIconColor) sample=$($fbFill.Visibility) edge=$(TileTop) '$($note.Text)'"
+(Seg 'IconStyleSeg' 'tile').IsChecked = $true; Pump 700
+$t3 = "$($cfg.FolderIconStyle) sample=$($fbFill.Visibility) edge=$((TileTop).Substring(0, 3)) '$($note.Text)'"
+Check "folder icon background 'None': [$t2]; 'Automatic': [$t3]" `
+  ($t2 -like "plain colour kept: #C2416B sample=Collapsed edge=#00* 'Nothing is behind*" -and $t3 -like "tile sample=Collapsed edge=#* 'The folder's icon in the taskbar sits on a soft tile*" -and $t3 -notlike '*edge=#FF *' -and $t3 -notlike '*edge=#00 *')
+$fc = Seg 'IconStyleSeg' 'color'; $fc.IsChecked = $true; Raise $fc; Pump 700; $picker.IsOpen = $false
+Check "'A colour…' again uses the colour picked before at once: $($cfg.FolderIconStyle) $($cfg.FolderIconColor), edge $(TileTop), choice shown '$(Picked 'IconStyleSeg')'" ($cfg.FolderIconStyle -eq 'color' -and (TileTop) -eq '#FFC2416B' -and (Picked 'IconStyleSeg') -eq 'color')
+$t4 = [Activator]::CreateInstance($cfgT); $t4.FolderIconStyle = 'color'; [void]$t4.Tidy(); $a = "$($t4.FolderIconStyle)"
+$t4.FolderIconStyle = 'color'; $t4.FolderIconColor = 'zzz'; [void]$t4.Tidy(); $b = "$($t4.FolderIconStyle)/'$($t4.FolderIconColor)'"
+$t4.FolderIconStyle = 'color'; $t4.FolderIconColor = '#123456'; [void]$t4.Tidy(); $c = "$($t4.FolderIconStyle)/$($t4.FolderIconColor)"
+$t4.FolderIconStyle = 'plain'; [void]$t4.Tidy(); $d = "$($t4.FolderIconStyle)/$($t4.FolderIconColor)"
+Check "a settings file edited by hand: 'color' without a colour -> $a; with nonsense -> $b; with one -> $c; plain keeps the colour -> $d" ($a -eq 'tile' -and $b -eq "tile/''" -and $c -eq 'color/#123456' -and $d -eq 'plain/#123456')
+
+# ---- Windows' ^ arrow (the registry value is the test key set at the top: the real tray is not touched)
+$tcT = T 'TrayChevron'; $isHidden = $tcT.GetProperty('IsHidden', $BF); $setArrow = M $tcT 'Set'
+[void]$setArrow.Invoke($null, @($false, 'test start'))
+[void](M $mgrT 'ShowChevron').Invoke($win, @())
+$cbx = $win.FindName('ChevronBox'); $cnote = $win.FindName('ChevronNote'); $prevCh = $win.FindName('PrevChevron')
+$behind = @(F $win '_behindArrow')
+"      icons behind the arrow that are in no folder, as the window sees them: $($behind.Count)"
+$a0 = "box=$($cbx.IsChecked) setting=$($cfg.HideChevron) preview arrow=$($prevCh.Visibility)"
+$n0 = $cnote.Text
+$cbx.IsChecked = $true; Raise $cbx; Pump 900
+$savedNow = Get-Content $settings -Raw | ConvertFrom-Json
+$a1 = "Windows' switch off=$($isHidden.GetValue($null)) box=$($cbx.IsChecked) setting=$($cfg.HideChevron) saved=$($savedNow.HideChevron) preview arrow=$($prevCh.Visibility)"
+$n1 = $cnote.Text; $p1 = $note.Text
+Check "the ^ arrow box: at first [$a0]; ticked [$a1]; preview note '$p1'" `
+  ($a0 -eq 'box=False setting=False preview arrow=Visible' -and $a1 -eq "Windows' switch off=True box=True setting=True saved=True preview arrow=Collapsed" -and $p1 -like '*gone from the tray*')
+Check "its note, arrow shown: '$($n0.Substring(0, [Math]::Min(96, $n0.Length)))…'; arrow off: '$($n1.Substring(0, [Math]::Min(70, $n1.Length)))…'; both name the loose icons when there are any ($($behind.Count))" `
+  ($n0 -like 'Grouped icons sit behind this arrow*' -and $n1 -like 'The arrow is off while Tray Folders runs*' -and
+   ($behind.Count -eq 0 -or ($n0 -like '*could not be reached then:*' -and $n1 -like '*cannot be reached now:*')))
+$win.FindName('SettingsScroll').ScrollToVerticalOffset(520); Pump 500
+Render $win $win.ActualWidth 900 1.5 (Join-Path $OutDir 'window-settings-arrow-and-tile.png')
+$win.FindName('SettingsScroll').ScrollToVerticalOffset(0); Pump 300
+$cbx.IsChecked = $false; Raise $cbx; Pump 900
+$savedNow = Get-Content $settings -Raw | ConvertFrom-Json
+Check "unticked: Windows' switch off=$($isHidden.GetValue($null)), setting=$($cfg.HideChevron), saved=$($savedNow.HideChevron), preview arrow $($prevCh.Visibility)" `
+  (-not $isHidden.GetValue($null) -and -not $cfg.HideChevron -and -not $savedNow.HideChevron -and $prevCh.Visibility -eq 'Visible')
+# switched off in Windows' own settings, not by the app: the box shows it, and the app would leave it alone
+[void]$setArrow.Invoke($null, @($true, 'as if in Windows settings'))
+[void](M $mgrT 'ShowChevron').Invoke($win, @())
+$n2 = $cnote.Text; $a2 = "box=$($cbx.IsChecked) setting=$($cfg.HideChevron)"
+[void]$setArrow.Invoke($null, @($false, 'test end'))
+[void](M $mgrT 'ShowChevron').Invoke($win, @())
+Check "switched off in Windows itself: [$a2] '$($n2.Substring(0, [Math]::Min(60, $n2.Length)))…'; on again: box=$($cbx.IsChecked)" ($a2 -eq 'box=True setting=False' -and $n2 -like 'The arrow is switched off in Windows.*' -and -not $cbx.IsChecked)
+# the setting is on but the arrow shows (switched on in Windows, or lent to a click): the box stays ticked
+$cfg.HideChevron = $true
+[void](M $mgrT 'ShowChevron').Invoke($win, @())
+$a3 = "box=$($cbx.IsChecked) arrow off=$($isHidden.GetValue($null))"; $n3 = $cnote.Text
+$cbx.IsChecked = $false; Raise $cbx; Pump 700
+$savedNow = Get-Content $settings -Raw | ConvertFrom-Json
+Check "setting on while the arrow shows: [$a3] '$($n3.Substring(0, [Math]::Min(64, $n3.Length)))…'; unticked: setting=$($cfg.HideChevron), saved=$($savedNow.HideChevron), box=$($cbx.IsChecked)" `
+  ($a3 -eq 'box=True arrow off=False' -and $n3 -like 'The arrow is showing right now*' -and -not $cfg.HideChevron -and -not $savedNow.HideChevron -and -not $cbx.IsChecked)
+# leave the folder icons as the later checks expect them
+(Seg 'IconStyleSeg' 'tile').IsChecked = $true; Pump 700
+# a pop-up colour of one's own
+$flyButtons = @(Find-Buttons $win.FindName('FlyThemeChoices'))
+Raise ($flyButtons | Where-Object { $_.DataContext.Key -eq 'custom' }); Pump 300
+$before = "$($cfg.FlyoutTheme) open=$($picker.IsOpen) '$($title.Text)'"
+$hexBox.Text = '#1B4D5C'; Call $typed $win @() | Out-Null; Pump 700
+$inside = Pixel $popNew.Source 24 24
+$picker.IsOpen = $false
+Check "a pop-up colour of one's own: the card opens the picker without changing anything [$before]; typed #1B4D5C: theme=$($cfg.FlyoutTheme) colour=$($cfg.FlyoutColor), pop-up $((Brush 'FlyBg').Color), preview's folder is $inside there" `
+  ($before -eq "rose open=True 'Your own pop-up colour'" -and $cfg.FlyoutTheme -eq 'custom' -and $cfg.FlyoutColor -eq '#1B4D5C' -and "$((Brush 'FlyBg').Color)" -eq '#F51B4D5C' -and $inside -match '^#1[0-9A-F]4[0-9A-F]5[0-9A-F]$')
+# a window theme of one's own
+$themeButtons = @(Find-Buttons $win.FindName('ThemeChoices'))
+Raise ($themeButtons | Where-Object { $_.DataContext.Key -eq 'custom' }); Pump 300
+$before = "$($cfg.Theme) open=$($picker.IsOpen)"
+$hexBox.Text = '#3B2A55'; Call $typed $win @() | Out-Null; Pump 700
+$cur = $themesT.GetProperty('Current', $BF).GetValue($null)
+$picker.IsOpen = $false
+$ringed = (@($win.FindName('ThemeChoices').ItemsSource) | Where-Object { $_.Ring.Color -eq (Brush 'Accent').Color } | ForEach-Object Name) -join ','
+Check "a window theme of one's own: [$before]; typed #3B2A55: theme=$($cfg.Theme), window $((Brush 'WinBg').Color), panels $((Brush 'PanelBg').Color), text $((Brush 'Ink').Color), dark=$($cur.Dark), framed card: $ringed; the pop-up keeps its own ($((Brush 'FlyBg').Color))" `
+  ($before -eq 'forest open=True' -and $cfg.Theme -eq 'custom' -and "$((Brush 'WinBg').Color)" -eq '#FF3B2A55' -and $cur.Dark -and $ringed -eq 'Your own' -and "$((Brush 'FlyBg').Color)" -eq '#F51B4D5C')
+Pump 400
+Render $win $win.ActualWidth 900 1.5 (Join-Path $OutDir 'window-settings-own-colours.png')
+$themeButtons = @(Find-Buttons $win.FindName('ThemeChoices'))
+Raise ($themeButtons | Where-Object { $_.DataContext.Key -eq 'forest' }); Pump 500
+$back = "$($cfg.Theme)/$($cfg.ThemeColor)"
+$themeButtons = @(Find-Buttons $win.FindName('ThemeChoices'))
+Raise ($themeButtons | Where-Object { $_.DataContext.Key -eq 'custom' }); Pump 500
+Check "back to Forest keeps the colour [$back]; 'Your own' again uses it at once: theme=$($cfg.Theme), window $((Brush 'WinBg').Color)" ($back -eq 'forest/#3B2A55' -and $cfg.Theme -eq 'custom' -and "$((Brush 'WinBg').Color)" -eq '#FF3B2A55')
+$picker.IsOpen = $false
+$themeButtons = @(Find-Buttons $win.FindName('ThemeChoices'))
+Raise ($themeButtons | Where-Object { $_.DataContext.Key -eq 'forest' }); Pump 500
+$flyButtons = @(Find-Buttons $win.FindName('FlyThemeChoices'))
+Raise ($flyButtons | Where-Object { $_.DataContext.Key -eq 'rose' }); Pump 700
+Pump 400
+Render $win $win.ActualWidth 760 1.5 (Join-Path $OutDir 'window-settings-preview.png')
+# the demonstrations
+$play = M $mgrT 'PlayDemo'
+Call $play $win @('open') | Out-Null; Pump 350; $mid = "pointer $($pointer.Opacity), folder $($popBox.Opacity)"
+Render $win $win.ActualWidth 760 1.5 (Join-Path $OutDir 'window-settings-demo-open.png')
+Pump 3400
+Check "acting out 'opens on hover after half a second': on the way [$mid]; at the end folder $($popBox.Opacity), pointer $([math]::Round($pointer.Opacity, 2)); note: '$($note.Text)'" `
+  ($mid -eq 'pointer 1, folder 0' -and $popBox.Opacity -eq 1 -and $pointer.Opacity -lt 0.05 -and $note.Text -like '*rests on its icon for half a second*')
+$cb = $win.FindName('CloseBox'); $cb.IsChecked = $true; Raise $cb; Pump 1750; $midFolder = $popBox.Opacity
+Render $win $win.ActualWidth 760 1.5 (Join-Path $OutDir 'window-settings-demo-click.png')
+Pump 1900
+Check "ticking 'close the folder after a click' acts it out: folder after the click $([math]::Round($midFolder, 2)), then back to $($popBox.Opacity); note: '$($note.Text)'" `
+  ($midFolder -lt 0.05 -and $popBox.Opacity -eq 1 -and $note.Text -like '*closes the folder*')
+Call $play $win @('open') | Out-Null; Pump 200
+[void](M $mgrT 'ShowPreview').Invoke($win, @($true))
+Check "a change of look during a demonstration ends it: folder $($popBox.Opacity), pointer $($pointer.Opacity)" ($popBox.Opacity -eq 1 -and $pointer.Opacity -eq 0)
+$win.Width = 900; Pump 400; $narrow = $pane.Visibility; $win.Width = 1080; Pump 400
+Check "a narrow window (900) has no preview pane: $narrow; wide again: $($pane.Visibility)" ($narrow -eq 'Collapsed' -and $pane.Visibility -eq 'Visible')
+Pump 500
+Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-settings-after-clicks.png')
+$win.Close()
+}
+finally {
+  # the test folder and the test registry key go away again
+  Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath "HKCU:\$testKey" -Recurse -Force -ErrorAction SilentlyContinue
+  if ((Test-Path 'HKCU:\Software\TrayFoldersTest') -and -not (Get-ChildItem 'HKCU:\Software\TrayFoldersTest')) { Remove-Item 'HKCU:\Software\TrayFoldersTest' -Force }
+  "removed the test settings folder and the test registry key"
+}
+"== $script:fails check(s) failed"
