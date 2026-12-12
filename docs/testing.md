@@ -4,7 +4,7 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 249 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 255 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
@@ -31,6 +31,9 @@ buttons and boxes the way a click would, and compares what comes out. It reports
   added again, and leaving the app stops the tries. The icons are drawn again at the taskbar's size after an
   Explorer restart and after a change of display, scale or icon size, once for a burst of such messages
   (sent to the app's own window only, never broadcast)
+- **O** a closed app is started once: another start of it within five seconds does nothing, while a later
+  one, one after a click reached its icon, and one after a start that failed go through. Nothing is started:
+  the starts are only counted
 
 Build first, then run it from the repository's folder:
 
@@ -210,6 +213,12 @@ exist yet); **Edit my own list…** opening Notepad.
 Not tested yet, because nothing has been clicked since the change: the folder staying open after a right
 click and following the app's menu (and stepping behind it); the two new entries in the folder icon's menu;
 choosing an icon in the picker and seeing it in the tray; the file dialog.
+
+Not tested yet in the real tray, only with the stand-in for Explorer (part N) and counted starts (part O): a
+folder icon that Explorer refuses at a real sign-in and that comes in later; the folder icons after a real
+Explorer restart, after a change of scale on the taskbar's monitor and after a change of resolution;
+whether Windows' own messages for those reach the app's hidden window (they were sent to it directly); a
+double click on the faded icon of a closed app.
 
 Not tested yet for the direct way: any click on DesktopOK; left and double clicks on Intel Driver & Support
 Assistant, CompactGUI and NVIDIA Settings (right clicks only, see above); a program started after Tray

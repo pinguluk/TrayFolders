@@ -112,6 +112,9 @@ version starts with 0, anything may still change.
 - After an Explorer restart, and when the display, its scale or the size of small icons changes, the folder
   icons are drawn again at the size the taskbar wants now. Before, they kept the size they were drawn at and
   looked blurred, too small or too big
+- A double click, or two quick clicks, on the faded icon of a closed app starts the app once. Before, it was
+  started twice. Another start of the same app within five seconds does nothing; a click after that, or
+  after a click has reached its icon, starts it as before
 - The README and "How it works" said that the app changes nothing in Windows and that nothing is lost after
   a kill. They now list what is changed and the ways back, the one by hand included
 

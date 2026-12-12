@@ -86,6 +86,7 @@ Windows keeps a record of every app that ever showed a tray icon, so the list ha
 ### Apps that are not running
 
 An icon in a folder whose app shows no tray icon right now is drawn faded. A click on it starts the app.
+A double click, or another click within five seconds while the app comes up, starts it only once.
 If you would rather not see it:
 
 - the eye on the icon's chip (Folders page) leaves that one icon out of the folder until its app is back

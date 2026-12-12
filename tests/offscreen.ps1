@@ -1922,6 +1922,44 @@ finally {
   if ($th) { Call (M $hostT 'Dispose') $th @() | Out-Null }
   $shellF.SetValue($null, $null); $logF.SetValue($null, $null)
 }
+
+# ---------- O. a closed app is started once ----------
+"== O. a closed app is started once"
+# A click on the faded icon of a closed app starts the app (TrayAutomation.Forward, once Explorer has no icon for it).
+# Nothing is started here: the starts are only counted (AppStarts.StartOverride). The paths are made up.
+$startsT = T 'AppStarts'; $startF = $startsT.GetField('StartOverride', $BF); $startedD = $startsT.GetField('Started', $BF).GetValue($null)
+$startM = M $startsT 'Start'; $recentM = M $startsT 'Recent'; $backM = M $startsT 'IconBack'
+$script:startedNow = [System.Collections.ArrayList]::new(); $script:startWorks = $true
+$chatExe = 'C:\TrayFoldersTest\Chat\chat.exe'; $gameExe = 'C:\TrayFoldersTest\Games\launcher.exe'; $brokenExe = 'C:\TrayFoldersTest\broken.exe'
+function Start-App($exe) { [bool](Call $startM $null @($exe)) }
+function Just-Started($exe) { [bool](Call $recentM $null @($exe)) }
+function Started-Now { $script:startedNow -join ', ' }
+try {
+  $startF.SetValue($null, [Func[string, bool]] { param($exe) [void]$script:startedNow.Add([IO.Path]::GetFileName($exe)); $script:startWorks })
+  if ($null -eq $startF.GetValue($null)) { throw 'the starts could not be redirected: stopping before a program is started' }
+  $logF.SetValue($null, $trayLog); Remove-Item -LiteralPath $trayLog -ErrorAction SilentlyContinue
+  $a1 = Start-App $chatExe; $a2 = Start-App $chatExe; $a3 = Start-App $chatExe.ToUpper(); $r1 = Just-Started $chatExe
+  Check "a click and another one at once (a double click, two quick clicks): answered $a1, $a2 and, the path in capitals, $a3; started [$(Started-Now)]; counts as just started: $r1" `
+    ($a1 -and $a2 -and $a3 -and (Started-Now) -eq 'chat.exe' -and $r1)
+  $b1 = Start-App $gameExe
+  Check "another app is started all the same ($b1): [$(Started-Now)]; it is not the one just started: $(-not (Just-Started 'C:\TrayFoldersTest\Other\other.exe'))" `
+    ($b1 -and (Started-Now) -eq 'chat.exe, launcher.exe' -and -not (Just-Started 'C:\TrayFoldersTest\Other\other.exe'))
+  # a deliberate click later: the few seconds are over
+  $startedD[$chatExe] = [Environment]::TickCount64 - 5001
+  $r2 = Just-Started $chatExe; $a4 = Start-App $chatExe
+  Check "5 s later it no longer counts as just started ($(-not $r2)), and a click starts it again ($a4): [$(Started-Now)]" (-not $r2 -and $a4 -and (Started-Now) -eq 'chat.exe, launcher.exe, chat.exe')
+  # a click reached its icon (it is up), then it was closed and its faded icon clicked again, within the few seconds
+  Call $backM $null @($chatExe) | Out-Null; $r3 = Just-Started $chatExe; $a5 = Start-App $chatExe
+  Check "once a click has reached its icon (just started: $r3), a click on its faded icon starts it again at once ($a5): [$(Started-Now)]" `
+    (-not $r3 -and $a5 -and (Started-Now) -eq 'chat.exe, launcher.exe, chat.exe, chat.exe')
+  # a start that comes to nothing: the next click tries again at once
+  $script:startedNow.Clear(); $script:startWorks = $false; $f1 = Start-App $brokenExe; $r4 = Just-Started $brokenExe; $script:startWorks = $true; $f2 = Start-App $brokenExe
+  Check "a start that fails is answered $f1 (just started: $r4); the next click tries again: $f2, [$(Started-Now)]" (-not $f1 -and -not $r4 -and $f2 -and (Started-Now) -eq 'broken.exe, broken.exe')
+  $lines = Tray-Lines
+  Check "the log notes the starts that were left out: [$($lines -join ' / ')]" `
+    ($lines.Count -eq 2 -and $lines[0] -match '^  chat\.exe was started \d+ ms ago: not starting it again$' -and $lines[1] -match '^  CHAT\.EXE was started \d+ ms ago: not starting it again$')
+}
+finally { $startF.SetValue($null, $null); $logF.SetValue($null, $null); $startedD.Clear() }
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)
