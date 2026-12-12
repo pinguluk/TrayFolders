@@ -31,13 +31,16 @@ version starts with 0, anything may still change.
   in a strip under both pages: how many changes were refused and what that means (grouped icons are not
   hidden, icons could not be put back, the `^` arrow stays as it is), with "Try again" and a button that
   opens the Troubleshooting page. The strip goes away once a later try works. A failed save of the settings
-  shows there too, and `--restore` says what it could not do
+  shows there too. `--restore` says what it could not do, and so does Exit, in a message before the app
+  closes, since nothing tries again after that
 - Every save of the settings keeps a second copy, `settings.backup.json`. If an older version of the app
   rewrote `settings.json` and dropped the options it does not know, the next start puts them back from the
   copy and keeps what was changed in the older version. A missing `settings.json` is loaded from the copy.
   The window says what happened in a strip with an OK button
 - `--restore` ends with exit code 1 when Windows refused to show an icon again or to switch the `^` arrow
-  on, and 0 when everything is back, so a script can tell (see "Command line" in `docs/guide.md`)
+  on, when the settings could not be saved (the next start would hide the icons again), or when a copy of
+  the app that is running did not close; then it changes nothing, as that copy would save its own settings
+  over these. 0 when everything is back, so a script can tell (see "Command line" in `docs/guide.md`)
 - The Troubleshooting page says why an antivirus may stop the app, how to check a download against
   `SHA256SUMS.txt`, how to allow the app alone without switching any protection off, and how to report the
   false alarm

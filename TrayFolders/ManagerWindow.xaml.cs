@@ -1762,7 +1762,7 @@ internal partial class ManagerWindow : Window
         ShowPreview();
         PreviewNote.Text = "The grouped icons stay in the tray, next to their folder.";
         Tell(PutBackStatus, said.Replace("\n\n", " ") + " “Hide grouped icons from the tray” is unticked now" +
-                            (App.TrayProblem == null ? ", so they stay there. Tick it to hide them again."
+                            (App.TrayProblem == null && AppConfig.SaveError == null ? ", so they stay there. Tick it to hide them again."
                                                      : ". “Try again” below tries once more."));
     }
 

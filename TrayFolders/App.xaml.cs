@@ -48,6 +48,18 @@ public partial class App : Application
             {
                 Signal(QuitEventName, 3000);    // a copy that is still starting quits once its start-up is over
                 try { _ownsMutex = _mutex.WaitOne(5000); } catch (AbandonedMutexException) { _ownsMutex = true; }
+                if (!_ownsMutex)
+                {
+                    // That copy still runs, and saves its own settings over these when it leaves: its next start
+                    // would hide again what is put back here. So nothing is changed, and the exit code says so.
+                    if (!Has("--quiet"))
+                        MessageBox.Show("Tray Folders is running and did not close when asked, so nothing was changed.\n\n" +
+                                        "Exit Tray Folders and run --restore again. If it does not answer, stop it: in Task Manager, " +
+                                        "on the Details tab, end TrayFolders.exe.",
+                                        "Tray Folders");
+                    Shutdown(1);
+                    return;
+                }
                 Config = AppConfig.Load();
             }
             // a copy of the app that was killed in the middle of a click can have left Windows' menu of hidden
@@ -203,7 +215,8 @@ public partial class App : Application
             {
                 int which = WaitHandle.WaitAny(new WaitHandle[] { show, quit });
                 if (which == 0) Dispatcher.BeginInvoke(() => ShowManager());
-                else { Dispatcher.BeginInvoke(ExitApp); return; }
+                // only --restore rings "quit", and it says itself what could not be put back
+                else { Dispatcher.BeginInvoke(() => ExitApp(tell: false)); return; }
             }
         }) { IsBackground = true, Name = "signals" }.Start();
     }
@@ -214,6 +227,7 @@ public partial class App : Application
     /// </summary>
     internal void ShowManager(Folder? select = null, bool settings = false)
     {
+        if (_exiting) return;   // the app is leaving, its last message may still be up
         if (_manager == null)
         {
             _manager = new ManagerWindow();
@@ -253,7 +267,7 @@ public partial class App : Application
             ExitOverride();
             return;
         }
-        ExitApp();
+        ExitApp(tell: true);
     }
 
     private long _lookTick;
@@ -276,7 +290,13 @@ public partial class App : Application
         _manager?.Reload();
     }
 
-    private void ExitApp()
+    /// <summary>
+    /// Leave the app: the icons go back in the tray (unless the user unticked that) and Windows' ^ arrow is
+    /// switched on if the app had it off. What Windows refused is said in a message before the app goes:
+    /// with no app running nothing tries again, and the next start says nothing about an exit that went the
+    /// normal way. Not when --restore asked (<paramref name="tell"/> false): it says that itself.
+    /// </summary>
+    private void ExitApp(bool tell)
     {
         if (_exiting) return;
         _exiting = true;
@@ -292,8 +312,27 @@ public partial class App : Application
             TrayChevron.Set(false, "the app is leaving");
         }
         MarkCleanExit();
+        if (tell && LeftBehind() is { } left) MessageBox.Show(left, "Tray Folders");
         Shutdown();
     }
+
+    /// <summary>
+    /// What an exit could not put back, in words for the message before the app goes; null when it undid all
+    /// it was to undo. With "Put the icons back" unticked the icons stay hidden on purpose.
+    /// </summary>
+    internal static string? LeftBehind()
+    {
+        var left = new List<string>();
+        if (Config.RestoreOnExit && Config.HiddenKeys.Count > 0) left.Add(TrayProblem ?? "Some icons could not be put back in the tray.");
+        if (Config.HideChevron && TrayChevron.Problem is { } arrow) left.Add(arrow);
+        return left.Count == 0 ? null
+             : "Tray Folders is closing, but not everything is back. " + string.Join(" ", left) + "\n\n" + RefusedAdvice;
+    }
+
+    /// <summary>Said after what Windows refused: where to read about it, and the way back by hand.</summary>
+    private const string RefusedAdvice =
+        "Security software can block these changes: see “Antivirus” on the project's Troubleshooting page. " +
+        "You can also switch them on yourself in Windows: Settings → Personalization → Taskbar → Other system tray icons.";
 
     /// <summary>
     /// What the app found at its start that the user should hear once: the last run did not end the normal
@@ -363,8 +402,9 @@ public partial class App : Application
     /// <summary>
     /// --restore, and “Put all icons back now” on the Settings page: every icon the app hid is set to show in
     /// the tray again, "Hide grouped icons" is switched off so that they stay, and Windows' ^ arrow is switched
-    /// on if the app had it off. Returns what to tell the user: that it is done, or what Windows refused.
-    /// What was refused stays remembered, so a later exit or --restore tries it again.
+    /// on if the app had it off. Returns what to tell the user: that it is done, or what Windows refused, and
+    /// that the settings could not be saved if so. What was refused stays remembered, so a later exit or
+    /// --restore tries it again.
     /// </summary>
     internal static string RestoreAll(string why = "--restore")
     {
@@ -381,16 +421,21 @@ public partial class App : Application
         return string.Join(" ", said) + "\n\n" +
                (icons == null && arrowProblem == null
                    ? "They normally reappear within a few seconds. If one does not, sign out and in again."
-                   : "Security software can block these changes: see “Antivirus” on the project's Troubleshooting page. " +
-                     "You can also switch them on yourself in Windows: Settings → Personalization → Taskbar → Other system tray icons.");
+                   : RefusedAdvice) +
+               // "Hide grouped icons" off is what keeps them in the tray: a file that still has it on hides them again
+               (AppConfig.SaveError is { } notSaved
+                   ? "\n\nThe settings could not be saved, so the next start of Tray Folders hides the icons again: " + notSaved
+                   : "");
     }
 
     /// <summary>
     /// The exit code of --restore, for a script that runs it: 0 when everything is back, 1 when Windows refused
-    /// something (an icon is still hidden, or the ^ arrow is still off). The message says what.
+    /// something (an icon is still hidden, or the ^ arrow is still off) or the settings could not be saved (the
+    /// next start would hide the icons again). The message says what. A copy of the app that is running and
+    /// does not close also ends --restore with 1 (OnStartup).
     /// </summary>
     internal static int RestoreExitCode() =>
-        Config.HiddenKeys.Count > 0 || TrayProblem != null || TrayChevron.Problem != null ? 1 : 0;
+        Config.HiddenKeys.Count > 0 || TrayProblem != null || TrayChevron.Problem != null || AppConfig.SaveError != null ? 1 : 0;
 
     /// <summary>
     /// What Windows refused in the last pass over the tray icons, in plain words for the window; null when
@@ -692,7 +737,7 @@ public partial class App : Application
                 ShowManager(settings: true);
                 break;
             case CmdExit:
-                ExitApp();
+                ExitApp(tell: true);
                 break;
         }
     }

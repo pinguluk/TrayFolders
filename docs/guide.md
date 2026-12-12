@@ -50,7 +50,8 @@ Windows 10 is not supported: its tray works differently.
 
 Exiting the app puts the grouped icons back in the tray, in the places they had, unless you unticked **Put
 the icons back in the tray when Tray Folders exits** on the Settings page; the next start groups them
-again. Your folders are kept either way. If the app is ended some other way (killed, a crash, the power
+again. Your folders are kept either way. If Windows refuses to put an icon back or to switch the `^` arrow
+on, a message says so before the app closes. If the app is ended some other way (killed, a crash, the power
 goes), they stay hidden until it runs again. Its next start says so in the window, and **Put all icons back
 now** on the Settings page puts them back.
 
@@ -221,9 +222,12 @@ know. It first shows what it would do and changes nothing until you press OK.
 - `--background`: start without opening the window (used by "Start with Windows")
 - `--restore`: set every icon the app hid back to "show in tray", then exit (add `--quiet` for no message box).
   It does what **Put all icons back now** on the Settings page does, and works when no folder icon is left
-  in the tray to exit the app from. Its exit code is 0 when everything is back and 1 when Windows refused
-  something (an icon is still hidden, or the `^` arrow is still off). PowerShell and the Command Prompt do
-  not wait for a windowed program like this one, so a script gets the code this way:
+  in the tray to exit the app from. If Tray Folders is running, `--restore` closes it first; if it does not
+  close within a few seconds, nothing is changed. The exit code is 0 when everything is back, and 1 when
+  Windows refused something (an icon is still hidden, or the `^` arrow is still off), when the settings
+  could not be saved (the next start would hide the icons again), or when the running copy did not close.
+  The message says which. PowerShell and the Command Prompt do not wait for a windowed program like this
+  one, so a script gets the code this way:
   `(Start-Process TrayFolders.exe '--restore --quiet' -Wait -PassThru).ExitCode`
 
 ## Your data, and removing the app

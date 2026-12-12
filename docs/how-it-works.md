@@ -22,7 +22,8 @@ a grouped icon is moved into the `^` hidden-icons area, where the app still reac
   hid is put back.
 - Leaving the app (Exit in a folder icon's menu) puts them back as well, and the next start hides them
   again. Windows keeps its own list of where each tray icon sits (`UIOrderList` in the same registry key),
-  and hiding does not change that list, so an icon returns to the place it had.
+  and hiding does not change that list, so an icon returns to the place it had. If Windows refuses to put
+  one back, a message says so before the app goes, since nothing tries again after that.
 - When Windows shuts down or you sign out and the app starts with Windows, the icons are left hidden on
   purpose: the app is back before anyone looks at the tray.
 - If the app is ended some other way (killed, a crash, the power goes), nothing puts the icons back. They
@@ -36,7 +37,9 @@ a grouped icon is moved into the `^` hidden-icons area, where the app still reac
     hidden.
 - To put everything back: **Put all icons back now** on the Settings page, or `TrayFolders.exe --restore`
   (it also works with no folder icon in the tray). Both set every icon on the list to show again, untick
-  "Hide grouped icons" so that they stay, and switch the `^` arrow on if the app had it off. `--restore`
+  "Hide grouped icons" so that they stay, and switch the `^` arrow on if the app had it off. If the app is
+  running, `--restore` closes it first. If it does not close, `--restore` changes nothing, since the running
+  copy would later save its own settings over what `--restore` saved. `--restore`
   also undoes a hidden-icons menu that was left invisible by a kill in the middle of a click, as every
   normal start does. By hand: Settings → Personalization → Taskbar → Other system tray icons, where
   **Hidden icon menu** is the arrow.

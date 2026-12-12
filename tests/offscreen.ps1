@@ -1124,6 +1124,22 @@ try {
   Check "exit with [$s6]: putting back refused: '$p6', still [$s6b], remembered [$k6]; an exit that gets through: $(Switches), remembered [$(Kept $cfg)], problem '$(Problem)'" `
     ($s6 -eq 'chat=1 mail=0 mail2=0 other=1 sync=0' -and $p6 -eq 'Windows refused 3 of 3 changes to the tray icons (access denied), so icons could not be put back in the tray.' -and $s6b -eq $s6 -and $k6 -eq 'mail mail2 sync' -and
      (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and (Kept $cfg) -eq '' -and $null -eq (Problem))
+  # what Exit says before the app goes when Windows refused to put something back: no app is left to try again
+  $leftBehind = M $appT 'LeftBehind'
+  Call $hide $null @() | Out-Null
+  $script:refuse = '*'; Call $restore $null @('a test') | Out-Null; $l1 = Call $leftBehind $null @()
+  $cfg.RestoreOnExit = $false; $l2 = Call $leftBehind $null @(); $cfg.RestoreOnExit = $true
+  $script:refuse = $null; Call $restore $null @('a test') | Out-Null; $l3 = Call $leftBehind $null @()
+  $cfg.HideChevron = $true; [void]$setArrow.Invoke($null, @($true, 'as the app keeps it', $false))
+  $script:refuse = '*\TrayNotify'; [void]$setArrow.Invoke($null, @($false, 'the app is leaving', $false)); $l4 = Call $leftBehind $null @()
+  $script:refuse = $null; [void]$setArrow.Invoke($null, @($false, 'the app is leaving', $false)); $l5 = Call $leftBehind $null @(); $cfg.HideChevron = $false
+  $advice = "`n`nSecurity software can block these changes: see *Antivirus* on the project's Troubleshooting page. You can also switch them on yourself in Windows: Settings * Other system tray icons."
+  Check "Exit with putting back refused says: '$($l1 -replace "`n", ' / ')'; the same with 'Put the icons back' unticked says nothing: '$l2'; once all is back: '$l3'" `
+    ($l1 -like "Tray Folders is closing, but not everything is back. Windows refused 3 of 3 changes to the tray icons (access denied), so icons could not be put back in the tray.$advice" -and
+     [string]::IsNullOrEmpty($l2) -and [string]::IsNullOrEmpty($l3) -and (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and (Kept $cfg) -eq '')
+  Check "Exit with the ^ arrow refused says: '$($l4 -replace "`n", ' / ')'; once it is switched on: '$l5'" `
+    ($l4 -like "Tray Folders is closing, but not everything is back. Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden.$advice" -and
+     [string]::IsNullOrEmpty($l5) -and -not $isHidden.GetValue($null))
 
   # --restore: the icons back and the arrow on, or a message that says what Windows refused
   $cfg.HideChevron = $true; [void]$setArrow.Invoke($null, @($true, 'as the app keeps it', $false)); Call $hide $null @() | Out-Null
@@ -1145,6 +1161,18 @@ try {
   Check "the exit code --restore gives a script: $code7 when Windows refused everything, $code9 when it all got through, $code8 when only the arrow was refused ($r8)" `
     ($code7 -eq 1 -and $code9 -eq 0 -and $code8 -eq 1 -and $r8 -eq 'chat=1 mail=1 mail2=1 other=1 sync=1, remembered [], arrow off=True' -and
      (Call $exitCode $null @()) -eq 0 -and -not $isHidden.GetValue($null) -and -not $cfg.HideChevron)
+  # the icons get back, but "Hide grouped icons" off cannot be saved: the next start would hide them again
+  $cfg.HideGrouped = $true; Call $hide $null @() | Out-Null
+  $notAFolder = Join-Path $dataDir 'not-a-folder.txt'; Set-Content $notAFolder 'a file where the settings folder should be'
+  $cfgT.GetField('DirOverride', $BF).SetValue($null, (Join-Path $notAFolder 'TrayFolders'))
+  $said = Call $restoreAll $null @('--restore'); $code10 = Call $exitCode $null @()
+  $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
+  $onDisk = Get-Content $settings -Raw | ConvertFrom-Json
+  $r10 = "switches $(Switches), remembered [$(Kept $cfg)], in the file: hide grouped=$($onDisk.HideGrouped) hidden [$((@($onDisk.HiddenKeys) | Sort-Object) -join ' ')]"
+  $cfg.Save(); $code11 = Call $exitCode $null @()
+  Check "--restore when the settings cannot be saved says: '$($said -replace "`n", ' / ')'; exit code $code10; $r10; saved again, the code is $code11" `
+    ($said -like "All grouped icons are set to show in the tray again.`n`nThey normally reappear within a few seconds. If one does not, sign out and in again.`n`nThe settings could not be saved, so the next start of Tray Folders hides the icons again: *not-a-folder.txt*" -and
+     $code10 -eq 1 -and $r10 -eq 'switches chat=1 mail=1 mail2=1 other=1 sync=1, remembered [], in the file: hide grouped=True hidden [mail mail2 sync]' -and $code11 -eq 0)
 
   # the window says it in a strip under both pages, until a later try gets through
   $cfg.HideGrouped = $true; $fo.Items.Insert(1, (Example-Item 'chat'))
