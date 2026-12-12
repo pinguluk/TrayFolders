@@ -28,6 +28,7 @@ A pull request that adds a well-known app to a category is welcome:
   [`TrayFolders/Categorizer.cs`](TrayFolders/Categorizer.cs), which no category list can change
 - set `updated` to the day of the change (`yyyy-MM-dd`): a fetched list only replaces an older one
 - say in the pull request which program it is for, and what its exe is called
+- run `pwsh tools/check-categories.ps1` before you open the pull request; the build runs the same check
 
 ## Code changes
 

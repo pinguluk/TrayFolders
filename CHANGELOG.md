@@ -79,6 +79,10 @@ version starts with 0, anything may still change.
 - Starting the app while the copy that started with Windows is still coming up opens its window once it is
   up. Before, that second start did nothing at all. If the running copy does not answer within five seconds,
   a message says so and how to stop it. `--restore` reaches a copy that is still starting the same way
+- The build on GitHub checks `categories.json` before anything else, the way the app judges a list it
+  fetches, and turns down an `updated` day that has not come yet (every copy that fetched such a list would
+  refuse all later ones until that day) and a changed list that kept its old date.
+  `pwsh tools/check-categories.ps1` runs the same check before a pull request
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

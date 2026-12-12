@@ -113,6 +113,25 @@ foreach ($k in $expect.Keys) {
   $p, $t = $k -split '\|'; $got = (Call $cat $null @($p, $t, ''))
   Check "'$t' -> $(if ($null -eq $got) { 'no category' } else { $got })" ($got -eq $expect[$k])
 }
+# the check the build runs on the shared list before it can reach anyone (tools/check-categories.ps1), run as a
+# contributor runs it: on the list in the repository, and on copies of it in the test folder
+$pwshExe = (Get-Process -Id $PID).Path; $checker = Join-Path $PSScriptRoot '..\tools\check-categories.ps1'
+$repoList = Join-Path $PSScriptRoot '..\TrayFolders\categories.json'; $listCopy = Join-Path $dataDir 'check-copy.json'
+function Check-List([string[]]$a) { $out = @(& $pwshExe -NoProfile -File $checker @a | ForEach-Object { "$_" }); [pscustomobject]@{ Code = $LASTEXITCODE; Said = $out -join ' / ' } }
+$r1 = Check-List @()
+Check "the list in the repository passes the build's check, counted as the app counts it: exit $($r1.Code), '$($r1.Said)'" `
+  ($r1.Code -eq 0 -and $r1.Said -eq "categories.json: $($table.Rules.Count) categories, $($table.Names) keywords, dated $($table.Updated): fine")
+$listText = Get-Content $repoList -Raw; $ahead = (Get-Date).AddYears(1).ToString('yyyy-MM-dd')
+Set-Content $listCopy ($listText -replace '"updated"\s*:\s*"[^"]*"', "`"updated`": `"$ahead`"") -NoNewline; $r2 = Check-List @('-Path', $listCopy)
+Set-Content $listCopy $listText -NoNewline; $r3 = Check-List @('-Path', $listCopy, '-Base', $repoList)
+$edited = $listText | ConvertFrom-Json; $edited.categories[0].apps[0] += 'x'; $edited | ConvertTo-Json -Depth 6 | Set-Content $listCopy
+$r4 = Check-List @('-Path', $listCopy, '-Base', $repoList)
+Set-Content $listCopy ($listText -replace '"updated"', '"Updated"') -NoNewline; $r5 = Check-List @('-Path', $listCopy)
+Remove-Item -LiteralPath $listCopy
+Check "a copy dated a year ahead ($ahead) is turned down: exit $($r2.Code), '$($r2.Said)'" ($r2.Code -eq 1 -and $r2.Said -like "*'updated' is $ahead, a day that has not come yet*")
+Check "an unchanged copy against the list in the repository: exit $($r3.Code); one keyword changed and the date kept: exit $($r4.Code), '$($r4.Said)'" `
+  ($r3.Code -eq 0 -and $r4.Code -eq 1 -and $r4.Said -like "*the list changed but 'updated' is still $($table.Updated)*")
+Check "'Updated' written with a capital letter is named as such: exit $($r5.Code), '$($r5.Said)'" ($r5.Code -eq 1 -and $r5.Said -like "*'Updated' must be written 'updated'*")
 if (-not $ownListWasThere) {
   Call (M $catsT 'EnsureOwnFile') $null @() | Out-Null
   $t2 = (Call (M $catsT 'Reload') $null @())
