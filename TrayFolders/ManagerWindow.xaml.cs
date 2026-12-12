@@ -183,6 +183,7 @@ internal partial class ManagerWindow : Window
         int ver = ++_version;
         _lastReload = Environment.TickCount64;
         ShowProblems();
+        ShowNotice();
         var cfg = App.Config;
         List<TrayRegEntry> entries;
         HashSet<string> running;
@@ -440,6 +441,23 @@ internal partial class ManagerWindow : Window
     }
 
     private void ProblemPage_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.TroubleshootingUrl);
+
+    /// <summary>
+    /// The strip that says what happened to the settings file when it was read (<see cref="AppConfig.LoadNotice"/>):
+    /// an older version of the app had rewritten it, or it was damaged or missing. It is said once: "OK" puts
+    /// it away for good.
+    /// </summary>
+    private void ShowNotice()
+    {
+        NoticeText.Text = AppConfig.LoadNotice ?? "";
+        NoticeStrip.Visibility = AppConfig.LoadNotice != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void NoticeOk_Click(object sender, RoutedEventArgs e)
+    {
+        AppConfig.LoadNotice = null;
+        ShowNotice();
+    }
 
     private static void Tell(TextBlock where, string? text)
     {

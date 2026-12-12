@@ -24,6 +24,23 @@ Personalization → Taskbar → Other system tray icons).
 If a save of the settings ever fails (an antivirus blocking the file is one cause), the same strip says so
 instead of losing the folders silently.
 
+## An older version next to a newer one
+
+Do not run an older version of Tray Folders next to a newer one. Both use the same `settings.json`, and an
+older version saves only the options it knows, so everything newer is dropped from the file.
+
+If it happened, start the newer version again. From 0.2.0 on the app keeps a second copy of its last save
+(`settings.backup.json`) and puts the dropped options back from it. What you changed in the older version
+stays: folders and icons you added, moved, renamed or removed there, and every option it has. The window says
+it once: "An older version of Tray Folders rewrote the settings. Options it does not know were put back from
+the backup."
+
+Two options that version 0.1.0 has in a simpler form come back the way it saved them: a window theme or a
+folder icon background made from a colour of your own has to be chosen again. The colour itself is kept.
+
+A `settings.json` that is damaged is never overwritten either: see
+[Your data](guide.md#your-data-and-removing-the-app) in the guide.
+
 ## Troubleshooting log
 
 Create an empty file named `TrayFolders.debug` next to the exe and restart the app. It then writes what it

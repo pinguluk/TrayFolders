@@ -1019,6 +1019,190 @@ finally {
   $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
   $refuseF.SetValue($null, $null); $rootF.SetValue($null, $realRoot)
 }
+
+# ---------- I. the settings file: an older version of the app rewrote it, or it is damaged ----------
+"== I. the settings file after an older version, and a damaged one"
+# All of it happens in the test settings folder. Files are put there as this version, version 0.1.0 or a newer one
+# would have written them, and AppConfig.Load reads them the way the app's start does. The folders hold made-up
+# apps and nothing here goes over the tray icons, so no tray switch is touched.
+$backupFile = Join-Path $dataDir 'settings.backup.json'
+$load = M $cfgT 'Load'; $noticeP = $cfgT.GetProperty('LoadNotice', $BF); $saveErrorP = $cfgT.GetProperty('SaveError', $BF)
+function Put-Files($main, $backup) {   # the settings folder with just these two files in it ($null: no such file), and nothing said yet
+  Get-ChildItem $dataDir -Filter 'settings*' | Remove-Item -Force
+  if ($null -ne $main) { [IO.File]::WriteAllText($settings, $main) }
+  if ($null -ne $backup) { [IO.File]::WriteAllText($backupFile, $backup) }
+  $noticeP.SetValue($null, $null); $cfgT.GetField('_unreadInPlace', $BF).SetValue($null, $false)
+}
+function Files { (Get-ChildItem $dataDir -Filter 'settings*' | ForEach-Object { $_.Name -replace '\d{8}-\d{6}', 'DATE-TIME' } | Sort-Object) -join ' ' }
+function Said { "$($noticeP.GetValue($null))" -replace [regex]::Escape($dataDir), '<test folder>' -replace '\d{8}-\d{6}', 'DATE-TIME' }
+function As-Json($c) { [System.Text.Json.JsonSerializer]::Serialize($c, $cfgT) }
+function Old-Load($text) { Call (M $cfgT 'Tidy') ([System.Text.Json.JsonSerializer]::Deserialize($text, $cfgT)) @() }   # how the app read a settings file until now
+function Example-App($key, $name, $hide = $false) {
+  $it = [Activator]::CreateInstance($itemT); $it.RegKey = $key; $it.ExePath = "C:\Apps\Example $name\$($name.ToLower()).exe"; $it.Title = "Example $name"; $it.HideWhenClosed = $hide; $it
+}
+# the folders with their icons, then the options. '(hidden)', '*' (left out while its app is closed) and the options from 'style' on are not known to version 0.1.0
+function Describe($c) {
+  $fs = (@($c.Folders) | ForEach-Object { "$($_.Name)$(if ($_.Hidden) { '(hidden)' })[" + ((@($_.Items) | ForEach-Object { "$($_.RegKey)$(if ($_.HideWhenClosed) { '*' })" }) -join ' ') + ']' }) -join ' '
+  "$fs | hover=$($c.OpenOnHover) size=$($c.IconSize) style=$($c.FolderIconStyle)/$($c.FolderIconColor) popup=$($c.FlyoutTheme) own=$($c.ThemeColor) behind=$($c.IconBackground) arrow=$($c.HideChevron) closed=$($c.HideClosedApps) number=$($c.SchemaVersion)"
+}
+
+# what this version saves: three folders, and options that version 0.1.0 does not have
+Put-Files $null $null
+$mine = [Activator]::CreateInstance($cfgT)
+$mine.Theme = 'forest'; $mine.FlyoutTheme = 'rose'; $mine.ThemeColor = '#16324F'; $mine.IconBackground = 'none'; $mine.FolderIconStyle = 'color'; $mine.FolderIconColor = '#336699'
+$mine.HideChevron = $true; $mine.HideClosedApps = $true
+$f = (Call (M $cfgT 'AddFolder') $mine @('Chat')); $f.Id = 'f1'; $f.Hidden = $true; $f.Items.Add((Example-App 'k1' 'Chat')); $f.Items.Add((Example-App 'k2' 'Mail' $true))
+$f = (Call (M $cfgT 'AddFolder') $mine @('Tools')); $f.Id = 'f2'; $f.Icon = 'builtin:star'; $f.Items.Add((Example-App 'k3' 'Sync' $true))
+$f = (Call (M $cfgT 'AddFolder') $mine @('Gone')); $f.Id = 'f3'; $f.Items.Add((Example-App 'k4' 'Notes'))
+$mine.Save()
+$mineText = Get-Content $settings -Raw; $mineIs = Describe $mine
+Check "a save writes the settings and a second copy of them: [$(Files)], the two the same: $($mineText -ceq (Get-Content $backupFile -Raw)); the file carries the number $(($mineText | ConvertFrom-Json).SchemaVersion)" `
+  ((Files) -eq 'settings.backup.json settings.json' -and $mineText -ceq (Get-Content $backupFile -Raw) -and ($mineText | ConvertFrom-Json).SchemaVersion -eq 2 -and
+   $mineIs -eq 'Chat(hidden)[k1 k2*] Tools[k3*] Gone[k4] | hover=True size=16 style=color/#336699 popup=rose own=#16324F behind=none arrow=True closed=True number=2')
+
+# The same settings after version 0.1.0 ran: there the user renamed a folder, moved two icons to other folders,
+# removed a folder, made a new one and changed two options. It saved only what it knows.
+$v010 = @'
+{
+  "Folders": [
+    { "Id": "f1", "Name": "Messages", "Uid": 100, "Icon": "", "Items": [
+        { "RegKey": "k1", "ExePath": "C:\\Apps\\Example Chat\\chat.exe", "Title": "Example Chat" },
+        { "RegKey": "k3", "ExePath": "C:\\Apps\\Example Sync\\sync.exe", "Title": "Example Sync" } ] },
+    { "Id": "f2", "Name": "Tools", "Uid": 101, "Icon": "builtin:star", "Items": [
+        { "RegKey": "k2", "ExePath": "C:\\Apps\\Example Mail\\mail.exe", "Title": "Example Mail" } ] },
+    { "Id": "f9", "Name": "New", "Uid": 103, "Icon": "", "Items": [
+        { "RegKey": "k5", "ExePath": "C:\\Apps\\Example Radio\\radio.exe", "Title": "Example Radio" } ] }
+  ],
+  "OpenOnHover": false, "HideGrouped": true, "RestoreOnExit": true, "NextUid": 104,
+  "Theme": "forest", "Accent": "", "IconSize": 24, "Columns": 0, "ShowNames": false, "FolderIconStyle": "tile",
+  "HoverDelayMs": 170, "CloseAfterClick": true,
+  "LearnedNames": { "k1": [ "Example Chat*" ] }, "HiddenKeys": [ "k1", "k2", "k3", "k5" ], "ClickLayouts": {}
+}
+'@
+
+# files that need nothing: they load as they always did, nothing is said, nothing in the folder changes
+$unnumbered = $mineText -replace '(?m)^ *"SchemaVersion": \d+,\r?\n', ''
+$same = foreach ($case in @(@('version 0.1.0, no backup', $v010, $null), @('this version from before files carried a number, no backup', $unnumbered, $null), @('this version, with its backup', $mineText, $mineText))) {
+  Put-Files $case[1] $case[2]; $before = Files
+  $got = Call $load $null @()
+  $ok = (As-Json $got) -ceq (As-Json (Old-Load $case[1])) -and (Said) -eq '' -and (Files) -eq $before -and (Get-Content $settings -Raw) -ceq $case[1]
+  "$($case[0]): $(if ($ok) { 'the same' } else { 'DIFFERENT' })"
+}
+Check "settings files that need nothing load as they did until now, with nothing said and nothing changed in the folder: $($same -join '; ')" `
+  (@($same | Where-Object { $_ -like '*: the same' }).Count -eq 3 -and $unnumbered -notmatch 'SchemaVersion' -and $unnumbered -match '"FlyoutTheme": "rose"')
+
+# a file from a newer version: what this one does not know goes through a load, a change and a save
+$newer = @'
+{ "SchemaVersion": 3, "Sounds": { "Open": "pop", "Volume": 0.5 }, "Pinned": [ "k1", "k2" ], "OpenOnHover": false, "IconSize": 24,
+  "Folders": [ { "Id": "f1", "Name": "Chat", "Uid": 100, "Hidden": true, "Glow": "soft",
+      "Items": [ { "RegKey": "k1", "ExePath": "C:\\Apps\\Example Chat\\chat.exe", "Title": "Example Chat", "HideWhenClosed": true, "Badge": { "Count": 3 } } ] } ] }
+'@
+Put-Files $newer $null
+$c = Call $load $null @(); $c.ShowNames = $true; $c.Folders[0].Name = 'Talk'; $c.Save()
+$w = Get-Content $settings -Raw | ConvertFrom-Json; $b = Get-Content $backupFile -Raw | ConvertFrom-Json
+Check "settings a newer version wrote are kept: Sounds=$($w.Sounds.Open)/$($w.Sounds.Volume), Pinned=$($w.Pinned -join ','), the folder's Glow=$($w.Folders[0].Glow), the icon's Badge=$($w.Folders[0].Items[0].Badge.Count), the file's number $($w.SchemaVersion); in the backup too: $($b.Sounds.Open), $($b.Folders[0].Glow)" `
+  ($w.Sounds.Open -eq 'pop' -and $w.Sounds.Volume -eq 0.5 -and ($w.Pinned -join ',') -eq 'k1,k2' -and $w.Folders[0].Glow -eq 'soft' -and $w.Folders[0].Items[0].Badge.Count -eq 3 -and $w.SchemaVersion -eq 3 -and
+   $b.Sounds.Open -eq 'pop' -and $b.Folders[0].Glow -eq 'soft' -and $b.Folders[0].Items[0].Badge.Count -eq 3)
+Check "what this version does know in that file is read and changed as usual: hover=$($w.OpenOnHover) size=$($w.IconSize) hidden=$($w.Folders[0].Hidden) left out when closed=$($w.Folders[0].Items[0].HideWhenClosed); changed here: names=$($w.ShowNames), folder '$($w.Folders[0].Name)'; nothing said: '$(Said)'" `
+  ($w.OpenOnHover -eq $false -and $w.IconSize -eq 24 -and $w.Folders[0].Hidden -eq $true -and $w.Folders[0].Items[0].HideWhenClosed -eq $true -and $w.ShowNames -eq $true -and $w.Folders[0].Name -eq 'Talk' -and (Said) -eq '')
+
+# version 0.1.0 rewrote the settings, and this version's last save is in the backup
+Put-Files $v010 $mineText
+$alone = Describe (Old-Load $v010)
+$c = Call $load $null @(); $merged = Describe $c; $said = Said
+Check "version 0.1.0 rewrote the settings. Read alone they are: $alone. With the backup: $merged" `
+  ($alone -eq 'Messages[k1 k3] Tools[k2] New[k5] | hover=False size=24 style=tile/ popup= own= behind= arrow=False closed=False number=2' -and
+   $merged -eq 'Messages(hidden)[k1 k3*] Tools[k2*] New[k5] | hover=False size=24 style=tile/#336699 popup=rose own=#16324F behind=none arrow=True closed=True number=2')
+Check "the window is given this to say: '$said'; reading wrote nothing: [$(Files)], settings.json still as version 0.1.0 left it: $((Get-Content $settings -Raw) -ceq $v010)" `
+  ($said -eq 'An older version of Tray Folders rewrote the settings. Options it does not know were put back from the backup.' -and (Files) -eq 'settings.backup.json settings.json' -and (Get-Content $settings -Raw) -ceq $v010)
+$c.Save(); $noticeP.SetValue($null, $null)
+$twins = (Get-Content $settings -Raw) -ceq (Get-Content $backupFile -Raw)
+$again = Call $load $null @()
+Check "the next save puts the result into both files (the same: $twins), and the start after that has nothing to put back and nothing to say: $(if ((Describe $again) -eq $merged) { 'the same settings' } else { Describe $again }), '$(Said)'" `
+  ($twins -and (Describe $again) -eq $merged -and (Said) -eq '' -and (As-Json $again) -ceq (As-Json $c))
+
+# a folder without an id is matched by its name; what comes from the backup is tidied like any settings file
+$noIds = '{ "Folders": [ { "Name": "Tools", "Uid": 101, "Items": [ { "RegKey": "k3", "ExePath": "C:\\Apps\\Example Sync\\sync.exe", "Title": "Example Sync" } ] }, { "Name": "Other", "Uid": 102, "Items": [] } ], "IconSize": 20 }'
+$byHand = '{ "SchemaVersion": 2, "IconSize": 32, "FlyoutTheme": "no such theme", "IconBackground": "zzz", "HideClosedApps": true, "Folders": [ { "Id": "t1", "Name": "Tools", "Hidden": true, "Items": [ { "RegKey": "k3", "HideWhenClosed": true } ] } ] }'
+Put-Files $noIds $byHand; $c = Call $load $null @()
+Check "folders without an id are matched by name, and nonsense in the backup is brought back as in any settings file: $(Describe $c); the folder has its id again: '$($c.Folders[0].Id)'" `
+  ((Describe $c) -eq 'Tools(hidden)[k3*] Other[] | hover=True size=20 style=tile/ popup= own= behind= arrow=False closed=True number=2' -and $c.Folders[0].Id -eq 't1')
+# a backup that is of no use (cut short, a value of the wrong kind, not settings at all, no higher number) changes nothing
+$r = foreach ($bad in '{ "SchemaVersion": 2, "HideChevron": tru', '{ "SchemaVersion": 2, "HideChevron": "yes" }', '[ 2 ]', '{ "HideChevron": true }') {
+  Put-Files $v010 $bad; $c = Call $load $null @(); "$((As-Json $c) -ceq (As-Json (Old-Load $v010)))/'$(Said)'"
+}
+Check "a backup that cannot be used, or is no newer than the settings file, leaves the settings as the file has them, with nothing said: $($r -join ' ')" (($r -join ' ') -eq "True/'' True/'' True/'' True/''")
+
+# a damaged settings file is moved aside and never written over; the backup is used
+$typo = "{`n  `"Folders`": [],`n  `"IconSize`": big`n}`n"
+Put-Files $typo $mineText
+$c = Call $load $null @(); $said = Said; $files = Files
+$kept = Get-ChildItem $dataDir -Filter 'settings.broken-*' | Select-Object -First 1
+Check "a settings file with a mistake in line 3, and a good backup: '$said'; in the folder: [$files]; loaded: $(if ((Describe $c) -eq $mineIs) { 'what the backup holds' } else { Describe $c })" `
+  ($said -eq 'The settings file is damaged (line 3) and could not be read. Your folders and options were loaded from the backup. The file was kept as <test folder>\settings.broken-DATE-TIME.json.' -and
+   $files -eq 'settings.backup.json settings.broken-DATE-TIME.json' -and (As-Json $c) -ceq (As-Json (Old-Load $mineText)))
+$c.Save()
+Check "the next save writes a new settings.json and leaves the damaged file as it was: [$(Files)], untouched: $((Get-Content $kept.FullName -Raw) -ceq $typo)" `
+  ((Files) -eq 'settings.backup.json settings.broken-DATE-TIME.json settings.json' -and (Get-Content $kept.FullName -Raw) -ceq $typo -and $null -eq $saveErrorP.GetValue($null))
+$kinds = [ordered]@{ 'empty' = ''; 'cut short' = $mineText.Substring(0, 200); 'no settings in it' = 'null'; 'a value of the wrong kind' = '{ "Folders": 5 }' }
+$r = foreach ($k in $kinds.Keys) {
+  Put-Files $kinds[$k] $null; $c = Call $load $null @()
+  $ok = $c.Folders.Count -eq 0 -and (Files) -eq 'settings.broken-DATE-TIME.json' -and
+        (Said) -like 'The settings file is damaged* and could not be read. There is no backup to use, so the app starts with no folders. The file was kept as <test folder>\settings.broken-DATE-TIME.json.'
+  "$k`: $(if ($ok) { 'kept' } else { "NOT as expected ($($c.Folders.Count) folders, [$(Files)], '$(Said)')" })"
+}
+Check "damaged without a backup: the app starts with no folders, the file is kept, and the window is told ('$(Said)'): $($r -join '; ')" (@($r | Where-Object { $_ -like '*: kept' }).Count -eq 4)
+Put-Files '' $null; [void](Call $load $null @()); [IO.File]::WriteAllText($settings, 'null'); [void](Call $load $null @())
+Check "two damaged files within the same second are both kept: [$(Files)]" (@(Get-ChildItem $dataDir -Filter 'settings.broken-*').Count -eq 2 -and -not (Test-Path $settings))
+
+# the settings file is gone and the backup is not; and neither is there (a first start)
+Put-Files $null $mineText; $c = Call $load $null @()
+Check "no settings file, but a backup: '$(Said)'; loaded: $(if ((Describe $c) -eq $mineIs) { 'what the backup holds' } else { Describe $c }); in the folder: [$(Files)]" `
+  ((Said) -eq 'The settings file was missing. Your folders and options were loaded from the backup.' -and (As-Json $c) -ceq (As-Json (Old-Load $mineText)) -and (Files) -eq 'settings.backup.json')
+Put-Files $null $null; $c = Call $load $null @()
+Check "neither file, as at a first start: $($c.Folders.Count) folders, nothing said: '$(Said)', nothing written: [$(Files)]" ($c.Folders.Count -eq 0 -and (Said) -eq '' -and (Files) -eq '')
+
+# a settings file that can be neither read nor moved aside (another program holds it): no save may write over it
+Put-Files $v010 $mineText
+$hold = [IO.File]::Open($settings, 'Open', 'ReadWrite', 'None')
+try {
+  $c = Call $load $null @(); $said = Said
+  $c.ShowNames = $true; $c.Save(); $err = $saveErrorP.GetValue($null); $files = Files
+} finally { $hold.Close() }
+$untouched = (Get-Content $settings -Raw) -ceq $v010 -and (Get-Content $backupFile -Raw) -ceq $mineText
+Check "a settings file held by another program: '$said'; a save then fails with: '$err'; in the folder: [$files], both files untouched: $untouched" `
+  ($said -like 'The settings file could not be read: * Your folders and options were loaded from the backup. Windows refused to move the file out of the way, so it is left as it is and changes made now are not saved.' -and
+   $err -eq 'the settings file that is there could not be read, and Windows refuses to move it out of the way.' -and $files -eq 'settings.backup.json settings.json' -and $untouched)
+$c.Save(); $kept = Get-ChildItem $dataDir -Filter 'settings.broken-*' | Select-Object -First 1
+Check "once the file is let go, the next save moves it aside whole and then saves: [$(Files)], the file kept as it was: $((Get-Content $kept.FullName -Raw) -ceq $v010), error '$($saveErrorP.GetValue($null))', saved names=$((Get-Content $settings -Raw | ConvertFrom-Json).ShowNames); said: '$(Said)'" `
+  ((Files) -eq 'settings.backup.json settings.broken-DATE-TIME.json settings.json' -and (Get-Content $kept.FullName -Raw) -ceq $v010 -and $null -eq $saveErrorP.GetValue($null) -and (Get-Content $settings -Raw | ConvertFrom-Json).ShowNames -eq $true -and
+   (Said) -eq 'The settings file could not be read when the app started. It was kept as <test folder>\settings.broken-DATE-TIME.json, and changes are saved again.')
+
+# the window says it in a strip of its own, under both pages, until OK is pressed
+Put-Files $v010 $mineText
+$c = Call $load $null @(); $c.HideGrouped = $false; $c.HideChevron = $false; $c.HiddenKeys.Clear(); $c.Theme = 'light'   # made-up apps, and nothing to hide or put back
+Set-Config $c; Call $apply $null @($c) | Out-Null
+$win = [Activator]::CreateInstance($mgrT)
+$win.WindowStartupLocation = 'Manual'; $win.Left = -30000; $win.Top = -30000
+$win.ShowInTaskbar = $false; $win.ShowActivated = $false; $win.WindowStyle = 'ToolWindow'
+try {
+  $win.Show(); Pump 2000
+  $strip = $win.FindName('NoticeStrip'); $ntext = $win.FindName('NoticeText'); $okButton = $win.FindName('NoticeOk')
+  $onFolders = "$($strip.Visibility): $($ntext.Text)"
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-notice-folders.png')
+  Call $select $win @($null, $true) | Out-Null; Pump 600
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-notice-settings.png')
+  Check "the window after version 0.1.0 rewrote the settings, on the Folders page: '$onFolders'; on the Settings page ($($win.FindName('SettingsPage').Visibility)) the strip is in view: $($strip.IsVisible), $([int]$strip.ActualHeight) high, with the button '$($okButton.Content)'" `
+    ($onFolders -eq 'Visible: An older version of Tray Folders rewrote the settings. Options it does not know were put back from the backup.' -and
+     $win.FindName('SettingsPage').Visibility -eq 'Visible' -and $strip.IsVisible -and $strip.ActualHeight -gt 20 -and $okButton.Content -eq 'OK')
+  Raise $okButton; Pump 300; $gone = "$($strip.Visibility), '$(Said)'"
+  Call (M $mgrT 'Reload') $win @() | Out-Null; Pump 1200
+  Check "OK puts it away: $gone; it stays away when the window reads everything again: $($strip.Visibility)" ($gone -eq "Collapsed, ''" -and $strip.Visibility -eq 'Collapsed')
+}
+finally {
+  $win.Close(); $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
+  Put-Files $null $null
+}
 }
 finally {
   # the test folder and the test registry key go away again

@@ -27,6 +27,12 @@ version starts with 0, anything may still change.
   opens the Troubleshooting page. The strip goes away once a later try works. A failed save of the settings
   shows there too, `--restore` says what it could not do, and an icon that could not be put back stays
   remembered for the next try
+- The settings survive an older version of the app and a damaged file. Every save keeps a second copy,
+  `settings.backup.json`. If an older version rewrote `settings.json` and dropped the options it does not
+  know, the next start puts them back from the copy and keeps what was changed in the older version. A
+  `settings.json` that cannot be read is moved aside as `settings.broken-<date>-<time>.json` instead of
+  being overwritten, and the copy is loaded; a missing one is loaded from the copy too. The window says
+  what happened in a strip with an OK button. Settings written by a newer version are kept and written back
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

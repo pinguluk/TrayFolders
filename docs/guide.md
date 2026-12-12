@@ -151,9 +151,20 @@ know. It first shows what it would do and changes nothing until you press OK.
 
 ## Your data, and removing the app
 
-- Settings (your folders and options) are in `%AppData%\TrayFolders\settings.json`. The same folder holds
-  `my-categories.json` if you made a category list of your own, and `categories.json` if you fetched a newer
-  shared list. Nothing else is stored.
+- Settings (your folders and options) are in `%AppData%\TrayFolders\settings.json`. After every save the app
+  keeps a second copy next to it, `settings.backup.json`. The same folder holds `my-categories.json` if you
+  made a category list of your own, `categories.json` if you fetched a newer shared list, and a damaged
+  settings file if there ever was one (see below). Nothing else is stored.
+- If `settings.json` cannot be read when the app starts (it was cut short, or edited by hand with a mistake
+  in it), the app does not write over it. It moves the file aside as `settings.broken-<date>-<time>.json`,
+  loads the second copy instead, and its window says what happened and where the file is, with the line of
+  the mistake when it found one. Without a usable copy it starts with no folders. To go back to a file you
+  repaired, exit the app and put the file there as `settings.json`.
+- If `settings.json` is missing and the second copy is there, the copy is loaded and the window says so. To
+  start from nothing, delete both files while the app is not running.
+- If an older version of the app saved the settings, the options it does not know are put back from the
+  second copy at the next start of the newer version: see
+  [Troubleshooting](troubleshooting.md#an-older-version-next-to-a-newer-one).
 - The app goes online only when you press one of two buttons on the Settings page: **Get the latest list from
   GitHub** downloads one file (the shared category list), and **Check for a newer version** asks GitHub for
   the number of the newest release. Neither sends anything about your PC or your apps, and nothing is

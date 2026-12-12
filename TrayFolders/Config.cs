@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Microsoft.Win32;
 
 namespace TrayFolders;
@@ -14,6 +16,9 @@ internal sealed class FolderItem
     /// keeps the icon in the folder, faded (a click starts the app); true leaves it out until the icon is back.
     /// </summary>
     public bool HideWhenClosed { get; set; }
+    /// <summary>What a newer version of the app wrote about this icon and this one does not know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
 internal sealed class Folder
@@ -33,10 +38,21 @@ internal sealed class Folder
     /// </summary>
     public bool Hidden { get; set; }
     public List<FolderItem> Items { get; set; } = new();
+    /// <summary>What a newer version of the app wrote about this folder and this one does not know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
 internal sealed class AppConfig
 {
+    /// <summary>The number this version writes into the settings file (see <see cref="SchemaVersion"/>).</summary>
+    internal const int CurrentSchema = 2;
+
+    /// <summary>
+    /// Which form the settings file has. 1: version 0.1.0, which wrote no number. 2: this version, which keeps
+    /// what it does not know and keeps a backup. A file from a newer version keeps its higher number.
+    /// </summary>
+    public int SchemaVersion { get; set; } = CurrentSchema;
     public List<Folder> Folders { get; set; } = new();
     public bool OpenOnHover { get; set; } = true;
     /// <summary>Mark grouped icons as hidden (overflow) in Explorer's settings.</summary>
@@ -103,6 +119,9 @@ internal sealed class AppConfig
     /// had by asking. Key: program path, message number and icon id (see <see cref="TrayChannels"/>).
     /// </summary>
     public Dictionary<string, uint> ClickLayouts { get; set; } = new();
+    /// <summary>Settings a newer version of the app wrote and this one does not know: kept, and written back.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
 
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
     private static readonly object IoLock = new();
@@ -112,24 +131,184 @@ internal sealed class AppConfig
 
     public static string Dir => DirOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrayFolders");
     public static string FilePath => Path.Combine(Dir, "settings.json");
+    /// <summary>A second copy of the settings, written after every save that worked.</summary>
+    public static string BackupPath => Path.Combine(Dir, "settings.backup.json");
 
     /// <summary>Why the last save failed, or null when it worked. Shown in the manager window.</summary>
     public static string? SaveError { get; private set; }
 
+    /// <summary>
+    /// What happened to the settings file when it was read, in plain words: an older version of the app had
+    /// rewritten it, or it was damaged, or it was gone. Null when there is nothing to say. The manager window
+    /// shows it until the user puts it away.
+    /// </summary>
+    public static string? LoadNotice { get; set; }
+
+    /// <summary>A settings file that could neither be read nor moved aside is still in its place: no save may write over it.</summary>
+    private static bool _unreadInPlace;
+
+    /// <summary>
+    /// Reads the settings. Three things can have happened to the file since this version last saved it, and
+    /// none of them may cost the user their folders and options. An older version of the app rewrote it and
+    /// left out what it does not know: that is put back from the backup. It is damaged: it is moved aside,
+    /// never written over, and the backup is used. It is gone: the backup is used.
+    /// <see cref="LoadNotice"/> then says which.
+    /// </summary>
     public static AppConfig Load()
+    {
+        lock (IoLock)
+        {
+            JsonObject? backup = ReadBackup();
+            if (!File.Exists(FilePath))
+            {
+                // the first start, or the file was taken away: a backup that is still there has the folders
+                if (backup == null || FromTree(backup) is not { } kept) return new AppConfig();
+                Notice("The settings file was missing. Your folders and options were loaded from the backup.");
+                return kept.Tidy();
+            }
+            string text;
+            AppConfig cfg;
+            try
+            {
+                text = ReadText(FilePath);
+                cfg = JsonSerializer.Deserialize<AppConfig>(text) ?? throw new JsonException("the file holds no settings");
+            }
+            catch (Exception ex) { return Damaged(ex, backup); }
+
+            // an older version saves only what it knows: its file has a lower number than the backup, or none
+            if (backup != null)
+            {
+                try
+                {
+                    if (JsonNode.Parse(text) is JsonObject now && Schema(now) < Schema(backup))
+                    {
+                        PutBack(now, backup);
+                        cfg = now.Deserialize<AppConfig>() ?? cfg;
+                        Notice("An older version of Tray Folders rewrote the settings. Options it does not know were put back from the backup.");
+                    }
+                }
+                catch { /* the backup is of no use: go by the settings file alone, as without a backup */ }
+            }
+            return cfg.Tidy();
+        }
+    }
+
+    /// <summary>
+    /// The settings file cannot be read. It is moved aside as settings.broken-yyyyMMdd-HHmmss.json so that no
+    /// save writes over it, the backup is loaded if it is good, and the notice says what happened and where
+    /// the file is.
+    /// </summary>
+    private static AppConfig Damaged(Exception ex, JsonObject? backup)
+    {
+        string? aside = MoveAside();
+        _unreadInPlace = aside == null;
+        var kept = backup != null ? FromTree(backup) : null;
+        string what = ex is JsonException json
+            ? "The settings file is damaged" + (json.LineNumber is { } line ? $" (line {line + 1})" : "") + " and could not be read."
+            : $"The settings file could not be read: {ex.Message}";
+        Notice(what +
+               (kept != null ? " Your folders and options were loaded from the backup."
+                             : " There is no backup to use, so the app starts with no folders.") +
+               (aside != null ? $" The file was kept as {aside}."
+                              : " Windows refused to move the file out of the way, so it is left as it is and changes made now are not saved."),
+               ex);
+        return (kept ?? new AppConfig()).Tidy();
+    }
+
+    /// <summary>Moves the settings file out of the way under a name with the date and time. Null if Windows refused.</summary>
+    private static string? MoveAside()
     {
         try
         {
-            if (File.Exists(FilePath))
-                return (JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath)) ?? new AppConfig()).Tidy();
+            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            string to = Path.Combine(Dir, $"settings.broken-{stamp}.json");
+            for (int n = 2; File.Exists(to); n++) to = Path.Combine(Dir, $"settings.broken-{stamp}-{n}.json");
+            File.Move(FilePath, to);
+            return to;
         }
-        catch { /* corrupt config → start fresh, the old file is overwritten on next save */ }
-        return new AppConfig();
+        catch { return null; }
+    }
+
+    /// <summary>Another program can hold the file for a moment (a scan, a sync): it gets a few tries.</summary>
+    private static string ReadText(string path)
+    {
+        for (int tries = 0; ; tries++)
+        {
+            try { return File.ReadAllText(path); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && tries < 3 && File.Exists(path)) { Thread.Sleep(100); }
+        }
+    }
+
+    /// <summary>The backup as it is written in the file, or null when there is none or it cannot be read.</summary>
+    private static JsonObject? ReadBackup()
+    {
+        try { return File.Exists(BackupPath) ? JsonNode.Parse(File.ReadAllText(BackupPath)) as JsonObject : null; }
+        catch { return null; }
+    }
+
+    private static AppConfig? FromTree(JsonObject file)
+    {
+        try { return file.Deserialize<AppConfig>(); }
+        catch { return null; }
+    }
+
+    /// <summary>The number a settings file carries (see <see cref="SchemaVersion"/>); a file without one counts as 1.</summary>
+    private static int Schema(JsonObject file) => file["SchemaVersion"] is JsonValue v && v.TryGetValue(out int n) ? n : 1;
+
+    private static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue(out string? s) ? s : null;
+
+    /// <summary>
+    /// Puts back what an older version of the app left out when it rewrote the settings. Whatever the file
+    /// says stays (the changes made in the older version are real). From the backup come the settings the
+    /// file does not have at all and, for every folder and every icon that is in both, the properties missing
+    /// there. Folders are matched by their id (by name if they have none), icons by their registry key. The
+    /// work is done on the files as written, not on settings objects, where a missing value and a default
+    /// one look the same.
+    /// </summary>
+    private static void PutBack(JsonObject now, JsonObject backup)
+    {
+        Fill(now, backup);
+        if (now["Folders"] is not JsonArray folders || backup["Folders"] is not JsonArray before) return;
+        var oldFolders = before.OfType<JsonObject>().ToList();
+        // an icon the older version moved to another folder is still the same icon
+        var oldItems = oldFolders.SelectMany(ItemsOf).ToList();
+        foreach (var folder in folders.OfType<JsonObject>())
+        {
+            string? id = Text(folder, "Id"), name = Text(folder, "Name");
+            var was = oldFolders.FirstOrDefault(o => !string.IsNullOrEmpty(id) ? Text(o, "Id") == id
+                                                                               : !string.IsNullOrEmpty(name) && Text(o, "Name") == name);
+            if (was != null) Fill(folder, was);
+            foreach (var item in ItemsOf(folder))
+            {
+                string? key = Text(item, "RegKey");
+                if (string.IsNullOrEmpty(key)) continue;
+                var same = (was != null ? ItemsOf(was) : Enumerable.Empty<JsonObject>()).Concat(oldItems)
+                    .FirstOrDefault(o => Text(o, "RegKey") == key);
+                if (same != null) Fill(item, same);
+            }
+        }
+    }
+
+    private static IEnumerable<JsonObject> ItemsOf(JsonObject folder) =>
+        folder["Items"] is JsonArray items ? items.OfType<JsonObject>() : Enumerable.Empty<JsonObject>();
+
+    /// <summary>Copies every property that <paramref name="into"/> does not have at all.</summary>
+    private static void Fill(JsonObject into, JsonObject from)
+    {
+        foreach (var (name, value) in from)
+            if (!into.ContainsKey(name)) into[name] = value?.DeepClone();
+    }
+
+    private static void Notice(string text, Exception? ex = null)
+    {
+        LoadNotice = text;
+        if (Log.On) Log.Write("settings: " + text + (ex != null ? $" ({ex.GetType().Name}: {ex.Message})" : ""));
     }
 
     /// <summary>A settings file can be edited by hand: bring every value back into what the app can draw.</summary>
     public AppConfig Tidy()
     {
+        if (SchemaVersion < CurrentSchema) SchemaVersion = CurrentSchema;
         if (!Themes.IsColor(ThemeColor)) ThemeColor = "";
         if (!Themes.IsColor(FlyoutColor)) FlyoutColor = "";
         if (Themes.IsCustom(Theme)) Theme = ThemeColor == "" ? Themes.System : Themes.Custom;
@@ -154,19 +333,44 @@ internal sealed class AppConfig
     {
         lock (IoLock)
         {
+            string json;
             try
             {
                 Directory.CreateDirectory(Dir);
-                string tmp = FilePath + ".tmp";
-                string json;
+                // a file that could not be read at the start is still there: it goes aside first, or nothing is written
+                if (_unreadInPlace && File.Exists(FilePath))
+                {
+                    string aside = MoveAside() ??
+                        throw new IOException("the settings file that is there could not be read, and Windows refuses to move it out of the way.");
+                    Notice($"The settings file could not be read when the app started. It was kept as {aside}, and changes are saved again.");
+                }
+                _unreadInPlace = false;
                 // both are changed from the threads that pass clicks on
                 lock (LearnedNames) lock (ClickLayouts) json = JsonSerializer.Serialize(this, JsonOpts);
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, FilePath, overwrite: true);
+                WriteWhole(FilePath, json);
                 SaveError = null;
             }
-            catch (Exception ex) { SaveError = ex.Message; }
+            catch (Exception ex)
+            {
+                SaveError = ex.Message;
+                return;
+            }
+            // The second copy. It is what brings the options back after an older version of the app rewrote
+            // the settings, and what is loaded when the settings file is damaged or gone.
+            try { WriteWhole(BackupPath, json); }
+            catch (Exception ex)
+            {
+                if (Log.On) Log.Write($"settings: saved, but the backup could not be written: {ex.GetType().Name}: {ex.Message}");
+            }
         }
+    }
+
+    /// <summary>Written next to the file first and then moved over it, so a write that is cut short leaves the old file whole.</summary>
+    private static void WriteWhole(string path, string text)
+    {
+        string tmp = path + ".tmp";
+        File.WriteAllText(tmp, text);
+        File.Move(tmp, path, overwrite: true);
     }
 
     public Folder AddFolder(string name)

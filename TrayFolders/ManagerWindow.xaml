@@ -334,6 +334,7 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
@@ -1060,6 +1061,17 @@
                 <Button x:Name="RestartButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Restart Explorer…"
                         Margin="12,0,0,0" VerticalAlignment="Center" Click="RestartExplorer_Click"/>
                 <TextBlock x:Name="BannerText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- What happened to the settings file when it was read: an older version of the app had rewritten it,
+             or it was damaged or missing. Shown under both pages until "OK" puts it away. -->
+        <Border x:Name="NoticeStrip" Grid.Row="4" Margin="0,12,0,0" Background="{DynamicResource WarnBg}"
+                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="NoticeOk" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="OK"
+                        Margin="12,0,0,0" VerticalAlignment="Center" Click="NoticeOk_Click" ToolTip="Puts this message away"/>
+                <TextBlock x:Name="NoticeText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
             </DockPanel>
         </Border>
     </Grid>

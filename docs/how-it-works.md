@@ -113,6 +113,11 @@ fallback.
   follows at once. The app switches it off at its start and on at its exit when asked to. `OverflowSession`
   (in `TrayAutomation.cs`) switches it on for the length of a click that has to go through the flyout.
 - `Config.cs`: the settings file and its defaults; values edited by hand are brought back into range.
+  Properties it does not know (a newer version wrote them) are kept and written back. Every save also writes
+  a copy, `settings.backup.json`. Reading compares the two as written: a `settings.json` whose
+  `SchemaVersion` is lower than the copy's (version 0.1.0 writes none, which counts as 1) was rewritten by an
+  older version, and what is missing in it is taken from the copy. A file that cannot be read is moved aside
+  and the copy is used.
 - `TrayHost.cs`, `FlyoutWindow`, `ManagerWindow`, `App`: the folder icons and the UI. While a flyout is open it
   receives raw mouse input (button presses only are looked at) so that a click anywhere else closes it; this
   is switched off again when the flyout closes. After a right click it watches for the clicked app's menu.
