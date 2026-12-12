@@ -963,7 +963,7 @@
                                     ToolTip="Your folders and the options on this page, in a file you choose"/>
                             <Button x:Name="LoadSettingsButton" Style="{StaticResource Btn}" Content="Load settings from a file…"
                                     Margin="0,0,8,4" Click="LoadSettings_Click"
-                                    ToolTip="Replaces your folders and options with the ones in a file saved here. It asks first."/>
+                                    ToolTip="Replaces your folders and options with the ones in a file made with “Save settings to a file…”, on this PC or another. It asks first."/>
                         </WrapPanel>
                         <TextBlock x:Name="TransferStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Foreground="{DynamicResource Ink}"
                                    Visibility="Collapsed"/>

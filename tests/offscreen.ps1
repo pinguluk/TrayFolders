@@ -2503,6 +2503,12 @@ Check "loaded back on this PC: [$(Names-Of $r2.Config)], icon numbers as they we
 $r3 = Import-Text (As-Json $here) $there @()
 Check "the app's own settings.json is read too: [$(Names-Of $r3.Config)], $(Uids-Of $r3.Config), $(This-Pc $r3.Config)" `
   ((Names-Of $r3.Config) -eq (Names-Of $here) -and (Uids-Of $r3.Config) -eq 'Chat=501 Tools=502, next 503' -and (This-Pc $r3.Config) -eq 'hidden [x1] learned 0 card seen=True left properly=False')
+# one written by version 0.1.0 (part I), which put no number in it, and one of this version from before files had one
+$r5 = Import-Text $v010 $there @(); $r6 = Import-Text $unnumbered $there @()
+Check "the settings.json of version 0.1.0, with no number in it, is read too: '$($r5.Text.Split("`n")[0])' [$(Names-Of $r5.Config)], hover=$($r5.Config.OpenOnHover) size=$($r5.Config.IconSize), $(Uids-Of $r5.Config), $(This-Pc $r5.Config); this version's without its number: $(@($r6.Config.Folders).Count) folders" `
+  ($r5.Text.Split("`n")[0] -eq 'Replace your 1 folder and options with the 3 folders in this file?' -and
+   (Names-Of $r5.Config) -eq 'Messages[k1=Example Chat k3=Example Sync] Tools[k2=Example Mail] New[k5=Example Radio]' -and -not $r5.Config.OpenOnHover -and $r5.Config.IconSize -eq 24 -and
+   (Uids-Of $r5.Config) -eq 'Messages=501 Tools=502 New=503, next 504' -and (This-Pc $r5.Config) -eq 'hidden [x1] learned 0 card seen=True left properly=False' -and @($r6.Config.Folders).Count -eq 3)
 # edited by hand: two folders with one id, empty places, a number written in, the arrow off
 $edited = '{ "Kind": "Tray Folders settings", "HideChevron": true, "Folders": [ { "Id": "same", "Name": "A", "Uid": 500, "Items": [ null, { "RegKey": "k1" } ] }, { "Id": "same", "Name": "B" }, null, { "Name": null, "Items": null } ] }'
 $r4 = Import-Text $edited $there @()
@@ -2513,17 +2519,34 @@ Check "a file edited by hand: $(Uids-Of $r4.Config), $ids different ids, A has $
 # files that are refused change nothing
 $refused = [ordered]@{
   'cut short' = "{ `"Kind`": `"Tray Folders settings`",`n  `"Folders`": [`n"; 'not JSON' = 'Tray Folders'; 'another program''s file' = '{ "categories": [], "leaveAlone": [] }'
+  'another program''s list of folders' = '{ "Folders": [ { "Name": "Photos" } ], "NextUid": 3 }'
   'a list' = '[ 1, 2 ]'; 'a value of the wrong kind' = '{ "Kind": "Tray Folders settings", "Folders": "none" }' }
 $said = [ordered]@{}; foreach ($k in $refused.Keys) { $x = Import-Text $refused[$k] $there @(); $said[$k] = if ($x.Config) { 'TAKEN' } else { $x.Text } }
 $big = Join-Path $dataDir 'big.json'; [IO.File]::WriteAllBytes($big, [byte[]]::new(4MB + 1))
 $said['too large'] = (Call $importFromM $null @($big, $there, (Uints @()))).Text
-$said['not there'] = (Call $importFromM $null @((Join-Path $dataDir 'no such file.json'), $there, (Uints @()))).Text -replace [regex]::Escape($dataDir), '<test folder>'
+$said['not there'] = (Call $importFromM $null @((Join-Path $dataDir 'no such file.json'), $there, (Uints @()))).Text
+$held = [IO.File]::Open($saved, 'Open', 'Read', 'None')   # another program has the file open and lets no one read it
+try { $said['in use'] = (Call $importFromM $null @($saved, $there, (Uints @()))).Text } finally { $held.Dispose() }
 Check "refused: $(($said.Keys | ForEach-Object { "$_ -> '$($said[$_])'" }) -join '; '); the settings in use are as they were: $("$(Names-Of $there) | $(Uids-Of $there) | $(This-Pc $there)" -eq $thereIs)" `
   ($said['cut short'] -eq 'This file is damaged (line 3) and could not be read, so nothing was changed.' -and $said['not JSON'] -eq 'This file is damaged (line 1) and could not be read, so nothing was changed.' -and
    $said['another program''s file'] -eq 'This file does not hold Tray Folders settings, so nothing was changed. Choose a file made with “Save settings to a file…”.' -and
+   $said['another program''s list of folders'] -eq $said['another program''s file'] -and
    $said['a list'] -eq $said['another program''s file'] -and $said['a value of the wrong kind'] -eq 'This file is damaged and could not be read, so nothing was changed.' -and
-   $said['too large'] -eq 'This file is too large to hold Tray Folders settings, so nothing was changed.' -and $said['not there'] -like 'The file could not be read, so nothing was changed. *' -and
+   $said['too large'] -eq 'This file is too large to hold Tray Folders settings, so nothing was changed.' -and $said['not there'] -eq 'The file is not there any more, so nothing was changed.' -and
+   $said['in use'] -eq 'Another program is using the file, so nothing was changed. Close it and try again.' -and
    "$(Names-Of $there) | $(Uids-Of $there) | $(This-Pc $there)" -eq $thereIs)
+# a file that cannot be saved is told in plain words too, not in the words of the error
+function Save-Said($path) {
+  try { Call (M $stT 'ExportTo') $null @($here, $path) | Out-Null; 'SAVED' }
+  catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; Call (M $stT 'Failed') $null @($e, $true) }
+}
+$noFolder = Save-Said (Join-Path $dataDir 'no such folder\my settings.json')
+$held = [IO.File]::Open($saved, 'Open', 'ReadWrite', 'None')
+try { $inUse = Save-Said $saved } finally { $held.Dispose() }
+Get-ChildItem $dataDir -Filter '*.tmp' | Remove-Item -Force
+Check "saving where the folder is gone: '$noFolder'; over a file another program holds open: '$inUse'" `
+  ($noFolder -eq 'The file could not be saved: its folder is not there any more. Choose another place.' -and
+   $inUse -eq 'The file could not be saved there: Windows did not allow it. Close any program that has it open, or choose another place.')
 
 # Loaded through the window: saved and applied as a change made there. Made-up icon records under the test key again
 # (as in parts H and J): icons of the old folder that are in no new folder are put back, those of the new folders are
@@ -2563,6 +2586,21 @@ try {
   Check "the Settings page follows: icon size $(Picked 'IconSizeSeg'), the arrow's box $($win.FindName('ChevronBox').IsChecked), the arrow off in Windows $($isHidden.GetValue($null)) and in the settings $($now.HideChevron) (saved $($sv.HideChevron)); under the buttons ($($status.Visibility)): '$($status.Text)'" `
     ((Picked 'IconSizeSeg') -eq '24' -and $win.FindName('ChevronBox').IsChecked -and $isHidden.GetValue($null) -and $now.HideChevron -and $sv.HideChevron -and
      $status.IsVisible -and $status.Text -eq 'The 2 folders and options from “from another PC.json” are in use now.')
+  # A pass over the tray that began with the settings of before ends only now, and learns what an icon calls itself
+  # (Matcher.Match with a made-up button and record): it must not save those settings over the ones in use. What it
+  # learned is kept all the same, and goes into the file with the next save of the settings in use.
+  $btnT = T 'TrayButton'; $matchM = M (T 'Matcher') 'Match'
+  function Pass-Learns($cfgOf, $key, $tip) {
+    $b = [Activator]::CreateInstance($btnT); $btnT.GetProperty('Name').SetValue($b, $tip); $bs = New-List $btnT; $bs.Add($b)
+    $es = New-List $entT; $es.Add((Reg-Entry $key 'C:\TrayFoldersTest\radio.exe' $tip)); [void](Call $matchM $null @($bs, $es, $cfgOf, $null))
+  }
+  Pass-Learns $c 'radio' 'Example Radio'
+  $sv = Saved; $oldPass = "saved [$(@($sv.Folders | ForEach-Object Name) -join ' ')] theme $($sv.Theme) hidden [$(Saved-Keys)]; learned, in the settings in use: $($now.LearnedNames.ContainsKey('radio'))"
+  Pass-Learns $now 'radio 2' 'Example Radio 2'
+  $learnedNow = @((Saved).LearnedNames.PSObject.Properties.Name | Where-Object { $_ -like 'radio*' } | Sort-Object) -join ', '
+  Check "a pass that began with the settings of before and learns a name: $oldPass; one with the settings in use saves them, with both names: [$learnedNow]" `
+    ($oldPass -eq 'saved [Sync Mail] theme forest hidden [mail sync]; learned, in the settings in use: True' -and $learnedNow -eq 'radio, radio 2' -and
+     (@((Saved).Folders | ForEach-Object Name) -join ' ') -eq 'Sync Mail')
 }
 finally {
   if ($win) { $win.Close() }

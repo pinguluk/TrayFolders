@@ -44,8 +44,10 @@ version starts with 0, anything may still change.
 - **Save settings to a file…** and **Load settings from a file…** on the Settings page: your folders and
   options in a `.json` file, to keep as a copy or to take to another PC. Loading says what it replaces and
   asks first. What only this PC knows stays out of the file and is never taken from one: which icons the app
-  hid here, the numbers Windows knows the folder icons by, and "Start with Windows". A damaged file, or one
-  that holds no Tray Folders settings, is refused and changes nothing
+  hid here, the numbers Windows knows the folder icons by, and "Start with Windows". A `settings.json` copied
+  from another PC is read too, also one written by version 0.1.0. A damaged file, or one that holds no Tray
+  Folders settings, is refused and changes nothing. When a file cannot be read or saved (it is gone, another
+  program holds it, the disk is full), the line under the buttons says so in plain words
 - `--restore` ends with exit code 1 when Windows refused to show an icon again or to switch the `^` arrow
   on, when the settings could not be saved (the next start would hide the icons again), or when a copy of
   the app that is running did not close; then it changes nothing, as that copy would save its own settings

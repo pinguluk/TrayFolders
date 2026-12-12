@@ -1958,7 +1958,7 @@ internal partial class ManagerWindow : Window
             SettingsTransfer.ExportTo(App.Config, dialog.FileName);
             Tell(TransferStatus, $"Your {SettingsTransfer.Folders(App.Config.Folders.Count)} and options are saved in “{Path.GetFileName(dialog.FileName)}”.");
         }
-        catch (Exception ex) { Tell(TransferStatus, $"The file could not be saved: {ex.Message}"); }
+        catch (Exception ex) { Tell(TransferStatus, SettingsTransfer.Failed(ex, saving: true)); }
     }
 
     /// <summary>

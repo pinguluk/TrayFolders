@@ -75,7 +75,7 @@ internal static class SettingsTransfer
                 return Refused("This file is too large to hold Tray Folders settings, so nothing was changed.");
             text = File.ReadAllText(path);
         }
-        catch (Exception ex) { return Refused($"The file could not be read, so nothing was changed. {ex.Message}"); }
+        catch (Exception ex) { return Refused(Failed(ex, saving: false)); }
         return Import(text, current, taken);
     }
 
@@ -99,9 +99,12 @@ internal static class SettingsTransfer
         }
         catch (JsonException ex) { return Refused(Damaged(ex.LineNumber)); }
         bool marked = file[KindName] is JsonValue mark && mark.TryGetValue(out string? kind) && kind == Kind;
-        // the app's own settings file (settings.json, copied from another PC) is read as well
-        bool settingsFile = file[nameof(AppConfig.SchemaVersion)] is JsonValue number && number.TryGetValue(out int _) &&
-                            file[nameof(AppConfig.Folders)] is JsonArray;
+        // The app's own settings file (settings.json, copied from another PC) is read as well. This version writes
+        // its number into it. Version 0.1.0 wrote none, but always NextUid and HideGrouped along with the folders.
+        // A list of folders alone may be another program's.
+        bool settingsFile = file[nameof(AppConfig.Folders)] is JsonArray &&
+                            (Holds<int>(file, nameof(AppConfig.SchemaVersion)) ||
+                             Holds<uint>(file, nameof(AppConfig.NextUid)) && Holds<bool>(file, nameof(AppConfig.HideGrouped)));
         if (!marked && !settingsFile) return Refused(NotOurs);
 
         AppConfig got;
@@ -211,6 +214,37 @@ internal static class SettingsTransfer
     }
 
     internal static string Folders(int n) => n == 1 ? "1 folder" : $"{n} folders";
+
+    /// <summary>Does the file hold this setting, as a value of this kind?</summary>
+    private static bool Holds<T>(JsonObject file, string name) => file[name] is JsonValue v && v.TryGetValue<T>(out _);
+
+    /// <summary>
+    /// Why a file of settings could not be read or saved, in plain words: not the text of the error, which is
+    /// in the system's language and names its own causes. The error itself goes to the troubleshooting log,
+    /// when that is on.
+    /// </summary>
+    internal static string Failed(Exception ex, bool saving)
+    {
+        if (Log.On) Log.Write($"settings in a file: {(saving ? "saving" : "reading")} failed: {ex.GetType().Name}: {ex.Message}");
+        int code = ex.HResult & 0xFFFF;   // the Windows error behind an IOException
+        if (saving)
+            return ex switch
+            {
+                // a protected folder, or a file of that name that another program holds open
+                UnauthorizedAccessException => "The file could not be saved there: Windows did not allow it. Close any program that has it open, or choose another place.",
+                DirectoryNotFoundException => "The file could not be saved: its folder is not there any more. Choose another place.",
+                IOException when code is 32 or 33 => "The file could not be saved: another program is using it. Close it, or choose another name.",
+                IOException when code is 39 or 112 => "The file could not be saved: the disk is full. Choose another place.",
+                _ => "The file could not be saved. Choose another place or name.",
+            };
+        return ex switch
+        {
+            FileNotFoundException or DirectoryNotFoundException => "The file is not there any more, so nothing was changed.",
+            UnauthorizedAccessException => "Windows does not allow this file to be read, so nothing was changed.",
+            IOException when code is 32 or 33 => "Another program is using the file, so nothing was changed. Close it and try again.",
+            _ => "The file could not be read, so nothing was changed. Try another file.",
+        };
+    }
 
     private const string NotOurs =
         "This file does not hold Tray Folders settings, so nothing was changed. Choose a file made with “Save settings to a file…”.";

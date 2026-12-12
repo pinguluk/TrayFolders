@@ -429,6 +429,19 @@ internal sealed class AppConfig
     }
 
     /// <summary>
+    /// Saves these settings only while they are the ones in use (<see cref="App.Config"/>). A pass over the tray
+    /// that runs in the background can end after "Load settings from a file…" put other settings in their place,
+    /// and must not write the old ones over them. What it learned is in the settings in use all the same (they
+    /// share <see cref="LearnedNames"/>) and goes into the file with their next save.
+    /// </summary>
+    public void SaveIfInUse()
+    {
+        // under the saves' lock: settings put in place meanwhile are saved after this, never before it
+        lock (IoLock)
+            if (ReferenceEquals(this, App.Config)) Save();
+    }
+
+    /// <summary>
     /// Written next to the file first, flushed to the disk, and then moved over it, so a write that is cut
     /// short (the power goes) leaves the old file whole. Another program can hold either file for a moment
     /// (a scan, a sync): it gets a few tries, as reading does. Also used for a file of settings the user saves.

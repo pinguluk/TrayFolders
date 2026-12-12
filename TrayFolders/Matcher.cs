@@ -207,7 +207,7 @@ internal static partial class Matcher
             }
         }
 
-        if (learned) cfg.Save();
+        if (learned) cfg.SaveIfInUse();   // a pass in the background may end after other settings were put in use
         return result;
     }
 
