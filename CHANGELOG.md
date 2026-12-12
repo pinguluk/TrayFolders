@@ -74,6 +74,8 @@ version starts with 0, anything may still change.
   the names under the icons are drawn in a quieter colour that is kept readable, instead of see-through
 - With the taskbar set to hide automatically, a folder's pop-up opens above its icon. Before, it opened
   beside the icon, over the taskbar. With a taskbar that stays, it opens where it always did
+- `--restore` ends with exit code 1 when Windows refused to show an icon again or to switch the `^` arrow
+  on, and 0 when everything is back, so a script can tell (see "Command line" in `docs/guide.md`)
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

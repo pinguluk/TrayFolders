@@ -1108,8 +1108,8 @@ try {
 
   # --restore: the icons back and the arrow on, or a message that says what Windows refused
   $cfg.HideChevron = $true; [void]$setArrow.Invoke($null, @($true, 'as the app keeps it', $false)); Call $hide $null @() | Out-Null
-  $restoreAll = M $appT 'RestoreAll'
-  $script:refuse = '*'; $said = Call $restoreAll $null @('--restore')
+  $restoreAll = M $appT 'RestoreAll'; $exitCode = M $appT 'RestoreExitCode'
+  $script:refuse = '*'; $said = Call $restoreAll $null @('--restore'); $code7 = Call $exitCode $null @()
   $r7 = "arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron) remembered [$(Kept $cfg)]"
   Check "--restore, refused, says: '$($said -replace "`n", ' / ')'; $r7" `
     ($said -like "Windows refused 3 of 3 changes to the tray icons (access denied), so icons could not be put back in the tray. Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden.`n`nSecurity software can block these changes: see *Antivirus* on the project's Troubleshooting page. You can also switch them on yourself in Windows: Settings * Other system tray icons." -and
@@ -1117,6 +1117,15 @@ try {
   $script:refuse = $null; $said = Call $restoreAll $null @('--restore')
   Check "--restore that gets through says: '$($said -replace "`n", ' / ')'; arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron); switches: $(Switches); remembered [$(Kept $cfg)]" `
     ($said -like "All grouped icons are set to show in the tray again. Windows' ^ arrow is switched on again.`n`nThey normally reappear*" -and -not $isHidden.GetValue($null) -and -not $cfg.HideChevron -and (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and (Kept $cfg) -eq '')
+  $code9 = Call $exitCode $null @()
+  # the icons get through and only the arrow is refused: that is not everything back either
+  $cfg.HideGrouped = $true; $cfg.HideChevron = $true; [void]$setArrow.Invoke($null, @($true, 'as the app keeps it', $false)); Call $hide $null @() | Out-Null
+  $script:refuse = '*\TrayNotify'; [void](Call $restoreAll $null @('--restore')); $code8 = Call $exitCode $null @()
+  $r8 = "$(Switches), remembered [$(Kept $cfg)], arrow off=$($isHidden.GetValue($null))"
+  $script:refuse = $null; [void](Call $restoreAll $null @('--restore'))
+  Check "the exit code --restore gives a script: $code7 when Windows refused everything, $code9 when it all got through, $code8 when only the arrow was refused ($r8)" `
+    ($code7 -eq 1 -and $code9 -eq 0 -and $code8 -eq 1 -and $r8 -eq 'chat=1 mail=1 mail2=1 other=1 sync=1, remembered [], arrow off=True' -and
+     (Call $exitCode $null @()) -eq 0 -and -not $isHidden.GetValue($null) -and -not $cfg.HideChevron)
 
   # the window says it in a strip under both pages, until a later try gets through
   $cfg.HideGrouped = $true; $fo.Items.Insert(1, (Example-Item 'chat'))

@@ -55,7 +55,7 @@ public partial class App : Application
             Config.CleanExit = true;    // whatever the last run left behind is undone here
             string report = RestoreAll();
             if (!Has("--quiet")) MessageBox.Show(report, "Tray Folders");
-            Shutdown();
+            Shutdown(RestoreExitCode());
             return;
         }
 
@@ -344,6 +344,13 @@ public partial class App : Application
                    : "Security software can block these changes: see “Antivirus” on the project's Troubleshooting page. " +
                      "You can also switch them on yourself in Windows: Settings → Personalization → Taskbar → Other system tray icons.");
     }
+
+    /// <summary>
+    /// The exit code of --restore, for a script that runs it: 0 when everything is back, 1 when Windows refused
+    /// something (an icon is still hidden, or the ^ arrow is still off). The message says what.
+    /// </summary>
+    internal static int RestoreExitCode() =>
+        Config.HiddenKeys.Count > 0 || TrayProblem != null || TrayChevron.Problem != null ? 1 : 0;
 
     /// <summary>
     /// What Windows refused in the last pass over the tray icons, in plain words for the window; null when
