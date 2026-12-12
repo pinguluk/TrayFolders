@@ -1384,6 +1384,19 @@ Check "no settings file, but a backup: '$(Said)'; loaded: $(if ((Describe $c) -e
 Put-Files $null $null; $c = Call $load $null @()
 Check "neither file, as at a first start: $($c.Folders.Count) folders, nothing said: '$(Said)', nothing written: [$(Files)]" ($c.Folders.Count -eq 0 -and (Said) -eq '' -and (Files) -eq '')
 
+# the backup is needed and cannot be read: it may be the last copy of the folders, so it is moved aside, never written over
+$cut = $mineText.Substring(0, 200)
+Put-Files $null $cut; $c = Call $load $null @(); $said = Said; $files = Files
+$c.Save(); $kept = Get-ChildItem $dataDir -Filter 'settings.backup.broken-*' | Select-Object -First 1
+Check "no settings file, and a backup cut short: '$said'; $($c.Folders.Count) folders, card seen=$($c.SeenIntro); in the folder: [$files]; after the next save: [$(Files)], the backup kept as it was: $($kept -and (Get-Content $kept.FullName -Raw) -ceq $cut)" `
+  ($said -eq 'The settings file was missing, and its backup could not be read, so the app starts with no folders. The backup was kept as <test folder>\settings.backup.broken-DATE-TIME.json.' -and
+   $c.Folders.Count -eq 0 -and $c.SeenIntro -and $files -eq 'settings.backup.broken-DATE-TIME.json' -and
+   (Files) -eq 'settings.backup.broken-DATE-TIME.json settings.backup.json settings.json' -and (Get-Content $kept.FullName -Raw) -ceq $cut)
+Put-Files $typo '{ "SchemaVersion": 2, "Folders": 5 }'; $c = Call $load $null @()
+Check "a damaged settings file, and a backup that cannot be used either: '$(Said)'; $($c.Folders.Count) folders; in the folder: [$(Files)]" `
+  ((Said) -eq 'The settings file is damaged (line 3) and could not be read. Its backup could not be read either, so the app starts with no folders. The file was kept as <test folder>\settings.broken-DATE-TIME.json. The backup was kept as <test folder>\settings.backup.broken-DATE-TIME.json.' -and
+   $c.Folders.Count -eq 0 -and (Files) -eq 'settings.backup.broken-DATE-TIME.json settings.broken-DATE-TIME.json')
+
 # a settings file that can be neither read nor moved aside (another program holds it): no save may write over it
 Put-Files $v010 $mineText
 $hold = [IO.File]::Open($settings, 'Open', 'ReadWrite', 'None')
@@ -1399,6 +1412,21 @@ $c.Save(); $kept = Get-ChildItem $dataDir -Filter 'settings.broken-*' | Select-O
 Check "once the file is let go, the next save moves it aside whole and then saves: [$(Files)], the file kept as it was: $((Get-Content $kept.FullName -Raw) -ceq $v010), error '$($saveErrorP.GetValue($null))', saved names=$((Get-Content $settings -Raw | ConvertFrom-Json).ShowNames); said: '$(Said)'" `
   ((Files) -eq 'settings.backup.json settings.broken-DATE-TIME.json settings.json' -and (Get-Content $kept.FullName -Raw) -ceq $v010 -and $null -eq $saveErrorP.GetValue($null) -and (Get-Content $settings -Raw | ConvertFrom-Json).ShowNames -eq $true -and
    (Said) -eq 'The settings file could not be read when the app started. It was kept as <test folder>\settings.broken-DATE-TIME.json, and changes are saved again.')
+
+# another program holds a file for a moment while the app saves (a scan, a sync): the save waits for it and gets through.
+# The file is let go by a timer of .NET's own, after 120 ms, while the save is under way.
+$r = foreach ($what in 'settings.json.tmp', 'settings.json') {
+  Put-Files $null $null; $c = [Activator]::CreateInstance($cfgT); $c.Save(); $c.ShowNames = $true
+  $held = [IO.File]::Open((Join-Path $dataDir $what), 'OpenOrCreate', 'ReadWrite', 'Read')
+  $cts = [System.Threading.CancellationTokenSource]::new()
+  [void]$cts.Token.Register([Delegate]::CreateDelegate([Action], $held, $held.GetType().GetMethod('Close', [Type[]]@())))
+  $sw = [System.Diagnostics.Stopwatch]::StartNew(); $cts.CancelAfter(120); $c.Save(); $ms = $sw.ElapsedMilliseconds
+  $cts.Dispose(); $held.Dispose()
+  "$what held: saved after $ms ms, error '$($saveErrorP.GetValue($null))', names saved=$((Get-Content $settings -Raw | ConvertFrom-Json).ShowNames), backup the same=$((Get-Content $settings -Raw) -ceq (Get-Content $backupFile -Raw)), in the folder: [$(Files)]"
+}
+Check "a file held by another program for a moment: $($r -join '; ')" `
+  (@($r | Where-Object { $_ -match "held: saved after (\d+) ms, error '', names saved=True, backup the same=True, in the folder: \[settings\.backup\.json settings\.json\]$" -and [int]$Matches[1] -ge 100 }).Count -eq 2)
+Put-Files $null $null
 
 # the window says it in a strip of its own, under both pages, until OK is pressed
 Put-Files $v010 $mineText

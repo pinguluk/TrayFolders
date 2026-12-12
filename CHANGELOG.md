@@ -64,8 +64,11 @@ version starts with 0, anything may still change.
   track of none. If the list cannot be saved, the icons are left showing and the window says so. An icon
   that Windows refused to put back stays on the list for the next try
 - A `settings.json` that cannot be read is moved aside as `settings.broken-<date>-<time>.json` and the copy
-  is loaded, instead of the file being replaced. Settings written by a newer version are kept and written
-  back
+  is loaded, instead of the file being replaced. A copy that is needed and cannot be read either is moved
+  aside too, as `settings.backup.broken-<date>-<time>.json`. Settings written by a newer version are kept
+  and written back
+- A save writes the settings to the disk before it puts them in place, and waits a moment for another
+  program that holds the file (a scan, a sync) instead of failing at once
 - With no folder at all, closing the window closes the app instead of leaving it running unseen. With every
   folder hidden it keeps running, and the window says how to stop it
 - The self-contained download is no longer one compressed file that unpacks the .NET runtime's DLLs into a

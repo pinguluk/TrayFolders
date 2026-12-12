@@ -165,8 +165,8 @@ internal sealed class AppConfig
     /// Reads the settings. Three things can have happened to the file since this version last saved it, and
     /// none of them may cost the user their folders and options. An older version of the app rewrote it and
     /// left out what it does not know: that is put back from the backup. It is damaged: it is moved aside,
-    /// never written over, and the backup is used. It is gone: the backup is used.
-    /// <see cref="LoadNotice"/> then says which.
+    /// never written over, and the backup is used. It is gone: the backup is used. A backup that is needed
+    /// and cannot be read is moved aside too. <see cref="LoadNotice"/> then says which.
     /// </summary>
     public static AppConfig Load()
     {
@@ -175,11 +175,18 @@ internal sealed class AppConfig
             JsonObject? backup = ReadBackup();
             if (!File.Exists(FilePath))
             {
-                // the first start, or the file was taken away: a backup that is still there has the folders.
-                // Settings made new here have not shown the card that says what the app changes in Windows.
-                if (backup == null || FromTree(backup) is not { } kept) return new AppConfig { SeenIntro = false };
-                Notice("The settings file was missing. Your folders and options were loaded from the backup.");
-                return kept.Tidy();
+                // the first start, or the file was taken away: a backup that is still there has the folders
+                if (backup != null && FromTree(backup) is { } kept)
+                {
+                    Notice("The settings file was missing. Your folders and options were loaded from the backup.");
+                    return kept.Tidy();
+                }
+                // Neither file: the first start. Settings made new here have not shown the card that says what
+                // the app changes in Windows.
+                if (!File.Exists(BackupPath)) return new AppConfig { SeenIntro = false };
+                Notice("The settings file was missing, and its backup could not be read, so the app starts with no folders." +
+                       BackupAside());
+                return new AppConfig().Tidy();
             }
             string text;
             AppConfig cfg;
@@ -210,35 +217,48 @@ internal sealed class AppConfig
 
     /// <summary>
     /// The settings file cannot be read. It is moved aside as settings.broken-yyyyMMdd-HHmmss.json so that no
-    /// save writes over it, the backup is loaded if it is good, and the notice says what happened and where
-    /// the file is.
+    /// save writes over it, the backup is loaded if it is good (or moved aside too if it is there and is not),
+    /// and the notice says what happened and where the files are.
     /// </summary>
     private static AppConfig Damaged(Exception ex, JsonObject? backup)
     {
-        string? aside = MoveAside();
+        string? aside = MoveAside(FilePath, "settings.broken");
         _unreadInPlace = aside == null;
         var kept = backup != null ? FromTree(backup) : null;
+        bool badBackup = kept == null && File.Exists(BackupPath);
         string what = ex is JsonException json
             ? "The settings file is damaged" + (json.LineNumber is { } line ? $" (line {line + 1})" : "") + " and could not be read."
             : $"The settings file could not be read: {ex.Message}";
         Notice(what +
                (kept != null ? " Your folders and options were loaded from the backup."
-                             : " There is no backup to use, so the app starts with no folders.") +
+                : badBackup ? " Its backup could not be read either, so the app starts with no folders."
+                : " There is no backup to use, so the app starts with no folders.") +
                (aside != null ? $" The file was kept as {aside}."
-                              : " Windows refused to move the file out of the way, so it is left as it is and changes made now are not saved."),
+                              : " Windows refused to move the file out of the way, so it is left as it is and changes made now are not saved.") +
+               (badBackup ? BackupAside() : ""),
                ex);
         return (kept ?? new AppConfig()).Tidy();
     }
 
-    /// <summary>Moves the settings file out of the way under a name with the date and time. Null if Windows refused.</summary>
-    private static string? MoveAside()
+    /// <summary>
+    /// The backup is needed and cannot be read. It may be the last copy of the folders, and the next save
+    /// would write over it: it is moved aside as settings.backup.broken-yyyyMMdd-HHmmss.json. Returns the
+    /// words for the notice.
+    /// </summary>
+    private static string BackupAside() =>
+        MoveAside(BackupPath, "settings.backup.broken") is { } to
+            ? $" The backup was kept as {to}."
+            : " Windows refused to move the backup out of the way, so the next save writes over it.";
+
+    /// <summary>Moves a settings file out of the way under the name given, with the date and time. Null if Windows refused.</summary>
+    private static string? MoveAside(string from, string name)
     {
         try
         {
             string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
-            string to = Path.Combine(Dir, $"settings.broken-{stamp}.json");
-            for (int n = 2; File.Exists(to); n++) to = Path.Combine(Dir, $"settings.broken-{stamp}-{n}.json");
-            File.Move(FilePath, to);
+            string to = Path.Combine(Dir, $"{name}-{stamp}.json");
+            for (int n = 2; File.Exists(to); n++) to = Path.Combine(Dir, $"{name}-{stamp}-{n}.json");
+            File.Move(from, to);
             return to;
         }
         catch { return null; }
@@ -257,7 +277,7 @@ internal sealed class AppConfig
     /// <summary>The backup as it is written in the file, or null when there is none or it cannot be read.</summary>
     private static JsonObject? ReadBackup()
     {
-        try { return File.Exists(BackupPath) ? JsonNode.Parse(File.ReadAllText(BackupPath)) as JsonObject : null; }
+        try { return File.Exists(BackupPath) ? JsonNode.Parse(ReadText(BackupPath)) as JsonObject : null; }
         catch { return null; }
     }
 
@@ -355,7 +375,7 @@ internal sealed class AppConfig
                 // a file that could not be read at the start is still there: it goes aside first, or nothing is written
                 if (_unreadInPlace && File.Exists(FilePath))
                 {
-                    string aside = MoveAside() ??
+                    string aside = MoveAside(FilePath, "settings.broken") ??
                         throw new IOException("the settings file that is there could not be read, and Windows refuses to move it out of the way.");
                     Notice($"The settings file could not be read when the app started. It was kept as {aside}, and changes are saved again.");
                 }
@@ -380,12 +400,29 @@ internal sealed class AppConfig
         }
     }
 
-    /// <summary>Written next to the file first and then moved over it, so a write that is cut short leaves the old file whole.</summary>
+    /// <summary>
+    /// Written next to the file first, flushed to the disk, and then moved over it, so a write that is cut
+    /// short (the power goes) leaves the old file whole. Another program can hold either file for a moment
+    /// (a scan, a sync): it gets a few tries, as reading does.
+    /// </summary>
     private static void WriteWhole(string path, string text)
     {
         string tmp = path + ".tmp";
-        File.WriteAllText(tmp, text);
-        File.Move(tmp, path, overwrite: true);
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text);
+        for (int tries = 0; ; tries++)
+        {
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    fs.Write(bytes);
+                    fs.Flush(flushToDisk: true);
+                }
+                File.Move(tmp, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && tries < 3) { Thread.Sleep(100); }
+        }
     }
 
     public Folder AddFolder(string name)

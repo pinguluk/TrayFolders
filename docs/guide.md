@@ -243,6 +243,8 @@ know. It first shows what it would do and changes nothing until you press OK.
   repaired, exit the app and put the file there as `settings.json`.
 - If `settings.json` is missing and the second copy is there, the copy is loaded and the window says so. To
   start from nothing, delete both files while the app is not running.
+- A second copy that is needed and cannot be read either is not written over: it is moved aside as
+  `settings.backup.broken-<date>-<time>.json`, and the window says so.
 - If an older version of the app saved the settings, the options it does not know are put back from the
   second copy at the next start of the newer version: see
   [Troubleshooting](troubleshooting.md#an-older-version-next-to-a-newer-one).
