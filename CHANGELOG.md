@@ -50,6 +50,10 @@ version starts with 0, anything may still change.
   on, when the settings could not be saved (the next start would hide the icons again), or when a copy of
   the app that is running did not close; then it changes nothing, as that copy would save its own settings
   over these. 0 when everything is back, so a script can tell (see "Command line" in `docs/guide.md`)
+- `--exit` asks the copy that is running to exit as **Exit Tray Folders** does (the icons go back in the
+  tray unless you unticked that) and waits up to 10 seconds: exit code 0 when it closed or none was running,
+  1 when it did not close. `--quiet` leaves out the messages. `--show` opens the window of the copy that is
+  running, or starts the app with its window open
 - The Troubleshooting page says why an antivirus may stop the app, how to check a download against
   `SHA256SUMS.txt`, how to allow the app alone without switching any protection off, and how to report the
   false alarm

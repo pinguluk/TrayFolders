@@ -267,6 +267,15 @@ know. It first shows what it would do and changes nothing until you press OK.
 - no arguments: start (or bring up the window of the copy that is already running; a copy that is still
   starting opens it once it is up, and if it does not answer within a few seconds a message says so)
 - `--background`: start without opening the window (used by "Start with Windows")
+- `--show`: open the window of the copy that is running, or start the app and open its window (also with
+  `--background`)
+- `--exit`: ask the copy that is running to exit the normal way, as **Exit Tray Folders** does: it puts the
+  icons back in the tray (unless you unticked that) and switches Windows' `^` arrow on again if it had it
+  off. Then a message says whether it closed (add `--quiet` for no message box, and the running copy shows
+  none either). It waits up to 10 seconds. The exit code is 0 when the app closed or was not running, and 1
+  when it did not close in that time. The copy started with `--exit` does nothing else: it reads no settings,
+  hides no icon and puts no folder icon in the tray. From PowerShell:
+  `(Start-Process TrayFolders.exe '--exit --quiet' -Wait -PassThru).ExitCode`
 - `--restore`: set every icon the app hid back to "show in tray", then exit (add `--quiet` for no message box).
   It does what **Put all icons back now** on the Settings page does, and works when no folder icon is left
   in the tray to exit the app from. If Tray Folders is running, `--restore` closes it first; if it does not

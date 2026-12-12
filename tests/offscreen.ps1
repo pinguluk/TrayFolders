@@ -2572,6 +2572,56 @@ finally {
   Put-Files $null $null
 }
 
+# ---------- U. the command line ----------
+"== U. the command line"
+# What the arguments are read as, whether the window opens, and what a copy started with --exit does. The app is not
+# started: a copy "that runs" is another process (no window) holding a single-instance mark and listening to signals,
+# all with names of this test's own. The app's real names would reach a copy of the app that may be running.
+$parse = M (T 'StartArgs') 'Parse'
+function Args-Of([string[]]$a) { if (-not $a) { $a = [string[]]::new(0) }; $p = Call $parse $null @(, $a); (@('Restore', 'Exit', 'Show', 'Background', 'Quiet') | Where-Object { $p.$_ }) -join '+' }
+$cases = [ordered]@{ '' = ''; '--exit' = 'Exit'; '--EXIT --Quiet' = 'Exit+Quiet'; '--show' = 'Show'; '--show --background' = 'Show+Background'
+  '--background' = 'Background'; '--exit --show' = 'Exit'; '--show --restore --exit --quiet' = 'Restore+Quiet'; 'C:\some file.txt --show' = 'Show'; '-exit /show' = '' }
+$read = [ordered]@{}; foreach ($k in $cases.Keys) { $read[$k] = Args-Of @(if ($k -eq 'C:\some file.txt --show') { 'C:\some file.txt', '--show' } elseif ($k) { $k -split ' ' }) }
+Check "the arguments as read: $(($read.Keys | ForEach-Object { "'$_' -> $(if ($read[$_]) { $read[$_] } else { 'nothing' })" }) -join '; ')" `
+  (@($cases.Keys | Where-Object { $read[$_] -ne $cases[$_] }).Count -eq 0)
+$opensM = M $appT 'OpensWindow'; $withFolder = [Activator]::CreateInstance($cfgT); [void](Call (M $cfgT 'AddFolder') $withFolder @('Chat')); $noFolder = [Activator]::CreateInstance($cfgT)
+function Opens([string[]]$a, $cfg) { if (-not $a) { $a = [string[]]::new(0) }; [bool](Call $opensM $null @((Call $parse $null @(, $a)), $cfg)) }
+$w1 = Opens @() $withFolder; $w2 = Opens @('--background') $withFolder; $w3 = Opens @('--background') $noFolder; $w4 = Opens @('--background', '--show') $withFolder; $w5 = Opens @('--show') $noFolder
+Check "the window opens at a start: plain $w1; started with Windows (--background) $w2, with no folder yet $w3; --show --background $w4; --show $w5" ($w1 -and -not $w2 -and $w3 -and $w4 -and $w5)
+$names = @('MutexName', 'ShowEventName', 'QuitEventName', 'ExitEventName' | ForEach-Object { $appT.GetField($_, $BF).GetRawConstantValue() })
+Check "the mark and the three signals have names of their own: $($names -join ', ')" (@($names | Select-Object -Unique).Count -eq 4 -and $names[3] -eq 'TrayFolders.Exit')
+
+$askM = M $appT 'AskToExit'; $mark = "TrayFoldersTest.Mark.$PID"; $ring = "TrayFoldersTest.Exit.$PID"; $older = "TrayFoldersTest.Quit.$PID"; $readyName = "TrayFoldersTest.Ready.$PID"
+function Ask([int]$waitMs, [int]$startMs) { $sw = [System.Diagnostics.Stopwatch]::StartNew(); $res = Call $askM $null @($mark, $ring, $older, $waitMs, $startMs); [pscustomobject]@{ Code = $res.Item1; Said = $res.Item2 -replace "`n+", ' / '; Ms = $sw.ElapsedMilliseconds } }
+# a copy "that runs": takes the mark, says it is ready, then listens to $listen (none: it never answers) and lets go of
+# the mark when rung, or ends without letting go ('drop'). Its exit code is 7 when it was rung, 6 when it was not.
+function Start-Copy($listen, [switch]$Drop) {
+  $body = "`$m = [System.Threading.Mutex]::new(`$true, '$mark'); `$heard = `$false; " +
+    $(if ($listen) { "`$e = [System.Threading.EventWaitHandle]::new(`$false, 'AutoReset', '$listen'); " } else { '' }) +
+    "[System.Threading.EventWaitHandle]::OpenExisting('$readyName').Set() | Out-Null; " +
+    $(if ($listen) { "`$heard = `$e.WaitOne(15000); Start-Sleep -Milliseconds 300; " } else { 'Start-Sleep -Seconds 15; ' }) +
+    $(if ($Drop) { '' } else { "`$m.ReleaseMutex(); " }) + "exit (6 + [int]`$heard)"
+  $psi = [System.Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path); $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  foreach ($a in '-NoProfile', '-NonInteractive', '-Command', $body) { $psi.ArgumentList.Add($a) }
+  $ready = [System.Threading.EventWaitHandle]::new($false, [System.Threading.EventResetMode]::AutoReset, $readyName)
+  try { $p = [System.Diagnostics.Process]::Start($psi); if (-not $ready.WaitOne(20000)) { $p.Kill(); throw 'the stand-in copy did not start' } } finally { $ready.Dispose() }
+  $p
+}
+function Ended($p) { $done = $p.WaitForExit(20000); if (-not $done) { $p.Kill() }; $code = if ($done) { $p.ExitCode } else { 'still running' }; $p.Dispose(); $code }
+Put-Files $null $null
+$none = Ask 2000 300
+Check "--exit with no copy running: exit code $($none.Code) after $($none.Ms) ms, '$($none.Said)'" ($none.Code -eq 0 -and $none.Ms -lt 1000 -and $none.Said -eq 'Tray Folders is not running.')
+$p = Start-Copy $ring; $answers = Ask 10000 3000; $heard = Ended $p
+Check "a copy that answers: exit code $($answers.Code) after $($answers.Ms) ms, '$($answers.Said)'; it was rung ($heard)" ($answers.Code -eq 0 -and $answers.Ms -ge 250 -and $answers.Ms -lt 8000 -and $answers.Said -eq 'Tray Folders has closed.' -and $heard -eq 7)
+$p = Start-Copy $older; $oldCopy = Ask 10000 500; $heard = Ended $p
+Check "a copy of an older version, which listens only to ""quit"": rung that way after $($oldCopy.Ms) ms, exit code $($oldCopy.Code), '$($oldCopy.Said)'; it was rung ($heard)" ($oldCopy.Code -eq 0 -and $oldCopy.Ms -ge 500 -and $oldCopy.Said -eq 'Tray Folders has closed.' -and $heard -eq 7)
+$p = Start-Copy $ring -Drop; $dropped = Ask 10000 3000; $heard = Ended $p
+Check "a copy that ends without letting go of the mark (as a copy that is killed): exit code $($dropped.Code), '$($dropped.Said)'; it was rung ($heard)" ($dropped.Code -eq 0 -and $dropped.Said -eq 'Tray Folders has closed.' -and $heard -eq 7)
+$p = Start-Copy $null; $deaf = Ask 1500 300; $p.Kill(); [void](Ended $p)
+Check "a copy that does not answer: exit code $($deaf.Code) after $($deaf.Ms) ms, '$($deaf.Said)'" `
+  ($deaf.Code -eq 1 -and $deaf.Ms -ge 1400 -and $deaf.Ms -lt 4000 -and $deaf.Said -eq 'Tray Folders is running and did not close when asked. / If it does not answer, stop it: in Task Manager, on the Details tab, end TrayFolders.exe.')
+Check "asking to exit read and wrote no settings [$(Files)] and left the settings in use as they were ($($appT.GetProperty('Config', $BF).GetValue($null).Folders.Count) folders)" ((Files) -eq '' -and $appT.GetProperty('Config', $BF).GetValue($null).Folders.Count -eq 0)
+
 Check "writes of a real tray switch tried since part T (all refused by the guard): $($script:realWrites.Count)" ($script:realWrites.Count -eq 0)
 }
 finally {
