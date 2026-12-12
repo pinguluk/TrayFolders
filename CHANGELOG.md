@@ -5,63 +5,83 @@ version starts with 0, anything may still change.
 
 ## 0.2.0 - not released yet
 
-- Icons of apps that are not running: keep them in the folder, faded (as before), or leave them out, for
-  all icons (Settings) or one by one (the eye on an icon's chip). A click on a faded icon starts its app
+### Added
+
+- Icons of apps that are not running can be left out of their folder instead of staying in it, faded: for
+  all icons (Settings page) or one by one (the eye on an icon's chip). A click on a faded icon starts its app
 - A folder can be hidden: the eye on its card takes its icon out of the tray while the icons in it stay
   grouped
 - The folder pop-up has a theme of its own, separate from the window's
 - "Your own" theme for the window and for the pop-up, made from one colour, and a colour picker for it and
-  for the highlight colour (it replaces the box for typing `#RRGGBB`)
+  for the highlight colour. It replaces the box for typing `#RRGGBB`; a colour can still be typed in the
+  picker
 - Icon background in the pop-up: decided by the app, none, or a colour
 - Background of the folder icons in the tray: a soft tile, none, or a tile in a colour of your own
 - "Hide Windows' ^ arrow": Windows' own menu of hidden icons is off while the app runs and back when it
   exits. A click that has to go through that menu switches the arrow on for as long as it takes
 - A live preview on the Settings page; changing "open on hover" or "close after a click" is acted out
-- The list of tray icons has two parts, "In the tray now" and "Not in the tray now", and finds icons that
-  Explorer does not report by their recorded id
-- "Add selected" is now "Add selected icons": it shows how many are selected and is greyed out when none are
-- "Open on hover" is only on the Settings page, no longer in a folder icon's menu
+- **Exit Tray Folders** is also a button at the top right of the app's window, so the app can be stopped
+  when no folder icon is in the tray
+- At the first start, a card on the Folders page says what the app changes in Windows and how to undo it
+- **Put all icons back now** on the Settings page puts every icon the app hid back in the tray, switches
+  Windows' `^` arrow on again if the app switched it off and unticks "Hide grouped icons", without exiting
+- After a run that did not end with Exit or with the Windows session (the app was killed, crashed or lost
+  power), the next start says in the window that the grouped icons stayed hidden
 - When Windows refuses the app's changes to the tray (security software can block them), the window says so
   in a strip under both pages: how many changes were refused and what that means (grouped icons are not
   hidden, icons could not be put back, the `^` arrow stays as it is), with "Try again" and a button that
   opens the Troubleshooting page. The strip goes away once a later try works. A failed save of the settings
-  shows there too, `--restore` says what it could not do, and an icon that could not be put back stays
-  remembered for the next try
-- The settings survive an older version of the app and a damaged file. Every save keeps a second copy,
-  `settings.backup.json`. If an older version rewrote `settings.json` and dropped the options it does not
-  know, the next start puts them back from the copy and keeps what was changed in the older version. A
-  `settings.json` that cannot be read is moved aside as `settings.broken-<date>-<time>.json` instead of
-  being overwritten, and the copy is loaded; a missing one is loaded from the copy too. The window says
-  what happened in a strip with an OK button. Settings written by a newer version are kept and written back
-- Windows stays recoverable when the app is killed. The list of icons the app hid is saved before any icon
-  is hidden; if it cannot be saved, the icons are left showing and the window says so. After a run that
-  did not end with Exit or with the Windows session, the next start says in the window that the grouped
-  icons stayed hidden. **Put all icons back now** on the Settings page puts every icon the app hid back in
-  the tray, switches Windows' `^` arrow on again if the app switched it off and unticks "Hide grouped
-  icons", without exiting. `--restore` also makes Windows' menu of hidden icons visible again if a killed
-  copy left it invisible
-- At the first start, a card on the Folders page says what the app changes in Windows and how to undo it.
-  The README and "How it works" no longer say that the app changes nothing in Windows or that nothing is
-  lost after a kill: they list what is changed and the ways back, the one by hand included
+  shows there too, and `--restore` says what it could not do
+- Every save of the settings keeps a second copy, `settings.backup.json`. If an older version of the app
+  rewrote `settings.json` and dropped the options it does not know, the next start puts them back from the
+  copy and keeps what was changed in the older version. A missing `settings.json` is loaded from the copy.
+  The window says what happened in a strip with an OK button
+- `--restore` ends with exit code 1 when Windows refused to show an icon again or to switch the `^` arrow
+  on, and 0 when everything is back, so a script can tell (see "Command line" in `docs/guide.md`)
+- The Troubleshooting page says why an antivirus may stop the app, how to check a download against
+  `SHA256SUMS.txt`, how to allow the app alone without switching any protection off, and how to report the
+  false alarm
+- For contributors: `tests/offscreen.ps1` checks the windows, the themes, the settings file and more against
+  the built app without showing anything on screen, and ends with a count and an exit code;
+  `tools/make-screenshots.ps1` draws the pictures in `docs/images`; `pwsh tools/check-categories.ps1` checks
+  `categories.json` before a pull request. The build on GitHub runs that check first, the way the app judges
+  a list it fetches: it turns down an `updated` day that has not come yet (every copy that fetched such a
+  list would refuse all later ones until that day) and a changed list that kept its old date
+
+### Changed
+
 - Security software (antivirus, endpoint protection) is left alone. Auto-group never puts it in a folder.
   If you put its icon in a folder yourself, you can click it there, but it is never hidden from the tray,
-  and the folder's card says so. The app never asks such a program about its icon and never sends it a
-  click: a click on it in a folder goes through Explorer. Which programs count is a fixed list of product
-  names in the app that no category list can change. In `categories.json` the antivirus names moved from
-  "Security" to the leave-alone list; password managers stay in "Security"
-- The app no longer tries every private message number on a program that runs with higher rights than it
-  does (as administrator or as a system service) to find the one Windows lets through. Clicks on such an
-  icon now go through Explorer, unless the program refreshes its icon while the app is listening
+  and the folder's card says so; one that an earlier version hid is put back. The app never asks such a
+  program about its icon and never sends it a click: a click on it in a folder goes through Explorer. Which
+  programs count is a fixed list of product names in the app that no category list can change. In
+  `categories.json` the antivirus names moved from "Security" to the leave-alone list; password managers
+  stay in "Security"
+- The list of icons the app hid is saved before any icon is hidden, so a copy that is killed half-way loses
+  track of none. If the list cannot be saved, the icons are left showing and the window says so. An icon
+  that Windows refused to put back stays on the list for the next try
+- A `settings.json` that cannot be read is moved aside as `settings.broken-<date>-<time>.json` and the copy
+  is loaded, instead of the file being replaced. Settings written by a newer version are kept and written
+  back
+- With no folder at all, closing the window closes the app instead of leaving it running unseen. With every
+  folder hidden it keeps running, and the window says how to stop it
 - The self-contained download is no longer one compressed file that unpacks the .NET runtime's DLLs into a
   temporary folder when it starts. The zip now holds `TrayFolders.exe` with those DLLs next to it, as
   ordinary files; keep them together in one folder. The small download is unchanged
-- **Exit Tray Folders** is also a button at the top right of the app's window, so the app can be stopped
-  when no folder icon is in the tray. With no folder at all, closing the window closes the app instead of
-  leaving it running unseen; with every folder hidden it keeps running, and the window says how to stop it
+- The list of tray icons has two parts, "In the tray now" and "Not in the tray now", and finds icons that
+  Explorer does not report by their recorded id
+- "Add selected" is now "Add selected icons": it shows how many are selected and is greyed out when none are
+- The yellow banner suggests dragging the icons first and restarting Explorer second, or only the restart
+  when Windows' `^` arrow is off
+- The exe is called "Tray Folders" in Task Manager and in its Properties
+- The README is short and has screenshots; the details moved to `docs/guide.md` and
+  `docs/troubleshooting.md`
+
+### Fixed
+
+- `--restore` also makes Windows' menu of hidden icons visible again if a killed copy left it invisible
 - The yellow banner no longer counts a folder you hid as an icon still inside the `^` area, so it no longer
-  stays up for good once a folder is hidden; a folder with a very long name is found in the tray too. It
-  now suggests dragging the icons first and restarting Explorer second, or only the restart when Windows'
-  `^` arrow is off
+  stays up for good once a folder is hidden; a folder with a very long name is found in the tray too
 - The folder cards are no longer drawn anew every few seconds while the window reads the tray again, only
   when something on them changed. A folder's name being typed keeps what was typed, and a tooltip stays open
 - An icon moved to another folder with **Add selected icons**, or by dragging its row onto a folder, keeps
@@ -69,22 +89,23 @@ version starts with 0, anything may still change.
 - Auto-group: a category of your own list is the same as a built-in one whatever its upper and lower case.
   `games` in your list and the built-in `Games` make one folder, named as in your list, instead of two
   categories of one icon each that were both left out
-- On a pop-up colour of your own, the text is black or white by which reads better on that colour. Before,
-  many medium blues, greens, reds and greys got white text that was hard to read. The folder's name and
-  the names under the icons are drawn in a quieter colour that is kept readable, instead of see-through
+- On a pop-up colour of your own, the text is black or white, whichever reads better on that colour. Before,
+  many medium blues, greens, reds and greys got white text that was hard to read. The folder's name and the
+  names under the icons are drawn in a quieter colour that is kept readable, instead of see-through
 - With the taskbar set to hide automatically, a folder's pop-up opens above its icon. Before, it opened
   beside the icon, over the taskbar. With a taskbar that stays, it opens where it always did
-- `--restore` ends with exit code 1 when Windows refused to show an icon again or to switch the `^` arrow
-  on, and 0 when everything is back, so a script can tell (see "Command line" in `docs/guide.md`)
 - Starting the app while the copy that started with Windows is still coming up opens its window once it is
   up. Before, that second start did nothing at all. If the running copy does not answer within five seconds,
   a message says so and how to stop it. `--restore` reaches a copy that is still starting the same way
-- The build on GitHub checks `categories.json` before anything else, the way the app judges a list it
-  fetches, and turns down an `updated` day that has not come yet (every copy that fetched such a list would
-  refuse all later ones until that day) and a changed list that kept its old date.
-  `pwsh tools/check-categories.ps1` runs the same check before a pull request
-- The README is short and has screenshots; the details moved to `docs/guide.md` and
-  `docs/troubleshooting.md`
+- The README and "How it works" said that the app changes nothing in Windows and that nothing is lost after
+  a kill. They now list what is changed and the ways back, the one by hand included
+
+### Removed
+
+- "Open on hover" in a folder icon's menu. It is on the Settings page only
+- The app no longer tries every private message number on a program that runs with higher rights than it
+  does (as administrator or as a system service) to find the one Windows lets through. Clicks on such an
+  icon now go through Explorer, unless the program refreshes its icon while the app is listening
 
 ## 0.1.0 - 2026-12-12
 

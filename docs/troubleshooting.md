@@ -2,28 +2,107 @@
 
 ## Antivirus
 
-A tool like this looks suspicious to behaviour monitors: it drives another program's interface (Explorer's
-tray) through UI Automation, briefly makes Explorer's hidden-icons flyout transparent, captures small screen
-regions to recognise icons, sends window messages to other programs' tray icons, and, while a folder is open,
-listens for mouse button presses system-wide so that a click elsewhere closes the folder.
+Some antivirus products stop Tray Folders as a threat, or let it run and block its changes to Windows' tray
+settings. Neither means the app does harm, but both have real causes, explained first below.
+
+- The app was stopped, or its file was taken away: [check the download](#check-the-download), then
+  [allow the app, and only the app](#allow-the-app-and-only-the-app).
+- The app runs, and a strip at the bottom of its window says that Windows refused its changes:
+  [the strip in the window](#the-strip-in-the-window).
+
+### Why an antivirus may stop it
+
+Behaviour monitors judge a program by what it does, and Tray Folders does several things they watch for:
+
+- It changes Windows' tray settings in the registry: the "show in tray" switch of each icon you put in a
+  folder, and, only if you tick them, Windows' `^` arrow and the list of programs that start with Windows.
+- It talks to other programs' tray icons. A click in a folder is passed on as the message Explorer sends
+  when an icon is clicked. To learn those messages, the app asks the grouped programs to register their
+  icons again, and for those few seconds a hidden window of the app stands in for the taskbar to hear them.
+- Where it cannot reach a program that way, it clicks the real icon through Explorer: with UI Automation
+  (what Windows offers screen readers), with Explorer's hidden-icons flyout made transparent for a moment,
+  and by copying small parts of the screen to recognise icons.
+- While a folder is open, it notices mouse button presses anywhere, so that a click elsewhere closes the
+  folder. Only the buttons are looked at, and nothing is kept.
+- It is new, few people run it yet, and its files are not code-signed, so the antivirus has no track record
+  to go by.
+
+None of it sends anything off your PC: the app goes online only when you press one of two buttons on its
+Settings page (see [Your data](guide.md#your-data-and-removing-the-app)). The source is here to read and to
+build yourself.
+
+During development, Bitdefender's **Advanced Threat Defense** classed the app as malware about ten seconds
+after the first click it passed on through Explorer, stopped it, and put the exe and the app's settings file
+in its quarantine. Other products may react in a similar way.
 
 Security software itself is left alone, so that its warnings stay in view: Auto-group never puts it in a
 folder, its icons are never hidden, and it is never sent a message. That is a fixed list of product names
 in the app; it does not depend on which security software is installed.
 
-During development, Bitdefender's **Advanced Threat Defense** classed the app as malware about ten seconds
-after the first forwarded click, killed it and quarantined the exe together with its settings file. An
-exception for the exe's full path (Protection → Advanced Threat Defense → Settings → Manage exceptions)
-solved it; file scanning still applies to the exe. Other products may react in a similar way. The source is
-here for you to read and build yourself.
+### Check the download
+
+Before you allow the app, make sure your download is the one that was published. Every release has a file
+`SHA256SUMS.txt` next to its zips, with one line for each zip. Open PowerShell and run this, with the name of
+the zip you downloaded:
+
+```powershell
+Get-FileHash "$env:USERPROFILE\Downloads\TrayFolders-0.2.0-win-x64.zip"
+```
+
+The `Hash` it shows must be the one in `SHA256SUMS.txt` for that zip (upper and lower case do not matter).
+If it is not, delete the download and get it again from the
+[Releases page](https://github.com/pinguluk/TrayFolders/releases). Check every new version the same way: an
+exception trusts whatever file sits at its path.
+
+### Allow the app, and only the app
+
+In Bitdefender: Protection → Advanced Threat Defense → Settings → Manage exceptions → Add an exception. Enter
+the full path of `TrayFolders.exe` (the file itself, not its folder), and of the protections the exception
+can cover, switch on **Advanced Threat Defense** only. The exe is then still scanned like every other file,
+and nothing else on your PC is let through.
+
+- The exception is for that one path. Unzip the app to a folder where it can stay, for example
+  `%LocalAppData%\Programs\TrayFolders`, and start it from there. A copy started from Downloads, or from
+  anywhere else, is not covered and is stopped again. For a new version, exit the app, check the new zip,
+  and put its files in the same folder.
+- If Bitdefender already put the exe in its quarantine, it can be restored from there. Restoring it with
+  **Create exceptions for restored files** ticked is broader than the exception above: Bitdefender then
+  leaves those files out of its scans as well. The narrow way is the exception above, and the app unzipped
+  again from a checked download.
+- Do not switch Advanced Threat Defense, or any other protection, off for the app. The exception is all it
+  needs.
+- Other antivirus products have a similar setting, called an exception or an exclusion. Choose the narrowest
+  one they offer: the one file, by its full path, and only for the protection that stopped it.
+
+An antivirus that cleans up after an alarm can also take away other files it links to it: the app's settings
+file, and sometimes files that have nothing to do with the app. They are kept in its quarantine and can be
+restored from there.
+
+### Report the false alarm
+
+Tell your antivirus maker that the app was flagged by mistake. Most have a form for sending a sample: for
+Bitdefender it is <https://www.bitdefender.com/submit>, where you choose "False positive"; for Microsoft
+Defender it is <https://www.microsoft.com/wdsi/filesubmission>. Say which version of Tray Folders it is,
+give the name of the detection your antivirus showed, and attach the exe, or give the link to the release if
+the file is too large for the form. The project reports every release to Bitdefender as a false positive; a
+report from you adds to that.
+
+### The strip in the window
 
 Security software can also let the app run and block its changes to Windows' tray settings. The app then
 cannot hide grouped icons, put them back or switch the `^` arrow, and its window says so in a strip at the
-bottom, for example "Windows refused 12 of 12 changes to the tray icons (access denied), so grouped icons
-are not hidden." The app does not try to get around the block. The strip goes away once a later try works:
-at the next start, after any change made in the window, or with **Try again**. `--restore` says in its
-message what it could not do; such icons can also be switched on in Windows itself (Settings →
-Personalization → Taskbar → Other system tray icons).
+bottom, under both pages, for example "Windows refused 12 of 12 changes to the tray icons (access denied), so
+grouped icons are not hidden." The strip names each kind of change that was refused (the tray icons, the `^`
+arrow, saving the settings) and what follows from it, and ends with a pointer to this page.
+
+- **Try again** makes the same changes once more. The strip goes away by itself once a later try works: at
+  the next start, after any change made in the window, or with this button. The app does not try to get
+  around the block.
+- **Troubleshooting page** opens this part of this page in your browser.
+- Your security software's own list of what it blocked says which protection did it. Allow the app there in
+  the narrowest way it offers, as above, rather than switching that protection off.
+- `--restore` says in its message what it could not do. Such icons can also be switched on in Windows itself
+  (Settings → Personalization → Taskbar → Other system tray icons).
 
 If a save of the settings ever fails (an antivirus blocking the file is one cause), the same strip says so
 instead of losing the folders silently.

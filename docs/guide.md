@@ -11,13 +11,20 @@ Get the latest version from the [Releases page](https://github.com/pinguluk/Tray
 | `TrayFolders-x.y.z-win-x64.zip` | small | the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64) |
 | `TrayFolders-x.y.z-win-x64-self-contained.zip` | about 70 MB | nothing |
 
-1. Unzip it to a folder where it can stay, for example `%LocalAppData%\Programs\TrayFolders`. The small zip
+1. To make sure the zip is the one that was published, compare it with `SHA256SUMS.txt` on the release page
+   (see [Check the download](troubleshooting.md#check-the-download)).
+2. Unzip it to a folder where it can stay, for example `%LocalAppData%\Programs\TrayFolders`. The small zip
    holds `TrayFolders.exe`; the self-contained one also has a few DLLs of .NET that stay next to it.
    Windows remembers tray icon settings per program path, so moving the exe later means Windows treats its
-   folder icons as new ones.
-2. Start it. The files are not code-signed: Windows SmartScreen may show "Windows protected your PC" the
-   first time (More info → Run anyway).
-3. Tick **Start with Windows** on the Settings page if you want it to.
+   folder icons as new ones. An antivirus exception for the app is per path too.
+3. Start it. The files are not code-signed: Windows SmartScreen may show "Windows protected your PC" the
+   first time (More info → Run anyway). Some antivirus products stop the app:
+   [Antivirus](troubleshooting.md#antivirus) says why, and how to allow it without switching any protection
+   off.
+4. At the first start the window opens on the Folders page with a card, **What Tray Folders changes in
+   Windows**: what the app changes in Windows' own settings and how each change is undone. **Got it** puts
+   the card away for good.
+5. Tick **Start with Windows** on the Settings page if you want it to.
 
 Requirements: Windows 11, 64-bit. It was developed on 23H2 (build 22631) with the taskbar at the bottom.
 Windows 10 is not supported: its tray works differently.
@@ -41,13 +48,33 @@ Windows 10 is not supported: its tray works differently.
    the others move when you let go. (The order of the folder icons in the tray itself is kept by Windows:
    drag them there, like any tray icon.)
 
-Exiting the app puts the grouped icons back in the tray, in the places they had; the next start groups them
-again. If the app is ended some other way (killed, a crash, the power goes), they stay hidden until it runs
-again. Its next start says so in the window, and **Put all icons back now** on the Settings page puts them
-back.
+Exiting the app puts the grouped icons back in the tray, in the places they had, unless you unticked **Put
+the icons back in the tray when Tray Folders exits** on the Settings page; the next start groups them
+again. Your folders are kept either way. If the app is ended some other way (killed, a crash, the power
+goes), they stay hidden until it runs again. Its next start says so in the window, and **Put all icons back
+now** on the Settings page puts them back.
+
+### A folder's card
+
+Each folder has a card on the Folders page, with from left to right:
+
+- the handle (six dots): drag it to move the folder up or down in the list
+- the folder's icon: a click opens the icon picker (see [Folder icons](#folder-icons))
+- its name: click it and type. The name is shown at the top of the pop-up and as the tooltip of the folder
+  icon in the tray
+- the eye: takes the folder's icon out of the tray (see [Hiding a folder](#hiding-a-folder))
+- **Add selected icons**: puts the icons selected in the list on the left into this folder. It says how many
+  are selected, and is greyed out when none are
+- **Delete**: deletes the folder, after asking if it holds icons. Its icons go back to where Windows had
+  them before
+
+Under them, one chip for each icon in the folder: drag it to another place or onto another folder; its eye
+leaves it out while its app is not running (see [Apps that are not running](#apps-that-are-not-running)), and
+✕ takes it out of the folder and back into the tray.
 
 ### The list of tray icons
 
+The box at the top filters the list by name. An icon that is in a folder has the folder's name beside it.
 Windows keeps a record of every app that ever showed a tray icon, so the list has two parts:
 
 - **In the tray now**: the icon exists at this moment, in the tray or behind Windows' `^` arrow.
@@ -71,6 +98,13 @@ see. Windows still shows them behind its `^` arrow, unless that is switched off 
 is hidden, nothing of Tray Folders is in the tray: start it again to get its window. It keeps running until
 you press **Exit Tray Folders** there.
 
+### Security software
+
+Icons of security software (antivirus, endpoint protection) always stay in the tray, so that their warnings
+stay in view. Auto-group never puts them in a folder. If you put one in a folder yourself, you can click it
+there, but it is not hidden from the tray, and the folder's card says so. Which programs count is a fixed
+list of product names in the app, which no category list can change.
+
 ### Windows' own ^ arrow
 
 The `^` arrow at the left of the tray is Windows' own menu of hidden icons, and that is where grouped icons
@@ -91,7 +125,7 @@ is the same switch as Windows' own (Settings → Personalization → Taskbar →
 
 The window's **Settings** page (also reached with **App settings…** in a folder icon's menu). The pane on
 the right is a live preview: it shows a folder with the settings as they are, and acts out a change of
-"open on hover" or "close after a click".
+"open on hover" or "close after a click". Click it to see a folder open. In a narrow window it is left out.
 
 - **Settings window**: the theme of the app's own window (Match Windows, Light, Dark, Black, Midnight,
   Slate, Forest, Grape, Sand, Rose, or **Your own**, made from one colour you pick) and its highlight colour
@@ -108,12 +142,37 @@ the right is a live preview: it shows a folder with the settings as they are, an
   `^` arrow, put the icons back when the app exits, start with Windows. **Put all icons back now** puts
   every icon the app has hidden back in the tray, switches Windows' `^` arrow on again if the app switched
   it off, and unticks **Hide grouped icons from the tray**, so they stay. Your folders are kept.
-- **App categories** and **About**: see [Auto-group](#auto-group) and
-  [Your data](#your-data-and-removing-the-app).
+- **App categories**: the list Auto-group sorts by, with **Get the latest list from GitHub**, **Edit my own
+  list…** and **See the list on GitHub** (see [Auto-group](#auto-group)).
+- **About**: the version, **Check for a newer version** (see [Your data](#your-data-and-removing-the-app)),
+  and **Project page** and **Report a problem**, which open the project's page and its list of issues on
+  GitHub in your browser.
 
 "Your own" and "A colour…" open a colour picker: drag on the square (how strong, how bright) or on the
 strip (which colour), or type a colour as `#RRGGBB` and press Enter. The colour is put to use each time you
 let go of the mouse.
+
+## Messages in the window
+
+Under both pages the window can show up to three strips. Each goes away when it is no longer true or when
+you put it away.
+
+- **Windows refused a change.** Windows did not let the app change a tray icon's switch or its `^` arrow, or
+  the settings could not be saved. The strip says how many changes were refused and what follows from it,
+  for example that grouped icons are not hidden. Security software can cause this. **Try again** makes the
+  same changes once more, and **Troubleshooting page** opens [Antivirus](troubleshooting.md#antivirus) in
+  your browser. The strip goes away by itself once a later try works.
+- **What the app found at its start**, with **OK** to put it away: the settings file was rewritten by an
+  older version, was damaged or was missing (see [Your data](#your-data-and-removing-the-app)), or the last
+  run did not close properly and left icons hidden (see [Folders](#folders)).
+- **Windows has not applied a change by itself**: a few seconds after a change, a folder icon is still
+  inside the `^` area, or a grouped icon still shows in the tray. Drag the icons in or out of the `^` area
+  yourself, or press **Restart Explorer…**, which asks first (the taskbar disappears for a few seconds and
+  open File Explorer windows close; your apps keep running). Signing out and in again does the same. With
+  Windows' `^` arrow off there is nowhere to drag them, so only the restart helps.
+
+Short messages also appear under the folders, for example when every folder is hidden, or when a picture
+chosen for a folder's icon cannot be read.
 
 ## Folder icons
 
@@ -139,7 +198,8 @@ know. It first shows what it would do and changes nothing until you press OK.
   matched on your PC against what each program says about itself (file name, folder, description, product,
   company) and then the icon's title. Nothing about your apps leaves the machine.
 - The list is built into the app. **Settings → App categories → Get the latest list from GitHub** fetches the
-  current one without waiting for a new version of the app.
+  current one without waiting for a new version of the app; **See the list on GitHub** opens it in your
+  browser.
 - **Edit my own list…** opens `%AppData%\TrayFolders\my-categories.json`, where you can add apps to a
   category, make categories of your own, or name icons Auto-group should leave alone. Your list is asked
   first. Upper and lower case do not matter in a category's name: `games` in your list is the built-in
@@ -151,8 +211,8 @@ know. It first shows what it would do and changes nothing until you press OK.
 - Icons that are small controls in their own right (virtual-desktop switchers, speed meters) and Explorer's
   own icons are left in the tray.
 - Security software (antivirus, endpoint protection) is always left in the tray, whatever a category list
-  says. If you put its icon in a folder yourself, you can click it there, but it is not hidden from the tray,
-  and the folder's card says so. The "Security" folder is for password managers and the like.
+  says (see [Security software](#security-software)). The "Security" folder is for password managers and
+  the like.
 
 ## Command line
 

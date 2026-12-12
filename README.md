@@ -23,8 +23,8 @@ settings for your user account, and exiting the app puts them back: see
 The small zip needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0); the
 "self-contained" one needs nothing, and holds a few DLLs that stay in the folder next to `TrayFolders.exe`.
 The files are not code-signed, so Windows SmartScreen may ask once
-(More info → Run anyway), and some antivirus products object to what the app does:
-see [Troubleshooting](docs/troubleshooting.md#antivirus).
+(More info → Run anyway), and some antivirus products stop the app:
+see [If your antivirus stops it](#if-your-antivirus-stops-it).
 
 ## What it looks like
 
@@ -67,6 +67,20 @@ To undo it:
   window says what happened, your folders work as before, and the ways above put everything back.
 - Without the app, switch the icons and **Hidden icon menu** on yourself on that page of Windows' Settings.
 - To remove the app, see [Your data, and removing the app](docs/guide.md#your-data-and-removing-the-app).
+
+## If your antivirus stops it
+
+Some antivirus products stop Tray Folders as a threat. It changes tray settings in the registry, talks to
+other programs' tray icons, and is new and not code-signed: that is what behaviour monitors watch for.
+
+1. Check that your download is the one that was published: its SHA-256 must match the line for it in
+   `SHA256SUMS.txt` on the release page.
+2. Allow the exe alone, by its full path, for the behaviour monitor only. In Bitdefender that is an exception
+   with only **Advanced Threat Defense** switched on; file scanning stays on. Keep the exe in that one place.
+3. Do not switch any protection off for it.
+
+[Antivirus](docs/troubleshooting.md#antivirus) has the steps, what the strip at the bottom of the app's window
+means when Windows refuses its changes, and how to report the false alarm to your antivirus maker.
 
 ## More
 
