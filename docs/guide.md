@@ -252,7 +252,8 @@ know. It first shows what it would do and changes nothing until you press OK.
   GitHub** downloads one file (the shared category list), and **Check for a newer version** asks GitHub for
   the number of the newest release. Neither sends anything about your PC or your apps, and nothing is
   installed or updated by itself.
-- To remove it: exit the app (that puts the icons back), untick **Start with Windows** first if you had
-  ticked it, then delete the exe and the `%AppData%\TrayFolders` folder. If the app is gone and icons are
-  still hidden, switch them on again under Settings → Personalization → Taskbar → Other system tray icons.
+- To remove it: untick **Start with Windows** if you had ticked it, press **Put all icons back now** on the
+  Settings page, and exit the app. Then delete the exe and the `%AppData%\TrayFolders` folder. If the app is
+  gone and icons are still hidden, switch them on again under Settings → Personalization → Taskbar → Other
+  system tray icons.
 

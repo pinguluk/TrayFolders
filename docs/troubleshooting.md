@@ -84,8 +84,8 @@ Tell your antivirus maker that the app was flagged by mistake. Most have a form 
 Bitdefender it is <https://www.bitdefender.com/submit>, where you choose "False positive"; for Microsoft
 Defender it is <https://www.microsoft.com/wdsi/filesubmission>. Say which version of Tray Folders it is,
 give the name of the detection your antivirus showed, and attach the exe, or give the link to the release if
-the file is too large for the form. The project reports every release to Bitdefender as a false positive; a
-report from you adds to that.
+the file is too large for the form. Each report helps the antivirus maker correct the detection for
+everyone.
 
 ### The strip in the window
 

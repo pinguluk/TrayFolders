@@ -1488,8 +1488,10 @@ try {
     ($fresh -eq 'card seen=False left properly=True' -and $card.IsVisible -and $card.ActualHeight -gt 60 -and $lines.Count -eq 3 -and
      $lines[0] -like '*icons you put in a folder are switched to hidden and each folder''s own icon is switched to shown.' -and
      $lines[1] -like '*Windows'' ^ arrow is switched off while the app runs.' -and $lines[2] -like '*the app is added to the programs that start with Windows.')
-  Check "the card says how that is undone: '$undo'" `
-    ($undo -like 'To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon''s menu) puts the icons and the arrow back, unless you unticked that on the Settings page. *Put all icons back now* on the Settings page does it without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings * Personalization * Taskbar * Other system tray icons.')
+  # Exit switches the arrow on whatever that box says (App.ExitApp); the card names the box as the Settings page does
+  $boxName = $win.FindName('RestoreBox').Content; $named = $undo.Contains([string][char]0x201C + $boxName + [char]0x201D)
+  Check "the card says how that is undone: '$undo'; it names the box '$boxName' as the Settings page has it: $named" `
+    ($undo -like 'To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon''s menu). That switches the arrow back on, and puts the icons back too unless you unticked *Put the icons back in the tray when Tray Folders exits* on the Settings page. *Put all icons back now* on the Settings page puts both back without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings * Personalization * Taskbar * Other system tray icons.' -and $named)
   $ok = $win.FindName('IntroOk'); Raise $ok; Pump 300
   $gone = "$($card.Visibility), saved as seen=$((Saved).SeenIntro)"
   Call (M $mgrT 'Reload') $win @() | Out-Null; Pump 1200; $again = "$($card.Visibility)"

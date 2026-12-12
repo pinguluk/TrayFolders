@@ -17,7 +17,7 @@ A click on one of them goes to the real icon, so the app's menu or window opens 
 3. Press **Auto-group**, or press **New folder** and drag icons onto it.
 
 There is no installer and it needs no administrator rights. It does change a few of Windows' own tray
-settings for your user account, and exiting the app puts them back: see
+settings for your user account, and you can put them back at any time: see
 [What it changes in Windows](#what-it-changes-in-windows).
 
 The small zip needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0); the
@@ -59,9 +59,10 @@ All of it is for your user account only. The app's window says the same in a car
 To undo it:
 
 - **Exit Tray Folders**, a button at the top right of the app's window and an entry in a folder icon's menu,
-  puts the icons and the arrow back, unless you unticked that on the Settings page.
-- **Put all icons back now** on the Settings page does it without exiting. `TrayFolders.exe --restore` does
-  it from a shortcut or a command line.
+  switches the arrow back on, and puts the icons back too unless you unticked **Put the icons back in the
+  tray when Tray Folders exits** on the Settings page.
+- **Put all icons back now** on the Settings page puts both back without exiting. `TrayFolders.exe --restore`
+  does the same from a shortcut or a command line, and closes the app if it is running.
 - If the app is ended some other way (killed, a crash, the power goes), the icons it hid stay hidden. The
   app writes down which icons it hides before it hides them, so none is forgotten. Start it again: its
   window says what happened, your folders work as before, and the ways above put everything back.
