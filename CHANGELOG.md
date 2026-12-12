@@ -3,6 +3,24 @@
 All notable changes to Tray Folders. Versions follow [Semantic Versioning](https://semver.org/); while the
 version starts with 0, anything may still change.
 
+## 0.2.0 - not released yet
+
+- Icons of apps that are not running: keep them in the folder, faded (as before), or leave them out, for
+  all icons (Settings) or one by one (the eye on an icon's chip). A click on a faded icon starts its app
+- A folder can be hidden: the eye on its card takes its icon out of the tray while the icons in it stay
+  grouped
+- The folder pop-up has a theme of its own, separate from the window's
+- "Your own" theme for the window and for the pop-up, made from one colour, and a colour picker for it and
+  for the highlight colour (it replaces the box for typing `#RRGGBB`)
+- Icon background in the pop-up: decided by the app, none, or a colour
+- A live preview on the Settings page; changing "open on hover" or "close after a click" is acted out
+- The list of tray icons has two parts, "In the tray now" and "Not in the tray now", and finds icons that
+  Explorer does not report by their recorded id
+- "Add selected" is now "Add selected icons": it shows how many are selected and is greyed out when none are
+- "Open on hover" is only on the Settings page, no longer in a folder icon's menu
+- The README is short and has screenshots; the details moved to `docs/guide.md` and
+  `docs/troubleshooting.md`
+
 ## 0.1.0 - 2026-12-12
 
 First public version.

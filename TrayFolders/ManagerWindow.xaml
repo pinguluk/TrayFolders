@@ -2,7 +2,7 @@
         x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Tray Folders" Icon="pack://application:,,,/TrayFolders;component/app.ico" Width="980" Height="700" MinWidth="800" MinHeight="520"
+        Title="Tray Folders" Icon="pack://application:,,,/TrayFolders;component/app.ico" Width="1080" Height="720" MinWidth="800" MinHeight="520"
         Background="{DynamicResource WinBg}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="13"
         UseLayoutRounding="True" WindowStartupLocation="CenterScreen">
     <!-- Every colour is a brush of the current theme (Themes.cs), referred to dynamically so that choosing another
@@ -352,7 +352,7 @@
             <DockPanel Grid.Column="0">
                 <TextBlock DockPanel.Dock="Top" Text="Tray icons" FontSize="15" FontWeight="SemiBold"/>
                 <TextBlock DockPanel.Dock="Top" Margin="0,2,0,8" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap"
-                           Text="Select icons, then press “Add selected” on a folder, or drag them onto it."/>
+                           Text="Click icons to select them (Ctrl or Shift for several), then press “Add selected icons” on a folder, or drag them onto it."/>
                 <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="6,4" TextChanged="Filter_Changed"
                          ToolTip="Filter by name"/>
                 <CheckBox x:Name="ShowAllBox" DockPanel.Dock="Bottom" Margin="2,8,0,0"
@@ -362,7 +362,35 @@
                     <ListBox x:Name="IconList" SelectionMode="Extended" BorderThickness="0" Background="Transparent"
                              Foreground="{DynamicResource Ink}" ItemContainerStyle="{StaticResource Row}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             PreviewMouseLeftButtonDown="IconList_MouseDown" PreviewMouseMove="IconList_MouseMove">
+                             PreviewMouseLeftButtonDown="IconList_MouseDown" PreviewMouseMove="IconList_MouseMove"
+                             SelectionChanged="IconList_SelectionChanged">
+                        <!-- two parts: the icons that are in the tray at this moment, and the ones Windows only remembers -->
+                        <ListBox.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="GroupItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="GroupItem">
+                                                    <StackPanel>
+                                                        <ContentPresenter/>
+                                                        <ItemsPresenter/>
+                                                    </StackPanel>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource InkSoft}" Margin="8,8,6,4"
+                                                   ToolTip="Windows remembers every app that ever showed a tray icon.&#10;“In the tray now”: the app shows its icon at this moment, in the tray or behind the ^ arrow.&#10;“Not in the tray now”: the app is not running, or it runs and no icon of it was found (it works in the background, as a service does).">
+                                            <Run Text="{Binding Name, Mode=OneWay}"/><Run Text="{Binding ItemCount, Mode=OneWay, StringFormat='  ·  {0}'}"/>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="0,3" Opacity="{Binding RowOpacity}">
@@ -441,13 +469,21 @@
                                                     </Border>
                                                     <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Delete"
                                                             Margin="6,0,0,0" Click="DeleteFolder_Click"/>
-                                                    <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Add selected"
-                                                            Margin="8,0,0,0" Click="AddSelected_Click"/>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{DynamicResource AddSelText}"
+                                                            IsEnabled="{DynamicResource AddSelOn}" Margin="6,0,0,0" Click="AddSelected_Click"
+                                                            ToolTipService.ShowOnDisabled="True"
+                                                            ToolTip="Puts the icons that are selected in the “Tray icons” list on the left into this folder.&#10;Click an icon there to select it; hold Ctrl or Shift to select several.&#10;Dragging them onto the folder does the same."/>
+                                                    <!-- show this folder in the tray, or keep it out of sight -->
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{Binding EyeGlyph}"
+                                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Width="26" Height="26"
+                                                            Foreground="{Binding EyeBrush}" Margin="8,0,0,0" Click="FolderHide_Click"
+                                                            ToolTip="{Binding EyeTip}"/>
                                                     <!-- how the folder looks in the tray; a click opens the icon picker -->
                                                     <Button DockPanel.Dock="Left" Style="{StaticResource Choice}" Padding="0" Margin="0,0,6,0"
                                                             Cursor="Hand" Click="FolderIcon_Click" ToolTip="{Binding IconTip}">
                                                         <StackPanel Orientation="Horizontal">
-                                                            <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource IconBackdrop}">
+                                                            <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource IconBackdrop}"
+                                                                    Opacity="{Binding IconOpacity}">
                                                                 <Image Source="{Binding Preview}" Width="24" Height="24"
                                                                        RenderOptions.BitmapScalingMode="HighQuality"/>
                                                             </Border>
@@ -459,6 +495,8 @@
                                                              LostFocus="FolderName_LostFocus" KeyDown="FolderName_KeyDown" AllowDrop="False"
                                                              ToolTip="Folder name (shown in the pop-up)"/>
                                                 </DockPanel>
+                                                <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="{Binding HiddenNote}"
+                                                           Visibility="{Binding HiddenVisibility}"/>
                                                 <ItemsControl ItemsSource="{Binding Items}">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
@@ -486,6 +524,12 @@
                                                                     </Border>
                                                                     <TextBlock Text="{Binding Title}" Margin="6,0,2,0" VerticalAlignment="Center"
                                                                                MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+                                                                    <!-- stay in the folder, faded, or be left out while the app is not running -->
+                                                                    <Button Style="{StaticResource Ghost}" Content="{Binding EyeGlyph}"
+                                                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                                                            Foreground="{Binding EyeBrush}" IsEnabled="{Binding EyeEnabled}"
+                                                                            Click="ChipHide_Click" Cursor="Arrow" ToolTip="{Binding EyeTip}"
+                                                                            ToolTipService.ShowOnDisabled="True" Margin="2,0,0,0"/>
                                                                     <Button Style="{StaticResource Ghost}" Content="✕" Click="RemoveItem_Click"
                                                                             Cursor="Arrow" ToolTip="Remove from this folder"/>
                                                                 </StackPanel>
@@ -553,12 +597,18 @@
         </Grid>
 
         <!-- ============================== page 2: settings ============================== -->
-        <ScrollViewer x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <Grid x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+        <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto">
             <StackPanel MaxWidth="900" HorizontalAlignment="Left">
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Heading}" Text="Theme"/>
+                        <TextBlock Style="{StaticResource Heading}" Text="Settings window"/>
+                        <TextBlock Foreground="{DynamicResource InkSoft}" Text="Theme of this window" Margin="0,0,0,6"/>
                         <ItemsControl x:Name="ThemeChoices">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -569,8 +619,8 @@
                                 <DataTemplate>
                                     <!-- a small picture of the theme: window, a panel in it, a line of text, its accent -->
                                     <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="Theme_Click" ToolTip="{Binding Tip}">
-                                        <StackPanel Width="88">
-                                            <Border Height="52" CornerRadius="7" Background="{Binding Ring}" Padding="2">
+                                        <StackPanel Width="84">
+                                            <Border Height="50" CornerRadius="7" Background="{Binding Ring}" Padding="2">
                                                 <Border CornerRadius="5" Background="{Binding Window}">
                                                     <Grid>
                                                         <Border Margin="7,7,24,9" CornerRadius="3" Background="{Binding Panel}"
@@ -579,16 +629,20 @@
                                                         </Border>
                                                         <Ellipse Width="12" Height="12" Fill="{Binding Accent}" HorizontalAlignment="Right"
                                                                  VerticalAlignment="Bottom" Margin="0,0,7,9"/>
+                                                        <!-- on the last card: the sign that a click opens the colour picker -->
+                                                        <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                                                                   Foreground="{Binding GlyphInk}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                                   Margin="0,5,6,0"/>
                                                     </Grid>
                                                 </Border>
                                             </Border>
-                                            <TextBlock Text="{Binding Name}" Margin="0,4,0,0" HorizontalAlignment="Center" FontSize="12"/>
+                                            <TextBlock Text="{Binding Name}" Margin="-6,4,-6,0" HorizontalAlignment="Center" FontSize="12"/>
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <WrapPanel Margin="0,8,0,0">
                             <TextBlock Style="{StaticResource Label}" Text="Highlight colour"/>
                             <ItemsControl x:Name="AccentChoices">
                                 <ItemsControl.ItemsPanel>
@@ -609,19 +663,67 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="or your own:" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                            <TextBox x:Name="AccentHex" Width="84" Padding="6,3" Margin="8,0,0,0" VerticalAlignment="Center"
-                                     LostFocus="AccentHex_LostFocus" KeyDown="AccentHex_KeyDown"
-                                     ToolTip="Any colour of your own, as #RRGGBB. Empty: the theme's own."/>
-                        </StackPanel>
+                        </WrapPanel>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="“Match Windows” follows Windows' light or dark mode, and the folder pop-up follows the taskbar. The first highlight colour (A) is the theme's own; for Match Windows, Light, Dark and Black that is your Windows accent colour."/>
+                                   Text="These two change only this window; the folder pop-up has its own theme, below. “Match Windows” follows Windows' light or dark mode. “Your own” and the last highlight colour (+) open a colour picker. The first highlight colour (A) is the theme's own: your Windows accent colour for Match Windows, Light, Dark, Black and a theme of your own."/>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource Heading}" Text="Folder pop-up"/>
+                        <TextBlock Foreground="{DynamicResource InkSoft}" Text="Theme of the pop-up" Margin="0,0,0,6"/>
+                        <ItemsControl x:Name="FlyThemeChoices" Margin="0,0,0,8">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <!-- a small picture of the pop-up in that theme: its colour, three icons on what is behind them -->
+                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="FlyTheme_Click" ToolTip="{Binding Tip}">
+                                        <StackPanel Width="84">
+                                            <Border Height="50" CornerRadius="7" Background="{Binding Ring}" Padding="2">
+                                                <Border CornerRadius="5" Background="{Binding Window}">
+                                                    <Grid>
+                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Panel}" Margin="2,0">
+                                                                <Rectangle Width="8" Height="8" RadiusX="2" RadiusY="2" Fill="{Binding Ink}"/>
+                                                            </Border>
+                                                            <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Panel}" Margin="2,0">
+                                                                <Ellipse Width="8" Height="8" Fill="{Binding Ink}"/>
+                                                            </Border>
+                                                            <Border Width="14" Height="14" CornerRadius="3" Background="{Binding Panel}" Margin="2,0">
+                                                                <Rectangle Width="8" Height="8" RadiusX="2" RadiusY="2" Fill="{Binding Ink}"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <!-- on the last card: the sign that a click opens the colour picker -->
+                                                        <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                                                                   Foreground="{Binding GlyphInk}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                                   Margin="0,5,6,0"/>
+                                                    </Grid>
+                                                </Border>
+                                            </Border>
+                                            <TextBlock Text="{Binding Name}" Margin="-6,4,-6,0" HorizontalAlignment="Center" FontSize="12"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Style="{StaticResource Label}" Text="Icon background"/>
+                            <StackPanel x:Name="IconBgSeg" Orientation="Horizontal">
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="" Content="Automatic" Checked="Seg_Checked"
+                                             ToolTip="A soft square behind each icon, only where the icons would be hard to see on the pop-up's colour"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="none" Content="None" Checked="Seg_Checked"
+                                             ToolTip="Nothing behind the icons"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="color" Content="A colour…" Click="IconBgColor_Click"
+                                             ToolTip="A square in a colour you pick behind each icon. Click again to change the colour."/>
+                            </StackPanel>
+                            <Border x:Name="IconBgFill" Width="22" Height="22" CornerRadius="5" Margin="8,0,0,0" VerticalAlignment="Center"
+                                    BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1" Visibility="Collapsed"/>
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <TextBlock Style="{StaticResource Label}" Text="Icon size"/>
                             <StackPanel x:Name="IconSizeSeg" Orientation="Horizontal">
@@ -646,9 +748,11 @@
                         </StackPanel>
                         <CheckBox x:Name="NamesBox" Content="Show each icon's name under it" Margin="0,0,0,8" Click="Option_Click"/>
                         <CheckBox x:Name="CloseBox" Content="Close the folder after a left click on an icon" Click="Option_Click"
-                                  ToolTip="Off: the folder stays open until you click somewhere else"/>
+                                  ToolTip="Off: the folder stays open until you click somewhere else" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="HideClosedBox" Content="Hide icons of apps that are not running" Click="Option_Click"
+                                  ToolTip="Not running: the app shows no tray icon right now (it is closed, or only runs in the background).&#10;Off: such an icon stays in the folder, faded, and a click on it starts the app"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="In an open folder you can drag an icon to another place. The order is the one shown here on the Folders page too."/>
+                                   Text="To hide only some icons while their app is not running, use the eye on the icon's chip on the Folders page. In an open folder you can drag an icon to another place; the order is the one shown on the Folders page too."/>
                     </StackPanel>
                 </Border>
 
@@ -728,6 +832,70 @@
             </StackPanel>
         </ScrollViewer>
 
+            <!-- What the settings do, drawn as they are changed: the corner of the taskbar with a folder open above
+                 it. The folder is a picture of the real pop-up (FlyoutWindow.Picture); a pointer acts out the
+                 settings that are about behaviour. -->
+            <Border x:Name="PreviewPane" Grid.Column="1" Style="{StaticResource Section}" Width="312" Margin="10,0,0,0"
+                    VerticalAlignment="Top" Padding="14,12,14,12">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Heading}" Text="Preview"/>
+                    <Border x:Name="PreviewStage" Height="336" CornerRadius="6" Background="{DynamicResource SunkenBg}" ClipToBounds="True"
+                            Cursor="Hand" MouseLeftButtonUp="Preview_Click" ToolTip="Click to see a folder open">
+                        <Grid x:Name="PrevGrid">
+                            <Border x:Name="PrevTaskbar" VerticalAlignment="Bottom" Height="40" CornerRadius="0,0,6,6">
+                                <StackPanel x:Name="PrevTray" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Margin="0,0,10,0" TextElement.FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets">
+                                    <TextBlock Text="&#xE70E;" FontSize="9" Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                    <!-- the grouped apps' own icons, while they are not hidden from the tray -->
+                                    <ItemsControl x:Name="PrevLoose" VerticalAlignment="Center" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Image Source="{Binding}" Width="16" Height="16" Margin="0,0,9,0"
+                                                       RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Image x:Name="PrevFolderIcon" Width="16" Height="16" Margin="0,0,12,0"
+                                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <TextBlock Text="&#xE701;" FontSize="13" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="&#xE767;" FontSize="13" Margin="0,0,11,0" VerticalAlignment="Center"/>
+                                    <StackPanel VerticalAlignment="Center" TextElement.FontFamily="Segoe UI">
+                                        <TextBlock x:Name="PrevClock" FontSize="10" HorizontalAlignment="Right"/>
+                                        <TextBlock x:Name="PrevDate" FontSize="10" HorizontalAlignment="Right"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <!-- the open folder, standing on the taskbar; shrunk if it is larger than the room here -->
+                            <Viewbox x:Name="PrevPopBox" Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Bottom"
+                                     HorizontalAlignment="Right" Margin="2,4,2,31">
+                                <Grid>
+                                    <Image x:Name="PrevPopOld" Stretch="None" VerticalAlignment="Bottom" HorizontalAlignment="Center"/>
+                                    <Image x:Name="PrevPopNew" Stretch="None" VerticalAlignment="Bottom" HorizontalAlignment="Center"/>
+                                </Grid>
+                            </Viewbox>
+                            <Canvas x:Name="PrevCanvas" IsHitTestVisible="False">
+                                <Ellipse x:Name="PrevPulse" Width="26" Height="26" Stroke="{DynamicResource Accent}" StrokeThickness="2.5"
+                                         Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                    <Ellipse.RenderTransform>
+                                        <ScaleTransform x:Name="PrevPulseScale" ScaleX="0.3" ScaleY="0.3"/>
+                                    </Ellipse.RenderTransform>
+                                </Ellipse>
+                                <Path x:Name="PrevPointer" Data="M0,0 L0,15.5 L3.9,12.1 L6.6,18.2 L9.1,17.1 L6.5,11.2 L11.6,11.2 Z"
+                                      Fill="White" Stroke="#202020" StrokeThickness="1" StrokeLineJoin="Round" Opacity="0"
+                                      Canvas.Left="0" Canvas.Top="0"/>
+                            </Canvas>
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="PreviewNote" Style="{StaticResource Note}" Margin="0,8,0,0" MinHeight="48"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <!-- icon picker for one folder, opened from the icon on its card -->
         <Popup x:Name="IconPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True"
                PopupAnimation="Fade">
@@ -781,6 +949,81 @@
                             </StackPanel>
                         </StackPanel>
                     </Button>
+                </StackPanel>
+            </Border>
+        </Popup>
+
+        <!-- colour picker: saturation (across) and brightness (down) on the square, the hue on the strip, or a typed #RRGGBB.
+             The colour is put to use each time the mouse is let go; the pop-up stays for another try. -->
+        <Popup x:Name="ColorPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True"
+               PopupAnimation="Fade" Opened="ColorPopup_Opened">
+            <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"
+                    CornerRadius="8" Padding="10" Margin="0,0,12,12"
+                    TextElement.FontFamily="Segoe UI" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Ink}">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.22" Color="Black"/>
+                </Border.Effect>
+                <StackPanel Width="228">
+                    <TextBlock x:Name="ColorTitle" FontWeight="SemiBold" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                    <Grid x:Name="ColorField" Height="140" Background="Transparent" Cursor="Cross"
+                          MouseLeftButtonDown="ColorField_Down" MouseMove="ColorField_Move" MouseLeftButtonUp="ColorField_Up">
+                        <Border x:Name="ColorHueFill" CornerRadius="5"/>
+                        <Border CornerRadius="5">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#FFFFFFFF" Offset="0"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Border CornerRadius="5">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#00000000" Offset="0"/>
+                                    <GradientStop Color="#FF000000" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Canvas IsHitTestVisible="False">
+                            <Ellipse x:Name="ColorDot" Width="14" Height="14" Stroke="White" StrokeThickness="2">
+                                <Ellipse.Effect>
+                                    <DropShadowEffect BlurRadius="3" ShadowDepth="0" Opacity="0.8" Color="Black"/>
+                                </Ellipse.Effect>
+                            </Ellipse>
+                        </Canvas>
+                    </Grid>
+                    <Grid x:Name="HueField" Height="14" Margin="0,10,0,0" Background="Transparent" Cursor="Hand"
+                          MouseLeftButtonDown="HueField_Down" MouseMove="HueField_Move" MouseLeftButtonUp="HueField_Up">
+                        <Border CornerRadius="7">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#FF0000" Offset="0"/>
+                                    <GradientStop Color="#FFFF00" Offset="0.1667"/>
+                                    <GradientStop Color="#00FF00" Offset="0.3333"/>
+                                    <GradientStop Color="#00FFFF" Offset="0.5"/>
+                                    <GradientStop Color="#0000FF" Offset="0.6667"/>
+                                    <GradientStop Color="#FF00FF" Offset="0.8333"/>
+                                    <GradientStop Color="#FF0000" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Canvas IsHitTestVisible="False">
+                            <Ellipse x:Name="HueDot" Width="14" Height="14" Stroke="White" StrokeThickness="2">
+                                <Ellipse.Effect>
+                                    <DropShadowEffect BlurRadius="3" ShadowDepth="0" Opacity="0.8" Color="Black"/>
+                                </Ellipse.Effect>
+                            </Ellipse>
+                        </Canvas>
+                    </Grid>
+                    <DockPanel Margin="0,10,0,0">
+                        <Border x:Name="ColorNow" DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="6"
+                                BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"/>
+                        <TextBox x:Name="ColorHex" Margin="8,0,0,0" Padding="6,3" VerticalAlignment="Center" MaxLength="9"
+                                 KeyDown="ColorHex_KeyDown"
+                                 ToolTip="The colour as #RRGGBB. Type or paste one and press Enter."/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                               Text="Drag on the square or the strip: the colour is used when you let go. Click outside to close."/>
                 </StackPanel>
             </Border>
         </Popup>

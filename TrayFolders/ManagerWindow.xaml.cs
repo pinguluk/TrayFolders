@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 
 namespace TrayFolders;
@@ -16,6 +17,8 @@ internal sealed class IconRow
     public string Badge { get; init; } = "";
     public Visibility BadgeVisibility => Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public double RowOpacity { get; init; } = 1;
+    /// <summary>The part of the list the row stands in: in the tray at this moment, or not.</summary>
+    public string Group { get; init; } = "";
 }
 
 internal sealed class Chip
@@ -26,6 +29,13 @@ internal sealed class Chip
     public ImageSource? Picture { get; init; }
     public double ChipOpacity { get; init; } = 1;
     public string Tip { get; init; } = "";
+    /// <summary>While its app is not running, this icon is left out of the folder (its own switch, or the setting for all).</summary>
+    public bool Hides { get; init; }
+    /// <summary>The switch on the chip: an eye, crossed out when the icon hides. Not to be pressed while the setting for all is on.</summary>
+    public string EyeGlyph => Hides ? "\uED1A" : "\uE7B3";
+    public Brush EyeBrush => Themes.Brush(Hides ? "Accent" : "InkFaint");
+    public bool EyeEnabled { get; init; } = true;
+    public string EyeTip { get; init; } = "";
 }
 
 internal sealed class FolderCard
@@ -36,6 +46,15 @@ internal sealed class FolderCard
     public ImageSource? Preview { get; init; }
     public string IconTip { get; init; } = "";
     public Visibility EmptyVisibility => Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    // hidden: the folder has no icon in the tray
+    public bool Hidden => Folder.Hidden;
+    public string EyeGlyph => Hidden ? "\uED1A" : "\uE7B3";
+    public Brush EyeBrush => Themes.Brush(Hidden ? "Accent" : "InkSoft");
+    public string EyeTip => Hidden ? "Hidden: this folder has no icon in the tray. Click to show it again."
+                                   : "Shown in the tray. Click to hide this folder: no icon for it in the tray,\nand the icons in it stay out of the tray too.";
+    public double IconOpacity => Hidden ? 0.4 : 1;
+    public string HiddenNote { get; init; } = "";
+    public Visibility HiddenVisibility => Hidden ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>The folder whose "Folder settings" was chosen in the tray.</summary>
     public bool Marked { get; init; }
     public Brush Edge => Themes.Brush(Marked ? "Accent" : "Edge");
@@ -55,6 +74,9 @@ internal sealed class ThemeChoice
     public Brush Accent { get; init; } = Brushes.Transparent;
     /// <summary>The frame round the picture: the highlight colour for the theme in use.</summary>
     public Brush Ring { get; init; } = Brushes.Transparent;
+    /// <summary>Only on "Your own": the sign that a click opens the colour picker.</summary>
+    public string Glyph { get; init; } = "";
+    public Brush GlyphInk { get; init; } = Brushes.White;
 }
 
 /// <summary>One highlight colour on the settings page. No <see cref="Hex"/>: the theme's own.</summary>
@@ -105,10 +127,13 @@ internal partial class ManagerWindow : Window
     public ManagerWindow()
     {
         InitializeComponent();
+        ShowSelection();
         SyncOptions();
         VersionText.Text = $"Tray Folders {AppInfo.Version}";
         ShowCategories();
         _loading = false;
+        PreviewNote.Text = PreviewHint;
+        SizeChanged += (_, _) => FitPreview();
         SourceInitialized += (_, _) => ApplyTitleBar();
         Loaded += (_, _) => Reload();
         Activated += (_, _) =>
@@ -120,6 +145,9 @@ internal partial class ManagerWindow : Window
 
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The two parts of the list of tray icons.</summary>
+    internal const string TrayNow = "In the tray now", NotInTray = "Not in the tray now";
+
     private static Folder? FolderFor(IEnumerable<TrayRegEntry> group, AppConfig cfg)
     {
         foreach (var e in group)
@@ -129,6 +157,24 @@ internal partial class ManagerWindow : Window
         return null;
     }
 
+    // Reading the taskbar takes a few tenths of a second, too long to do after every change made in this
+    // window (each one redraws the lists). What it shows is kept for a few seconds.
+    private static readonly object VisibleSync = new();
+    private static HashSet<string> _visibleKeys = new();
+    private static long _visibleAt = long.MinValue / 2;
+
+    private static HashSet<string> VisibleInTray(List<TrayRegEntry> all, HashSet<string> up)
+    {
+        lock (VisibleSync)
+        {
+            if (Environment.TickCount64 - _visibleAt < 5000) return _visibleKeys;
+            try { _visibleKeys = TrayAutomation.KeysVisibleInTray(all, up, App.Config); }
+            catch { _visibleKeys = new(); /* the taskbar could not be read: go by the rest */ }
+            _visibleAt = Environment.TickCount64;
+            return _visibleKeys;
+        }
+    }
+
     internal async void Reload()
     {
         int ver = ++_version;
@@ -136,13 +182,27 @@ internal partial class ManagerWindow : Window
         var cfg = App.Config;
         List<TrayRegEntry> entries;
         HashSet<string> running;
+        HashSet<string> placed;   // the records Explorer has an icon for at this moment
         try
         {
-            (entries, running) = await Task.Run(() => (TrayRegistry.ReadAll(), ProcessSnapshot.RunningPaths()));
+            (entries, running, placed) = await Task.Run(() =>
+            {
+                var all = TrayRegistry.ReadAll();
+                var up = ProcessSnapshot.RunningPaths();
+                // Windows keeps a record of every icon an app has ever shown. Which of them are in the tray right
+                // now (or behind its ^ arrow) is another matter: a running app need not show its icon (one that
+                // runs in the background as a service does not). Explorer and the apps' own word say which are
+                // there; what is plainly visible in the tray counts too, found by its place or by its name.
+                var there = IconLocator.PresentKeys(all.Where(e => up.Contains(e.ExePath)).ToList());
+                there.UnionWith(VisibleInTray(all, up));
+                return (all, up, there);
+            });
         }
         catch { return; }
         if (ver != _version) return;
+        bool first = _entries.Count == 0 && entries.Count > 0;
         _entries = entries;
+        if (first) ShowPreview(fade: false);   // the preview's pictures come from these records
 
         string self = Environment.ProcessPath ?? "";
         bool showAll = ShowAllBox.IsChecked == true;
@@ -154,6 +214,7 @@ internal partial class ManagerWindow : Window
         {
             var rep = g.OrderByDescending(e => e.IconPng?.Length ?? 0).First();
             bool isRunning = running.Contains(rep.ExePath);
+            bool hasIcon = g.Any(e => placed.Contains(e.Key));
             Folder? folder = FolderFor(g, cfg);
             if (!isRunning && !showAll && folder == null) continue;
             if (filter.Length > 0 &&
@@ -162,22 +223,25 @@ internal partial class ManagerWindow : Window
             rows.Add((new IconRow
             {
                 Entry = rep,
-                Sub = rep.ExeName + (isRunning ? "" : "  ·  not running"),
+                Sub = rep.ExeName + (hasIcon ? "" : isRunning ? "  ·  running, no icon found" : "  ·  not running"),
                 Picture = Gfx.Picture(rep),
                 Badge = folder?.Name ?? "",
-                RowOpacity = isRunning ? 1 : 0.55,
-            }, (folder != null ? 2 : 0) + (isRunning ? 0 : 1)));
+                RowOpacity = hasIcon ? 1 : isRunning ? 0.75 : 0.55,
+                Group = hasIcon ? TrayNow : NotInTray,
+            }, (hasIcon ? 0 : 4) + (folder != null ? 2 : 0) + (isRunning ? 0 : 1)));
         }
         var sorted = rows.OrderBy(r => r.order).ThenBy(r => r.row.Title, StringComparer.CurrentCultureIgnoreCase)
                          .Select(r => r.row).ToList();
 
         // only swap the list when something changed, so selection and scroll position survive
-        string signature = string.Join("|", sorted.Select(r => $"{r.Entry.Key}:{r.Badge}:{r.RowOpacity}"));
+        string signature = string.Join("|", sorted.Select(r => $"{r.Entry.Key}:{r.Badge}:{r.RowOpacity}:{r.Group}"));
         if (signature != _rowsSignature)
         {
             var selected = IconList.SelectedItems.Cast<IconRow>().Select(r => r.Entry.Key).ToHashSet();
             _rowsSignature = signature;
-            IconList.ItemsSource = sorted;
+            var view = new ListCollectionView(sorted);   // in its two parts, each under its heading
+            view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(IconRow.Group)));
+            IconList.ItemsSource = view;
             foreach (var r in sorted.Where(r => selected.Contains(r.Entry.Key))) IconList.SelectedItems.Add(r);
         }
 
@@ -192,14 +256,27 @@ internal partial class ManagerWindow : Window
                 Marked = f.Id == _markedId,
                 Preview = Preview(Gfx.FolderIcon(f, pics, size, light)),
                 IconTip = IconTip(f, size),
+                HiddenNote = "Hidden: no icon for this folder in the tray." +
+                             (cfg.HideGrouped ? " The icons in it stay out of the tray; Windows keeps them behind its ^ arrow."
+                                              : " The icons in it are in the tray as usual (“Hide grouped icons from the tray” is off)."),
                 Items = f.Items.Select((i, n) =>
                 {
-                    bool up = running.Contains(i.ExePath);
+                    // open: its icon is in the tray now. An app can run without it (in the background, as a service)
+                    bool up = TrayRegistry.Siblings(entries, i).Any(e => placed.Contains(e.Key));
+                    bool background = !up && running.Contains(i.ExePath);
+                    bool all = App.Config.HideClosedApps, hides = all || i.HideWhenClosed;
                     return new Chip
                     {
                         Folder = f, Item = i, Picture = pics[n],
                         ChipOpacity = up ? 1 : 0.55,
-                        Tip = i.ExePath + (up ? "" : "\nNot running. Clicking it in the folder starts the app."),
+                        Tip = i.ExePath + (up ? ""
+                                           : (background ? "\nRuns in the background, without a tray icon." : "\nNot running.") +
+                                             (hides ? " Left out of the folder until its icon is back." : " Clicking it in the folder starts the app.")),
+                        Hides = hides,
+                        EyeEnabled = !all,
+                        EyeTip = all ? "Left out of the folder while this app is closed:\n“Hide icons of apps that are not running” is on (Settings page)."
+                               : hides ? "While this app is closed (no tray icon), its icon is left out of the folder.\nClick to keep it there, faded."
+                                       : "While this app is closed (no tray icon), its icon stays in the folder, faded.\nClick to leave it out instead.",
                     };
                 }).ToList(),
             };
@@ -439,6 +516,27 @@ internal partial class ManagerWindow : Window
             AddToFolder(card.Folder, IconList.SelectedItems.Cast<IconRow>().ToList());
     }
 
+    private void IconList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowSelection();
+
+    /// <summary>The "add" button on every folder says how many icons are selected, and is off while none is.</summary>
+    private void ShowSelection()
+    {
+        int n = IconList.SelectedItems.Count;
+        Resources["AddSelText"] = n == 0 ? "Add selected icons" : n == 1 ? "Add the selected icon" : $"Add the {n} selected icons";
+        Resources["AddSelOn"] = n > 0;
+    }
+
+    /// <summary>The eye on a folder: show its icon in the tray, or not. What is in the folder stays grouped.</summary>
+    private void FolderHide_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not FolderCard card) return;
+        card.Folder.Hidden = !card.Folder.Hidden;
+        Say(card.Folder.Hidden && App.Config.Folders.All(f => f.Hidden)
+            ? "Every folder is hidden now, so nothing of Tray Folders is in the tray. To get back to this window, start Tray Folders again."
+            : null);
+        Changed();
+    }
+
     private void DeleteFolder_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not FolderCard card) return;
@@ -455,6 +553,14 @@ internal partial class ManagerWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not Chip chip) return;
         chip.Folder.Items.Remove(chip.Item);
+        Changed();
+    }
+
+    /// <summary>The eye on an icon's chip: stay in the folder (faded) or be left out while its app is not running.</summary>
+    private void ChipHide_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not Chip chip) return;
+        chip.Item.HideWhenClosed = !chip.Item.HideWhenClosed;
         Changed();
     }
 
@@ -794,7 +900,11 @@ internal partial class ManagerWindow : Window
         FoldersPage.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
         SettingsPage.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
         IconPopup.IsOpen = false;
-        if (settings) ShowCategories();
+        if (settings)
+        {
+            ShowCategories();
+            ShowPreview(fade: false);
+        }
     }
 
     /// <summary>Show the settings as they are (at the start, and when one was changed elsewhere: the tray menu).</summary>
@@ -809,6 +919,7 @@ internal partial class ManagerWindow : Window
             RestoreBox.IsChecked = cfg.RestoreOnExit;
             NamesBox.IsChecked = cfg.ShowNames;
             CloseBox.IsChecked = cfg.CloseAfterClick;
+            HideClosedBox.IsChecked = cfg.HideClosedApps;
             try { AutostartBox.IsChecked = Autostart.IsEnabled; } catch { }
             Pick(IconSizeSeg, cfg.IconSize.ToString());
             Pick(ColumnsSeg, cfg.Columns.ToString());
@@ -833,30 +944,58 @@ internal partial class ManagerWindow : Window
         return brush;
     }
 
+    /// <summary>What "pick a colour" looks like before a colour is picked.</summary>
+    private static readonly Brush Rainbow = MakeRainbow();
+
+    private static Brush MakeRainbow()
+    {
+        var stops = new GradientStopCollection();
+        string[] hues = { "#F0524F", "#F2A93B", "#F4E04D", "#4CC38A", "#3E9BEF", "#8B5CF6", "#E0559B" };
+        for (int i = 0; i < hues.Length; i++) stops.Add(new GradientStop(Themes.Parse(hues[i]), i / (double)(hues.Length - 1)));
+        var brush = new LinearGradientBrush(stops, new Point(0, 0), new Point(1, 1));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>The key of the last highlight colour: not a colour, it opens the picker.</summary>
+    private const string PickColor = "pick";
+    private const string PickGlyph = "\uE790";
+
+    private static Brush Opaque(Color c) => Frozen(Color.FromRgb(c.R, c.G, c.B));
+
     private void ShowThemes()
     {
         var cfg = App.Config;
-        string chosen = (Themes.Find(cfg.Theme) ?? Themes.List[0]).Key;
-        ThemeChoices.ItemsSource = Themes.List.Select(t =>
-        {
-            var look = Themes.Resolve(t.Key);   // "Match Windows" is shown as what it is right now
-            return new ThemeChoice
-            {
-                Key = t.Key,
-                Name = t.Name,
-                Tip = t.Key == Themes.System ? "Light or dark, whichever Windows is set to" : $"The {t.Name} theme",
-                Window = Frozen(Themes.Parse(look.Window)),
-                Panel = Frozen(Themes.Parse(look.Panel)),
-                Edge = Frozen(Themes.Parse(look.Edge)),
-                Ink = Frozen(Themes.Parse(look.Ink)),
-                Accent = Frozen(Themes.OwnAccent(look)),
-                Ring = Themes.Brush(t.Key == chosen ? "Accent" : "Edge"),
-            };
-        }).ToList();
+        bool taskbarLight = Gfx.TaskbarIsLight();
 
-        Color own = Themes.OwnAccent(Themes.Resolve(cfg.Theme));
+        // ---- this window's theme: the built-in ones, then one made from a colour of the user's own
+        string chosen = Themes.IsCustom(cfg.Theme) ? Themes.Custom : (Themes.Find(cfg.Theme) ?? Themes.List[0]).Key;
+        ThemeChoice Card(string key, string name, string tip, Theme? look) => new()
+        {
+            Key = key,
+            Name = name,
+            Tip = tip,
+            Window = look != null ? Frozen(Themes.Parse(look.Window)) : Rainbow,
+            Panel = look != null ? Frozen(Themes.Parse(look.Panel)) : Brushes.Transparent,
+            Edge = look != null ? Frozen(Themes.Parse(look.Edge)) : Brushes.Transparent,
+            Ink = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.Transparent,
+            Accent = look != null ? Frozen(Themes.OwnAccent(look)) : Brushes.Transparent,
+            Ring = Themes.Brush(key == chosen ? "Accent" : "Edge"),
+            Glyph = key == Themes.Custom ? PickGlyph : "",
+            GlyphInk = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.White,
+        };
+        var cards = Themes.List.Select(t => Card(t.Key, t.Name,
+            t.Key == Themes.System ? "Light or dark, whichever Windows is set to" : $"The {t.Name} theme",
+            Themes.Resolve(t.Key))).ToList();   // "Match Windows" is shown as what it is right now
+        cards.Add(Card(Themes.Custom, "Your own", "A theme made from one colour of your choice. Click to pick the colour.",
+                       Themes.IsColor(cfg.ThemeColor) ? Themes.FromColor(Themes.Parse(cfg.ThemeColor)) : null));
+        ThemeChoices.ItemsSource = cards;
+
+        // ---- the highlight colour: the theme's own, some ready ones, one of the user's own
+        Color own = Themes.OwnAccent(Themes.Resolve(cfg.Theme, cfg.ThemeColor));
         bool custom = Themes.IsColor(cfg.Accent);
         Color now = custom ? Themes.Parse(cfg.Accent) : own;
+        bool picked = custom && !Themes.Accents.Any(a => Themes.Parse(a.Hex) == now);
         var accents = new List<AccentChoice>
         {
             new()
@@ -871,8 +1010,53 @@ internal partial class ManagerWindow : Window
             Hex = a.Hex, Name = a.Name, Fill = Frozen(Themes.Parse(a.Hex)),
             Ring = custom && Themes.Parse(a.Hex) == now ? Themes.Brush("Ink") : Brushes.Transparent,
         }));
+        accents.Add(new AccentChoice
+        {
+            Hex = PickColor, Name = picked ? $"Your own colour ({Themes.Hex(now)}). Click to change it." : "A colour of your own: click to pick it",
+            Fill = picked ? Frozen(now) : Rainbow, Mark = picked ? "" : "+",
+            Ring = picked ? Themes.Brush("Ink") : Brushes.Transparent,
+        });
         AccentChoices.ItemsSource = accents;
-        AccentHex.Text = custom ? cfg.Accent : "";
+
+        // ---- the pop-up's theme: the window's, any of the themes, or a colour of the user's own. Each card is
+        // a small pop-up: its colour, and three icons on what the "icon background" setting puts behind them.
+        string flyKey = Themes.IsCustom(cfg.FlyoutTheme) ? Themes.Custom
+                      : string.IsNullOrEmpty(cfg.FlyoutTheme) ? "" : Themes.Find(cfg.FlyoutTheme)?.Key ?? "";
+        Brush iconInk = Frozen(Themes.Parse(taskbarLight ? "#3A3A3F" : "#F4F4F6"));   // tray icons are drawn for the taskbar
+        ThemeChoice Fly(string key, string name, string tip, Color? colour)
+        {
+            bool light = colour is Color c && Themes.Luma(c) > 0.4;
+            Brush behind = colour == null || cfg.IconBackground == "none" ? Brushes.Transparent
+                : Themes.IsColor(cfg.IconBackground) ? Frozen(Themes.Parse(cfg.IconBackground))
+                : light == taskbarLight ? Brushes.Transparent : Frozen(Themes.Parse(taskbarLight ? "#E9E9EE" : "#2B2B30"));
+            return new ThemeChoice
+            {
+                Key = key, Name = name, Tip = tip,
+                Window = colour is Color fill ? Opaque(fill) : Rainbow,
+                Panel = behind,
+                Ink = colour == null ? Brushes.Transparent : iconInk,
+                Ring = Themes.Brush(key == flyKey ? "Accent" : "Edge"),
+                Glyph = key == Themes.Custom ? PickGlyph : "",
+                GlyphInk = colour == null || !light ? Brushes.White : Brushes.Black,
+            };
+        }
+        var flies = new List<ThemeChoice>
+        {
+            Fly("", "Same as window", "The pop-up takes its colour from this window's theme",
+                Themes.FlyColor(cfg.Theme, "", cfg.ThemeColor)),
+        };
+        flies.AddRange(Themes.List.Select(t => t.Key == Themes.System
+            ? Fly(t.Key, "Match taskbar", "Light or dark, like the taskbar the pop-up sits on", Themes.FlyColor(t.Key, t.Key))
+            : Fly(t.Key, t.Name, $"The {t.Name} theme, for the pop-up only", Themes.FlyColor(t.Key, t.Key))));
+        flies.Add(Fly(Themes.Custom, "Your own", "The pop-up in a colour of your choice. Click to pick the colour.",
+                      Themes.IsColor(cfg.FlyoutColor) ? Themes.Parse(cfg.FlyoutColor) : null));
+        FlyThemeChoices.ItemsSource = flies;
+
+        // ---- what is behind each icon in the pop-up
+        bool ownBehind = Themes.IsColor(cfg.IconBackground);
+        Pick(IconBgSeg, ownBehind ? "color" : cfg.IconBackground == "none" ? "none" : "");
+        IconBgFill.Visibility = ownBehind ? Visibility.Visible : Visibility.Collapsed;
+        if (ownBehind) IconBgFill.Background = Frozen(Themes.Parse(cfg.IconBackground));
     }
 
     private void ApplyTitleBar() =>
@@ -886,6 +1070,7 @@ internal partial class ManagerWindow : Window
         try { ShowThemes(); }
         finally { _syncing = false; }
         if (IsLoaded) Reload();
+        ShowPreview();
     }
 
     private void LookSettingChanged()
@@ -897,36 +1082,239 @@ internal partial class ManagerWindow : Window
 
     private void Theme_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not ThemeChoice choice || App.Config.Theme == choice.Key) return;
-        App.Config.Theme = choice.Key;
+        if ((sender as FrameworkElement)?.DataContext is not ThemeChoice choice) return;
+        var cfg = App.Config;
+        if (choice.Key == Themes.Custom)
+        {
+            // a colour picked earlier is put to use at once; the picker opens to change it
+            bool had = Themes.IsColor(cfg.ThemeColor);
+            Color start = had ? Themes.Parse(cfg.ThemeColor) : Themes.Parse(Themes.Current.Window);
+            if (had && !Themes.IsCustom(cfg.Theme))
+            {
+                cfg.Theme = Themes.Custom;
+                LookSettingChanged();
+            }
+            OpenPicker(ThemeChoices, "Your own theme: the window's colour", start, c =>
+            {
+                cfg.ThemeColor = Themes.Hex(c);
+                cfg.Theme = Themes.Custom;
+                LookSettingChanged();
+            });
+            return;
+        }
+        if (cfg.Theme == choice.Key) return;
+        cfg.Theme = choice.Key;
         LookSettingChanged();
+    }
+
+    private void FlyTheme_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ThemeChoice choice) return;
+        var cfg = App.Config;
+        if (choice.Key == Themes.Custom)
+        {
+            bool had = Themes.IsColor(cfg.FlyoutColor);
+            Color start = had ? Themes.Parse(cfg.FlyoutColor)
+                              : Themes.FlyColor(cfg.Theme, cfg.FlyoutTheme, cfg.ThemeColor, cfg.FlyoutColor);
+            if (had && !Themes.IsCustom(cfg.FlyoutTheme))
+            {
+                cfg.FlyoutTheme = Themes.Custom;
+                LookSettingChanged();
+                PreviewNote.Text = PreviewHint;
+            }
+            OpenPicker(FlyThemeChoices, "Your own pop-up colour", Color.FromRgb(start.R, start.G, start.B), c =>
+            {
+                cfg.FlyoutColor = Themes.Hex(c);
+                cfg.FlyoutTheme = Themes.Custom;
+                LookSettingChanged();
+                PreviewNote.Text = PreviewHint;
+            });
+            return;
+        }
+        if (cfg.FlyoutTheme == choice.Key) return;
+        cfg.FlyoutTheme = choice.Key;
+        LookSettingChanged();
+        PreviewNote.Text = PreviewHint;
     }
 
     private void Accent_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not AccentChoice choice || App.Config.Accent == choice.Hex) return;
-        App.Config.Accent = choice.Hex;
+        if ((sender as FrameworkElement)?.DataContext is not AccentChoice choice) return;
+        var cfg = App.Config;
+        if (choice.Hex == PickColor)
+        {
+            OpenPicker(AccentChoices, "Highlight colour", Themes.AccentColor, c =>
+            {
+                cfg.Accent = Themes.Hex(c);
+                LookSettingChanged();
+            });
+            return;
+        }
+        if (cfg.Accent == choice.Hex) return;
+        cfg.Accent = choice.Hex;
         LookSettingChanged();
     }
 
-    /// <summary>A colour of the user's own, typed as #RRGGBB (the # may be left out). Empty: the theme's own.</summary>
-    private void CommitAccentHex()
+    /// <summary>
+    /// "A colour…" behind the icons of the pop-up: a colour is put there at once (the one used last, else a
+    /// soft tone that shows on the pop-up), and the picker opens to change it.
+    /// </summary>
+    private void IconBgColor_Click(object sender, RoutedEventArgs e)
     {
-        if (_syncing) return;
-        string text = AccentHex.Text.Trim();
-        if (text.Length > 0 && !Themes.IsColor(text)) text = "#" + text.TrimStart('#');
-        if (text.Length > 0 && !Themes.IsColor(text)) { AccentHex.Text = App.Config.Accent; return; }   // not a colour: as it was
-        if (text == App.Config.Accent) return;
-        App.Config.Accent = text;
-        LookSettingChanged();
+        if (_loading || _syncing) return;
+        var cfg = App.Config;
+        void Use(Color c)
+        {
+            cfg.IconBackground = _iconBgColor = Themes.Hex(c);
+            LookSettingChanged();
+            PreviewNote.Text = "A square in your colour sits behind each icon in the folder.";
+        }
+        if (!Themes.IsColor(cfg.IconBackground))
+            Use(Themes.Parse(_iconBgColor ?? (Themes.FlyoutLight ? "#D9DDE6" : "#3A3E48")));
+        OpenPicker(IconBgSeg, "Colour behind each icon", Themes.Parse(cfg.IconBackground), Use);
     }
 
-    private void AccentHex_LostFocus(object sender, RoutedEventArgs e) => CommitAccentHex();
+    private string? _iconBgColor;
 
-    private void AccentHex_KeyDown(object sender, KeyEventArgs e)
+    // ---- the colour picker ----
+
+    private double _hue, _sat = 1, _val = 1;   // hue 0–360, the other two 0–1
+    private Action<Color>? _colorUse;
+    private Color _colorUsed;
+
+    private static (double H, double S, double V) Hsv(Color c, double hueIfGrey)
+    {
+        double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+        double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
+        double h = d == 0 ? hueIfGrey
+                 : max == r ? 60 * (((g - b) / d + 6) % 6)
+                 : max == g ? 60 * ((b - r) / d + 2)
+                 : 60 * ((r - g) / d + 4);
+        return (h, max == 0 ? 0 : d / max, max);
+    }
+
+    private static Color FromHsv(double h, double s, double v)
+    {
+        h = ((h % 360) + 360) % 360;
+        double c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
+        var (r, g, b) = h < 60 ? (c, x, 0.0) : h < 120 ? (x, c, 0.0) : h < 180 ? (0.0, c, x)
+                      : h < 240 ? (0.0, x, c) : h < 300 ? (x, 0.0, c) : (c, 0.0, x);
+        return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+    }
+
+    /// <summary>
+    /// Opens the colour picker under <paramref name="near"/> (something that stays on the page: the cards
+    /// themselves are drawn afresh with every change). <paramref name="use"/> gets each colour the user settles on.
+    /// </summary>
+    private void OpenPicker(UIElement near, string title, Color start, Action<Color> use)
+    {
+        _colorUse = use;
+        _colorUsed = Color.FromRgb(start.R, start.G, start.B);
+        ColorTitle.Text = title;
+        (_hue, _sat, _val) = Hsv(_colorUsed, _hue);
+        ShowPicked();
+        ColorPopup.PlacementTarget = near;
+        ColorPopup.IsOpen = true;
+    }
+
+    private void ColorPopup_Opened(object? sender, EventArgs e) => ShowPicked();   // now that its size is known
+
+    /// <summary>Puts the dots, the square's hue, the sample and the text where the picked colour says.</summary>
+    private void ShowPicked()
+    {
+        Color c = FromHsv(_hue, _sat, _val);
+        ColorHueFill.Background = Frozen(FromHsv(_hue, 1, 1));
+        ColorNow.Background = Frozen(c);
+        double w = ColorField.ActualWidth > 0 ? ColorField.ActualWidth : 228, h = ColorField.ActualHeight > 0 ? ColorField.ActualHeight : 140;
+        Canvas.SetLeft(ColorDot, _sat * w - 7);
+        Canvas.SetTop(ColorDot, (1 - _val) * h - 7);
+        Canvas.SetLeft(HueDot, _hue / 360 * (HueField.ActualWidth > 0 ? HueField.ActualWidth : 228) - 7);
+        ColorHex.Text = Themes.Hex(c);
+    }
+
+    /// <summary>A place on the square or the strip was chosen (each 0–1; a part left out stays as it is).</summary>
+    internal void PickAt(double? hue, double? across, double? down, bool settle)
+    {
+        if (hue is double t) _hue = Math.Clamp(t, 0, 1) * 360;
+        if (across is double x) _sat = Math.Clamp(x, 0, 1);
+        if (down is double y) _val = 1 - Math.Clamp(y, 0, 1);
+        ShowPicked();
+        if (settle) UsePicked();
+    }
+
+    private void UsePicked()
+    {
+        Color c = FromHsv(_hue, _sat, _val);
+        if (c == _colorUsed) return;
+        _colorUsed = c;
+        _colorUse?.Invoke(c);
+    }
+
+    private void FieldAt(MouseEventArgs e, bool settle)
+    {
+        var p = e.GetPosition(ColorField);
+        PickAt(null, p.X / Math.Max(1, ColorField.ActualWidth), p.Y / Math.Max(1, ColorField.ActualHeight), settle);
+    }
+
+    private void ColorField_Down(object sender, MouseButtonEventArgs e)
+    {
+        ColorField.CaptureMouse();
+        FieldAt(e, settle: false);
+    }
+
+    private void ColorField_Move(object sender, MouseEventArgs e)
+    {
+        if (ColorField.IsMouseCaptured) FieldAt(e, settle: false);
+    }
+
+    private void ColorField_Up(object sender, MouseButtonEventArgs e)
+    {
+        if (!ColorField.IsMouseCaptured) return;
+        ColorField.ReleaseMouseCapture();
+        FieldAt(e, settle: true);
+    }
+
+    private void HueAt(MouseEventArgs e, bool settle) =>
+        PickAt(e.GetPosition(HueField).X / Math.Max(1, HueField.ActualWidth), null, null, settle);
+
+    private void HueField_Down(object sender, MouseButtonEventArgs e)
+    {
+        HueField.CaptureMouse();
+        HueAt(e, settle: false);
+    }
+
+    private void HueField_Move(object sender, MouseEventArgs e)
+    {
+        if (HueField.IsMouseCaptured) HueAt(e, settle: false);
+    }
+
+    private void HueField_Up(object sender, MouseButtonEventArgs e)
+    {
+        if (!HueField.IsMouseCaptured) return;
+        HueField.ReleaseMouseCapture();
+        HueAt(e, settle: true);
+    }
+
+    /// <summary>A colour typed as #RRGGBB (the # may be left out), then Enter.</summary>
+    internal void UseTypedColor()
+    {
+        string text = ColorHex.Text.Trim();
+        if (text.Length > 0 && !Themes.IsColor(text)) text = "#" + text.TrimStart('#');
+        if (!Themes.IsColor(text))
+        {
+            ShowPicked();   // not a colour: back to the one that is picked
+            return;
+        }
+        Color c = Themes.Parse(text);
+        (_hue, _sat, _val) = Hsv(Color.FromRgb(c.R, c.G, c.B), _hue);
+        ShowPicked();
+        UsePicked();
+    }
+
+    private void ColorHex_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
-        CommitAccentHex();
+        UseTypedColor();
         e.Handled = true;
     }
 
@@ -941,11 +1329,26 @@ internal partial class ManagerWindow : Window
             case "Columns": cfg.Columns = int.Parse(value); break;
             case "Hover": cfg.HoverDelayMs = int.Parse(value); break;
             case "IconStyle": cfg.FolderIconStyle = value; break;
+            case "IconBg" when value != "color": cfg.IconBackground = value; break;   // "A colour…" has its own handler
             default: return;
         }
         App.Instance.ConfigChanged();
         if (choice.GroupName == "IconStyle") Reload();   // the folder cards show the icon
         ReportSaveProblem();
+        if (choice.GroupName == "Hover") PlayDemo("open");
+        else
+        {
+            if (choice.GroupName == "IconBg")
+            {
+                _syncing = true;
+                try { ShowThemes(); }   // the pop-up's cards show what is behind the icons; the colour sample goes
+                finally { _syncing = false; }
+            }
+            ShowPreview();
+            PreviewNote.Text = choice.GroupName != "IconBg" ? PreviewHint
+                : value == "none" ? "Nothing is behind the icons in the folder."
+                : "The app decides: a soft square behind each icon only where they would be hard to see.";
+        }
     }
 
     // ---- app categories, about ----
@@ -1013,6 +1416,7 @@ internal partial class ManagerWindow : Window
         cfg.RestoreOnExit = RestoreBox.IsChecked == true;
         cfg.ShowNames = NamesBox.IsChecked == true;
         cfg.CloseAfterClick = CloseBox.IsChecked == true;
+        cfg.HideClosedApps = HideClosedBox.IsChecked == true;
         HoverSeg.IsEnabled = cfg.OpenOnHover;
         HoverSeg.Opacity = cfg.OpenOnHover ? 1 : 0.5;
         try
@@ -1022,6 +1426,239 @@ internal partial class ManagerWindow : Window
         }
         catch { Say("Couldn't change the “Start with Windows” setting."); }
         Changed();
+
+        // show what the setting just changed does
+        if (ReferenceEquals(sender, HoverBox)) PlayDemo("open");
+        else if (ReferenceEquals(sender, CloseBox)) PlayDemo("click");
+        else if (!ReferenceEquals(sender, RestoreBox) && !ReferenceEquals(sender, AutostartBox))
+        {
+            ShowPreview();
+            PreviewNote.Text =
+                ReferenceEquals(sender, HideClosedBox)
+                    ? "In this example the last app is not running: " + (cfg.HideClosedApps ? "its icon is left out of the folder." : "its icon stays in the folder, faded.")
+                : ReferenceEquals(sender, HideBox)
+                    ? cfg.HideGrouped ? "Only the folder shows in the tray; the icons in it are tucked away."
+                                      : "The grouped icons stay in the tray, next to their folder."
+                : PreviewHint;
+        }
+    }
+
+    // ---- the preview on the settings page ----
+    // The corner of the taskbar with a folder open above it, drawn with the settings as they are. The folder is a
+    // picture of the real pop-up, so what shows here is what opens in the tray. A change of look fades from the
+    // old picture to the new one; the settings about behaviour are acted out by a pointer.
+
+    private const string PreviewHint = "Click the picture to see a folder open.";
+    private Point _prevFirstIcon;   // the middle of the first icon, in the pop-up's picture
+    private int _prevFade;          // counts the fades: only the latest one tidies up after itself
+    private int _demo;              // counts the demonstrations: a new one ends the one that is running
+
+    /// <summary>Is the preview there to be seen? Not while its page or the pane itself is hidden.</summary>
+    private bool PreviewInView =>
+        IsLoaded && SettingsPage.Visibility == Visibility.Visible && PreviewPane.Visibility == Visibility.Visible;
+
+    /// <summary>Off when Windows is set to show no animations: then nothing moves here either.</summary>
+    private static bool Motion => SystemParameters.ClientAreaAnimation;
+
+    /// <summary>The preview needs room beside the settings; in a narrow window it steps aside.</summary>
+    private void FitPreview()
+    {
+        bool room = ActualWidth >= 960;
+        if (room == (PreviewPane.Visibility == Visibility.Visible)) return;
+        PreviewPane.Visibility = room ? Visibility.Visible : Visibility.Collapsed;
+        if (room) ShowPreview(fade: false);
+    }
+
+    /// <summary>
+    /// The example the preview draws: up to six of the user's own grouped icons (the fullest folder first) or,
+    /// before there is a folder, icons Windows knows. The last app counts as not running, so that the preview
+    /// can show what happens to such an icon.
+    /// </summary>
+    private (Folder Folder, HashSet<string> Running) PreviewSample()
+    {
+        var cfg = App.Config;
+        string self = Environment.ProcessPath ?? "";
+        var source = cfg.Folders.Where(f => f.Items.Count > 0).OrderByDescending(f => Math.Min(f.Items.Count, 6)).FirstOrDefault();
+        var items = (source?.Items ?? new List<FolderItem>())
+            .Concat(cfg.Folders.Where(f => f != source).SelectMany(f => f.Items))
+            .Concat(_entries.Where(e => e.IconPng != null && !Same(e.ExePath, self))
+                            .Select(e => new FolderItem { RegKey = e.Key, ExePath = e.ExePath, Title = e.Title }))
+            .Where(i => !string.IsNullOrEmpty(i.ExePath))
+            .GroupBy(i => i.ExePath, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
+            .Take(6).ToList();
+        var folder = new Folder { Name = source?.Name ?? "Folder" };
+        folder.Items.AddRange(items.Select(i => new FolderItem { RegKey = i.RegKey, ExePath = i.ExePath, Title = i.Title }));
+        int stopped = items.Count >= 3 ? 1 : 0;
+        return (folder, new HashSet<string>(items.Take(items.Count - stopped).Select(i => i.ExePath), StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Draw the preview anew, with the settings as they are. A change fades in over the old picture.</summary>
+    private void ShowPreview(bool fade = true)
+    {
+        if (!PreviewInView) return;
+        try
+        {
+            EndDemo();
+            var cfg = App.Config;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var (folder, running) = PreviewSample();
+            var pics = folder.Items.Select(i => Gfx.PictureFor(i, _entries)).ToList();
+
+            // the taskbar's corner: the folder's icon, and the grouped icons beside it while those are not hidden
+            bool light = Gfx.TaskbarIsLight();
+            PrevTaskbar.Background = Frozen(Themes.Parse(light ? "#EDEDF0" : "#1C1C1F"));
+            System.Windows.Documents.TextElement.SetForeground(PrevTray, light ? Brushes.Black : Brushes.White);
+            PrevClock.Text = DateTime.Now.ToString("t");
+            PrevDate.Text = DateTime.Now.ToString("d");
+            PrevFolderIcon.Source = Preview(Gfx.RenderFolderIcon(pics, Math.Max(16, (int)Math.Round(16 * dpi.DpiScaleX)), light,
+                                                                 cfg.FolderIconStyle != "plain"));
+            PrevLoose.ItemsSource = cfg.HideGrouped ? null : pics.Where(p => p != null).Take(4).ToList();
+
+            // the folder, open above it
+            var shot = FlyoutWindow.Picture(folder, _entries, running, dpi);
+            if (shot == null) return;
+            _prevFirstIcon = shot.Value.FirstIcon;
+            bool animate = fade && Motion && PrevPopNew.Source != null;
+            int n = ++_prevFade;
+            PrevPopOld.BeginAnimation(OpacityProperty, null);
+            PrevPopNew.BeginAnimation(OpacityProperty, null);
+            if (animate)
+            {
+                PrevPopOld.Source = PrevPopNew.Source;
+                PrevPopNew.Source = shot.Value.Picture;
+                var leave = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(280));
+                leave.Completed += (_, _) => { if (n == _prevFade) PrevPopOld.Source = null; };
+                PrevPopOld.BeginAnimation(OpacityProperty, leave);
+                PrevPopNew.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(280)));
+            }
+            else
+            {
+                PrevPopOld.Source = null;
+                PrevPopNew.Source = shot.Value.Picture;
+                PrevPopNew.Opacity = 1;
+            }
+            PlacePreview(shot.Value.Picture);
+        }
+        catch { /* a preview that can't be drawn must not get in the way of the settings */ }
+    }
+
+    /// <summary>Stand the folder's picture over the folder icon, as the real one opens, as far as the room allows.</summary>
+    private void PlacePreview(BitmapSource pic)
+    {
+        PrevGrid.UpdateLayout();
+        double roomW = PrevGrid.ActualWidth - 4, roomH = PrevGrid.ActualHeight - 35;
+        if (roomW <= 0 || roomH <= 0) return;
+        double w = pic.Width * Math.Min(1, Math.Min(roomW / pic.Width, roomH / pic.Height));
+        double icon = PrevFolderIcon.TranslatePoint(new Point(PrevFolderIcon.ActualWidth / 2, 0), PrevGrid).X;
+        double right = Math.Clamp(PrevGrid.ActualWidth - icon - w / 2, 2, Math.Max(2, PrevGrid.ActualWidth - w - 2));
+        PrevPopBox.Margin = new Thickness(2, 4, right, 31);
+    }
+
+    private void Preview_Click(object sender, MouseButtonEventArgs e) => PlayDemo("open");
+
+    /// <summary>Stop a demonstration where it is and put the picture back as it stands: folder open, no pointer.</summary>
+    private void EndDemo()
+    {
+        _demo++;
+        PrevPopBox.BeginAnimation(OpacityProperty, null);
+        PrevPopBox.Opacity = 1;
+        PrevPointer.BeginAnimation(OpacityProperty, null);
+        PrevPointer.Opacity = 0;
+    }
+
+    /// <summary>Move the pointer (its tip) to a place in the picture, at once or gliding there.</summary>
+    private void MovePointer(Point to, int ms)
+    {
+        if (ms <= 0)
+        {
+            PrevPointer.BeginAnimation(Canvas.LeftProperty, null);
+            PrevPointer.BeginAnimation(Canvas.TopProperty, null);
+            Canvas.SetLeft(PrevPointer, to.X);
+            Canvas.SetTop(PrevPointer, to.Y);
+            return;
+        }
+        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+        var time = TimeSpan.FromMilliseconds(ms);
+        PrevPointer.BeginAnimation(Canvas.LeftProperty, new DoubleAnimation(to.X, time) { EasingFunction = ease });
+        PrevPointer.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(to.Y, time) { EasingFunction = ease });
+    }
+
+    /// <summary>A ring that spreads from where the pointer clicks.</summary>
+    private void Pulse(Point at)
+    {
+        Canvas.SetLeft(PrevPulse, at.X - PrevPulse.Width / 2);
+        Canvas.SetTop(PrevPulse, at.Y - PrevPulse.Height / 2);
+        var time = TimeSpan.FromMilliseconds(380);
+        PrevPulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.3, 1.2, time));
+        PrevPulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.3, 1.2, time));
+        PrevPulse.BeginAnimation(OpacityProperty, new DoubleAnimation(0.9, 0, time));
+    }
+
+    private static void FadeTo(UIElement what, double to, int ms) =>
+        what.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)));
+
+    /// <summary>Wait; false if another demonstration began meanwhile (this one then stops where it is).</summary>
+    private async Task<bool> Wait(int ms, int run)
+    {
+        await Task.Delay(ms);
+        return run == _demo;
+    }
+
+    /// <summary>
+    /// Act out a setting about behaviour: "open" (how a folder opens: on hover after the chosen time, or on a
+    /// click) or "click" (what a left click on an icon in the folder does to the folder).
+    /// </summary>
+    private async void PlayDemo(string what)
+    {
+        var cfg = App.Config;
+        PreviewNote.Text = what == "open"
+            ? !cfg.OpenOnHover ? "Hover is off: the folder opens on a click."
+              : cfg.HoverDelayMs <= 0 ? "The folder opens as soon as the pointer is on its icon."
+              : $"The folder opens when the pointer rests on its icon for {(cfg.HoverDelayMs <= 200 ? "a moment" : cfg.HoverDelayMs <= 500 ? "half a second" : "a second")}."
+            : cfg.CloseAfterClick ? "A left click on an icon closes the folder." : "The folder stays open after a click on an icon.";
+        if (!PreviewInView || !Motion || PrevPopNew.Source == null) return;
+        try
+        {
+            EndDemo();
+            int run = _demo;
+            PrevGrid.UpdateLayout();
+            Point icon = PrevFolderIcon.TranslatePoint(new Point(PrevFolderIcon.ActualWidth / 2, PrevFolderIcon.ActualHeight / 2), PrevCanvas);
+            if (what == "open")
+            {
+                PrevPopBox.Opacity = 0;   // the folder is closed
+                MovePointer(new Point(Math.Max(14, icon.X - 150), icon.Y - 80), 0);
+                PrevPointer.Opacity = 1;
+                MovePointer(icon, 600);
+                if (!await Wait(600 + (cfg.OpenOnHover ? Math.Max(60, cfg.HoverDelayMs) : 650), run)) return;
+                if (!cfg.OpenOnHover)
+                {
+                    Pulse(icon);
+                    if (!await Wait(170, run)) return;
+                }
+                FadeTo(PrevPopBox, 1, 130);
+                if (!await Wait(1300, run)) return;
+            }
+            else
+            {
+                MovePointer(icon, 0);
+                PrevPointer.Opacity = 1;
+                Point tile = PrevPopNew.TranslatePoint(_prevFirstIcon, PrevCanvas);
+                if (!await Wait(250, run)) return;
+                MovePointer(tile, 520);
+                if (!await Wait(620, run)) return;
+                Pulse(tile);
+                if (!await Wait(200, run)) return;
+                if (cfg.CloseAfterClick)
+                {
+                    FadeTo(PrevPopBox, 0, 150);
+                    if (!await Wait(1100, run)) return;
+                    FadeTo(PrevPopBox, 1, 150);
+                }
+                else if (!await Wait(1100, run)) return;
+            }
+            FadeTo(PrevPointer, 0, 250);
+        }
+        catch { }
     }
 
     private async void RestartExplorer_Click(object sender, RoutedEventArgs e)

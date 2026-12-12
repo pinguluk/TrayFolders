@@ -38,6 +38,6 @@ body:
     attributes:
       label: Troubleshooting log
       description: >
-        The lines of TrayFolders.log from one try (the README says how to switch the log on). Read them before
+        The lines of TrayFolders.log from one try (docs/troubleshooting.md says how to switch the log on). Read them before
         posting: they name programs that run on your PC and their window titles.
       render: text

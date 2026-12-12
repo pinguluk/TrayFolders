@@ -2,7 +2,7 @@
 
 This is the technical background: how grouped icons are hidden, how a click on a tile in a folder reaches the
 real tray icon, and where things are in the source. For what the app does and how to use it, see the
-[README](../README.md).
+[README](../README.md) and the [guide](guide.md).
 
 ## How hiding works
 
@@ -103,7 +103,12 @@ fallback.
   small window of its own that lets the mouse through, so drops reach what is under it.
 - `Themes.cs`: the themes. The chosen one becomes a set of named brushes in the application's resources;
   both windows refer to them dynamically, so a change shows at once. Text colours are derived so that they
-  stay readable on whatever highlight colour was picked.
+  stay readable on whatever highlight colour was picked. A theme of the user's own is derived whole from
+  one colour (`FromColor`); the pop-up's colours come from its own theme setting (`FlyColor`).
+- `IconLocator` (in `TrayRegistry.cs`): whether an icon exists right now. `Locate` asks Explorer for each
+  recorded icon by window and id; `PresentKeys` adds the icons whose current window and id the app itself
+  told us (`TrayChannels.IconIds`), because some apps use a new id at every start. The manager window also
+  adds what UI Automation sees in the visible tray.
 - `Config.cs`: the settings file and its defaults; values edited by hand are brought back into range.
 - `TrayHost.cs`, `FlyoutWindow`, `ManagerWindow`, `App`: the folder icons and the UI. While a flyout is open it
   receives raw mouse input (button presses only are looked at) so that a click anywhere else closes it; this

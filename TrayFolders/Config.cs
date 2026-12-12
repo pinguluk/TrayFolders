@@ -9,6 +9,11 @@ internal sealed class FolderItem
     public string RegKey { get; set; } = "";
     public string ExePath { get; set; } = "";
     public string Title { get; set; } = "";
+    /// <summary>
+    /// While this icon's app is closed (it has no tray icon: not running, or only in the background): false
+    /// keeps the icon in the folder, faded (a click starts the app); true leaves it out until the icon is back.
+    /// </summary>
+    public bool HideWhenClosed { get; set; }
 }
 
 internal sealed class Folder
@@ -22,6 +27,11 @@ internal sealed class Folder
     /// list. Anything else: the path of a picture, icon or program file (see <see cref="FolderIcons"/>).
     /// </summary>
     public string Icon { get; set; } = "";
+    /// <summary>
+    /// No icon in the tray for this folder. Its icons stay grouped, so they stay tucked away with the rest;
+    /// the folder is just not shown.
+    /// </summary>
+    public bool Hidden { get; set; }
     public List<FolderItem> Items { get; set; } = new();
 }
 
@@ -36,10 +46,27 @@ internal sealed class AppConfig
     public uint NextUid { get; set; } = 100;
 
     // ---- how it looks ----
-    /// <summary>A key from <see cref="Themes.List"/>; "system" follows Windows.</summary>
+    /// <summary>
+    /// The settings window's theme: a key from <see cref="Themes.List"/>; "system" follows Windows; "custom" is
+    /// made from <see cref="ThemeColor"/>.
+    /// </summary>
     public string Theme { get; set; } = Themes.System;
+    /// <summary>The colour a theme of the user's own is made from, as "#RRGGBB". Kept when another theme is chosen.</summary>
+    public string ThemeColor { get; set; } = "";
     /// <summary>The highlight colour as "#RRGGBB"; empty: the theme's own (Windows' accent for the plain themes).</summary>
     public string Accent { get; set; } = "";
+    /// <summary>
+    /// The folder pop-up's theme, a key from <see cref="Themes.List"/>; empty: the same as the window; "custom":
+    /// the colour in <see cref="FlyoutColor"/>.
+    /// </summary>
+    public string FlyoutTheme { get; set; } = "";
+    /// <summary>The pop-up's colour when its theme is the user's own, as "#RRGGBB".</summary>
+    public string FlyoutColor { get; set; } = "";
+    /// <summary>
+    /// What is behind each icon in the pop-up. Empty: the app decides (a soft square only where the icons
+    /// would be hard to see on the pop-up's colour). "none": nothing. Otherwise a colour as "#RRGGBB".
+    /// </summary>
+    public string IconBackground { get; set; } = "";
     /// <summary>Icon size in the folder pop-up, in device-independent pixels: 16, 20, 24 or 32.</summary>
     public int IconSize { get; set; } = 16;
     /// <summary>Icons per row in the pop-up; 0: as many as make it roughly square, six at most.</summary>
@@ -54,6 +81,8 @@ internal sealed class AppConfig
     public int HoverDelayMs { get; set; } = 170;
     /// <summary>A left click on an icon in a folder closes the folder afterwards.</summary>
     public bool CloseAfterClick { get; set; } = true;
+    /// <summary>Leave every icon whose app is closed out of its folder (for single icons: FolderItem.HideWhenClosed).</summary>
+    public bool HideClosedApps { get; set; }
     /// <summary>Tooltip patterns seen for a registry key; lets us recognise icons whose tooltip changes.</summary>
     public Dictionary<string, List<string>> LearnedNames { get; set; } = new();
     /// <summary>Registry keys this app switched to "hidden", so they can be switched back.</summary>
@@ -87,8 +116,14 @@ internal sealed class AppConfig
     /// <summary>A settings file can be edited by hand: bring every value back into what the app can draw.</summary>
     public AppConfig Tidy()
     {
-        if (Themes.Find(Theme) == null) Theme = Themes.System;
+        if (!Themes.IsColor(ThemeColor)) ThemeColor = "";
+        if (!Themes.IsColor(FlyoutColor)) FlyoutColor = "";
+        if (Themes.IsCustom(Theme)) Theme = ThemeColor == "" ? Themes.System : Themes.Custom;
+        else if (Themes.Find(Theme) == null) Theme = Themes.System;
         if (!Themes.IsColor(Accent)) Accent = "";
+        if (Themes.IsCustom(FlyoutTheme)) FlyoutTheme = FlyoutColor == "" ? "" : Themes.Custom;
+        else if (string.IsNullOrEmpty(FlyoutTheme) || Themes.Find(FlyoutTheme) == null) FlyoutTheme = "";
+        if (IconBackground != "none" && !Themes.IsColor(IconBackground)) IconBackground = "";
         IconSize = new[] { 16, 20, 24, 32 }.OrderBy(s => Math.Abs(s - IconSize)).First();
         Columns = Math.Clamp(Columns, 0, 8);
         if (FolderIconStyle != "plain") FolderIconStyle = "tile";

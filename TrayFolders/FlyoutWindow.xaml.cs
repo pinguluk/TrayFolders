@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace TrayFolders;
@@ -171,15 +172,75 @@ internal partial class FlyoutWindow : Window
         });
         PressedSinceLastTick();   // forget clicks from before the flyout opened
         _watch.Start();
-        DimStoppedApps(_tiles.ToList());
+        DimClosedApps(_tiles.ToList(), entries);
     }
 
-    /// <summary>Put a folder's icons on the card, at the size and in the rows the settings ask for.</summary>
-    private void Fill(Folder folder, IReadOnlyList<TrayRegEntry> entries)
+    /// <summary>
+    /// A picture of a folder as it would open with the settings as they are now, for the preview on the settings
+    /// page. Nothing comes on screen: a pop-up of its own is filled, laid out in memory, drawn and dropped.
+    /// <paramref name="running"/> says which programs count as running. Also returns the middle of the first icon.
+    /// </summary>
+    internal static (BitmapSource Picture, Point FirstIcon)? Picture(Folder folder, IReadOnlyList<TrayRegEntry> entries,
+                                                                     ISet<string> running, DpiScale dpi)
     {
+        FlyoutWindow? w = null;
+        try
+        {
+            w = new FlyoutWindow();
+            w.Fill(folder, entries, running);
+            if (w.Content is not FrameworkElement card) return null;
+            card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            card.Arrange(new Rect(card.DesiredSize));   // its margin, where the shadow falls, is part of that
+            card.UpdateLayout();
+            var size = card.DesiredSize;
+            if (size.Width < 1 || size.Height < 1) return null;
+            var bmp = new RenderTargetBitmap((int)Math.Ceiling(size.Width * dpi.DpiScaleX), (int)Math.Ceiling(size.Height * dpi.DpiScaleY),
+                                             96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+            bmp.Render(card);
+            bmp.Freeze();
+            var first = w._tiles.Count > 0
+                ? w.Tiles.TranslatePoint(new Point(w._tileW / 2, (App.Config.IconSize + 24) / 2.0), card)
+                : new Point(card.ActualWidth / 2, card.ActualHeight / 2);
+            // the card was arranged inside its margin; the picture starts at the margin's outer corner
+            return (bmp, new Point(first.X + card.Margin.Left, first.Y + card.Margin.Top));
+        }
+        catch { return null; }
+        finally
+        {
+            try { w?.Close(); } catch { }
+        }
+    }
+
+    /// <summary>
+    /// Put a folder's icons on the card, at the size and in the rows the settings ask for. With
+    /// <paramref name="running"/> given, that is taken as the programs that run (the preview's example).
+    /// </summary>
+    private void Fill(Folder folder, IReadOnlyList<TrayRegEntry> entries, ISet<string>? running = null)
+    {
+        // An icon whose app is closed (Explorer has no tray icon for it: IconLocator.Present) is drawn faded
+        // (DimClosedApps), or left out if its switch or the setting for all says so. What is left out has to be
+        // known before the card is laid out, so only then is Explorer asked here, before anything shows.
+        IEnumerable<FolderItem> shown = folder.Items;
+        bool all = App.Config.HideClosedApps, given = running != null;
+        if (given || all || folder.Items.Any(i => i.HideWhenClosed))
+        {
+            try
+            {
+                var there = given ? folder.Items.Where(i => running!.Contains(i.ExePath)).ToHashSet()
+                                  : IconLocator.Present(folder.Items, entries);
+                shown = folder.Items.Where(i => !(all || i.HideWhenClosed) || there.Contains(i)).ToList();
+            }
+            catch { }   // then they are all shown
+        }
         _tiles = new ObservableCollection<FlyoutTile>(
-            folder.Items.Select(i => new FlyoutTile { Item = i, Picture = Gfx.PictureFor(i, entries) }));
+            shown.Select(i => new FlyoutTile
+            {
+                Item = i, Picture = Gfx.PictureFor(i, entries),
+                Opacity = given && !running!.Contains(i.ExePath) ? 0.4 : 1,
+            }));
         int n = _tiles.Count;
+        EmptyText.Text = folder.Items.Count == 0 ? "Empty folder. Right-click its icon, then Folder settings."
+                                                 : "None of this folder's apps is open right now.";
         ApplyLook(n);
         Tiles.ItemsSource = _tiles;
         Tiles.Width = _cols * _tileW;
@@ -189,14 +250,18 @@ internal partial class FlyoutWindow : Window
         Tiles.Visibility = n == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>Icons whose app is not running are drawn faded (clicking them starts the app).</summary>
-    private async void DimStoppedApps(List<FlyoutTile> tiles)
+    /// <summary>
+    /// Icons of apps that are closed are drawn faded (clicking one starts the app). Closed: Explorer has no tray
+    /// icon for it now, because it is not running or runs in the background without one.
+    /// </summary>
+    private async void DimClosedApps(List<FlyoutTile> tiles, IReadOnlyList<TrayRegEntry> entries)
     {
         try
         {
-            var running = await Task.Run(ProcessSnapshot.RunningPaths);
+            var items = tiles.Select(t => t.Item).ToList();
+            var there = await Task.Run(() => IconLocator.Present(items, entries));
             foreach (var t in tiles)
-                t.Opacity = running.Contains(t.Item.ExePath) ? 1 : 0.4;
+                t.Opacity = there.Contains(t.Item) ? 1 : 0.4;
         }
         catch { }
     }
@@ -510,12 +575,14 @@ internal partial class FlyoutWindow : Window
         int to = Math.Clamp(at > from ? at - 1 : at, 0, _tiles.Count - 1);   // taking it out moves the later ones up by one
         if (to == from) return;                                              // dropped beside its own place
         // the folder may have changed meanwhile (the settings window is a second place to edit it)
-        var order = _tiles.Select(t => t.Item).ToList();
-        if (order.Count != Folder.Items.Count || !order.All(Folder.Items.Contains)) return;
+        var shown = new HashSet<FolderItem>(_tiles.Select(t => t.Item));
+        if (shown.Count != _tiles.Count || !shown.All(Folder.Items.Contains)) return;
         _tiles.Move(from, to);
-        order = _tiles.Select(t => t.Item).ToList();
-        Folder.Items.Clear();
-        Folder.Items.AddRange(order);
+        // Icons that are left out of the pop-up (their app is not running) keep their places in the folder: the
+        // ones that are shown take, in their new order, the places the shown ones had.
+        var order = new Queue<FolderItem>(_tiles.Select(t => t.Item));
+        for (int i = 0; i < Folder.Items.Count; i++)
+            if (shown.Contains(Folder.Items[i])) Folder.Items[i] = order.Dequeue();
         if (Log.On) Log.Write($"folder '{Folder.Name}': icons put in a new order by dragging");
         Reordered?.Invoke(Folder);
     }

@@ -299,8 +299,13 @@ internal static class TrayAutomation
                 }
             }
 
-            if (!running.Contains(item.ExePath) && File.Exists(item.ExePath) && kind != ClickKind.Right)
+            // Nothing to press. If Explorer has no icon at all for this app (it is not running, or it runs in the
+            // background without one, as a service does), starting the program is what brings it up.
+            if (kind != ClickKind.Right && File.Exists(item.ExePath) &&
+                (!running.Contains(item.ExePath) ||
+                 (item.ExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && IconLocator.Present(new[] { item }, all).Count == 0)))
             {
+                if (Log.On) Log.Write($"  no tray icon for it ({(running.Contains(item.ExePath) ? "it runs in the background" : "not running")}): starting {item.ExePath}");
                 try
                 {
                     Process.Start(new ProcessStartInfo(item.ExePath) { UseShellExecute = true });

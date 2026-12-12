@@ -8,7 +8,7 @@ public partial class App : Application
     private const string MutexName = "TrayFolders.SingleInstance";
     private const string ShowEventName = "TrayFolders.ShowManager";
     private const string QuitEventName = "TrayFolders.Quit";
-    private const int CmdFolder = 1, CmdApp = 2, CmdHover = 3, CmdExit = 4;
+    private const int CmdFolder = 1, CmdApp = 2, CmdExit = 4;
 
     internal static AppConfig Config { get; private set; } = new();
     internal static App Instance => (App)Current;
@@ -250,7 +250,8 @@ public partial class App : Application
         if (_hoverTimer != null) _hoverTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, Config.HoverDelayMs));
         SyncTray();
         LearnChannels();
-        if (_flyout is { IsVisible: true } && (_flyout.Folder == null || !Config.Folders.Contains(_flyout.Folder)))
+        if (_flyout is { IsVisible: true } &&
+            (_flyout.Folder == null || !Config.Folders.Contains(_flyout.Folder) || _flyout.Folder.Hidden))
             _flyout.CloseFlyout();
     }
 
@@ -296,7 +297,8 @@ public partial class App : Application
         int size = TrayHost.IconSize();
         bool light = Gfx.TaskbarIsLight();
         _host.StandardTooltip = !Config.OpenOnHover;
-        _host.Sync(Config.Folders,
+        // a folder the user hid gets no icon; what is in it stays grouped
+        _host.Sync(Config.Folders.Where(f => !f.Hidden).ToList(),
             f => Gfx.FolderIcon(f, f.Items.Select(i => Gfx.PictureFor(i, entries)).ToList(), size, light));
     }
 
@@ -391,15 +393,13 @@ public partial class App : Application
                 (CmdFolder, "Folder settings…", false),
                 (CmdApp, "App settings…", false),
                 (0, "", false),
-                (CmdHover, "Open on hover", Config.OpenOnHover),
-                (0, "", false),
                 (CmdExit, "Exit Tray Folders", false),
             });
         }
         finally { _menuOpen = false; }
         if (TrayFolders.Log.On)
             TrayFolders.Log.Write($"folder menu of '{folder.Name}': " +
-                                  (cmd == CmdFolder ? "Folder settings" : cmd == CmdApp ? "App settings" : cmd == CmdHover ? "Open on hover" :
+                                  (cmd == CmdFolder ? "Folder settings" : cmd == CmdApp ? "App settings" :
                                    cmd == CmdExit ? "Exit" : "closed without a choice"));
 
         switch (cmd)
@@ -409,11 +409,6 @@ public partial class App : Application
                 break;
             case CmdApp:
                 ShowManager(settings: true);
-                break;
-            case CmdHover:
-                Config.OpenOnHover = !Config.OpenOnHover;
-                ConfigChanged();
-                _manager?.SyncOptions();
                 break;
             case CmdExit:
                 ExitApp();

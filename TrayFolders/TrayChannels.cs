@@ -79,6 +79,20 @@ internal static class TrayChannels
 
     // ---- using a channel -------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// The ids of the icons a program has in the tray right now, going by what it told us when it registered
+    /// them: its window and the id are known from then, and Explorer says whether such an icon still exists.
+    /// (Icons known by GUID are found from their records and are not listed here.)
+    /// </summary>
+    public static List<uint> IconIds(string exePath)
+    {
+        List<IconChannel> mine;
+        lock (Sync)
+            mine = Channels.Where(c => c.Guid == Guid.Empty && string.Equals(c.ExePath, exePath, StringComparison.OrdinalIgnoreCase)).ToList();
+        return mine.Where(c => Native.IsWindow(c.Hwnd) && Native.IconRect(c.Hwnd, c.Uid, Guid.Empty, out _))
+                   .Select(c => c.Uid).Distinct().ToList();
+    }
+
     /// <summary>The live channel for a folder item, or null when its app has not told us yet.</summary>
     public static IconChannel? For(FolderItem item)
     {

@@ -9,7 +9,7 @@ Open an issue and include:
 - your Windows version and build (Settings → System → About), display scaling, and where the taskbar is
 - what you did, what you expected and what happened instead
 - for a tray icon that does not react, or reacts late: the app's name and version, and the lines of the
-  troubleshooting log from one try (the README says how to switch the log on). Look through the lines before
+  troubleshooting log from one try ([Troubleshooting](docs/troubleshooting.md#troubleshooting-log) says how to switch the log on). Look through the lines before
   posting them: they name programs that run on your PC and their window titles.
 
 ## Adding an app to Auto-group

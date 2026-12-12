@@ -27,7 +27,7 @@ Round of 11 December 2026:
 - **`--restore`** (run from a shortcut): the message appeared and all grouped icons were back in the tray
   within seconds; ticking **Hide grouped icons** again hid them again
 - a second launch opens the manager of the running copy
-- Bitdefender did not interfere during this round (see "Antivirus" in the README)
+- Bitdefender did not interfere during this round (see "Antivirus" in [Troubleshooting](troubleshooting.md#antivirus))
 
 Direct clicks, night of 11 to 12 December 2026 (15 grouped programs):
 
@@ -100,7 +100,28 @@ Again without the mouse:
   and a broken one is reported without breaking Auto-group. An older settings file loads with the new
   defaults, and values out of range are brought back
 
-Not tested yet from that round, because nothing was dragged or clicked with the mouse since: the new form of
+Later still on 12 December 2026 (icons of closed apps, hidden folders, pop-up theme, own colours, colour
+picker, icon background, live preview, the list in two parts). Again without the mouse:
+
+- **Whether an icon is in the tray**: Explorer located the icons of four sample apps by their recorded id
+  and none for two apps whose icons were plainly there (one uses a new id at every start, one keeps its
+  icon on a window the listing does not find). With what the apps registered and what is visible in the
+  tray added, both are found; the list then split into 29 icons in the tray and 26 not
+- **By script, 111 checks, none failing**: the pop-up's colours for every combination of window and pop-up
+  theme, including colours of one's own; a theme derived from each of 216 colours keeps a text contrast of
+  at least 4.5 on its panels; icon background automatic, none and a colour; hand-edited values in the
+  settings file are brought back; the eye on a chip and on a folder card (the folder leaves the list given
+  to the tray, the card says so, the file says so, and back); the add button's text and state following the
+  selection; the colour picker (nothing is changed while dragging, the colour is used on release, a typed
+  colour, nonsense refused); theme cards of both rows are the same size
+- **Looked at**, drawn outside the screen: the Settings page with own colours, the colour picker, a hidden
+  folder's card, and the four pictures in `docs/images` (which use example folders, not a real tray)
+
+Not tested from this round: all of it with a real mouse on a real screen. In particular dragging inside
+the colour picker (it sits in a pop-up that closes on a click elsewhere), the eye buttons, the theme cards,
+the preview's animations, a hidden folder in the real tray, and starting an app by clicking its faded icon.
+
+Not tested yet from the round before, because nothing was dragged or clicked with the mouse since: the new form of
 dragging on a real screen (the copy following the pointer, in the pop-up and during a drag in the window,
 which runs inside Windows' own drag-and-drop loop; scrolling the list while dragging); how the windows look
 on a real screen (title bar colour);

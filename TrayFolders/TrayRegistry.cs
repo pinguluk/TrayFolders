@@ -212,6 +212,44 @@ internal static class IconLocator
     // the window that answered for an entry last time; an app keeps its icon on one window while it runs
     private static readonly Dictionary<string, IntPtr> Owners = new();
 
+    /// <summary>
+    /// The folder items whose icon Explorer has at this moment, in the tray or behind its ^ arrow. An app that is
+    /// not running has none, and neither has one that runs in the background without its icon (as a service
+    /// does): to the user both are closed.
+    /// </summary>
+    public static HashSet<FolderItem> Present(IEnumerable<FolderItem> items, IReadOnlyList<TrayRegEntry> all)
+    {
+        var list = items.ToList();
+        var paths = list.Select(i => i.ExePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var keys = PresentKeys(all.Where(e => paths.Contains(e.ExePath)).ToList());
+        return list.Where(i => TrayRegistry.Siblings(all, i).Any(e => keys.Contains(e.Key))).ToHashSet();
+    }
+
+    /// <summary>
+    /// The records whose icon exists at this moment, in the tray or behind its ^ arrow. Two ways of knowing are
+    /// put together. Explorer answers for the id a record names (<see cref="Locate"/>). That misses an icon
+    /// whose id changes with every start of its program, and one on a window that listing the program's
+    /// windows does not turn up. For the programs that told us about their icons (TrayChannels),
+    /// window and id are known from them. Pass every record of the programs in question.
+    /// </summary>
+    public static HashSet<string> PresentKeys(IReadOnlyList<TrayRegEntry> entries)
+    {
+        var keys = Locate(entries).Keys.ToHashSet();
+        foreach (var program in entries.Where(e => string.IsNullOrEmpty(e.IconGuid))
+                                       .GroupBy(e => e.ExePath, StringComparer.OrdinalIgnoreCase))
+        {
+            if (program.All(e => keys.Contains(e.Key))) continue;
+            foreach (uint id in TrayChannels.IconIds(program.Key))
+            {
+                // The record with that very id. If no record has it, the id is a new one each time the program
+                // starts, and the icon belongs to one of the program's records that are still unaccounted for.
+                var named = program.Where(e => e.Uid == id).ToList();
+                keys.UnionWith((named.Count > 0 ? named : program.Where(e => !keys.Contains(e.Key)).ToList()).Select(e => e.Key));
+            }
+        }
+        return keys;
+    }
+
     /// <summary>Screen rectangle per registry key, for the entries Explorer has a live icon for.</summary>
     public static Dictionary<string, Native.RECT> Locate(IReadOnlyList<TrayRegEntry> entries)
     {

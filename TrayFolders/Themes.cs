@@ -19,6 +19,8 @@ internal sealed record Theme(string Key, string Name, bool Dark, string Window, 
 internal static class Themes
 {
     public const string System = "system";
+    /// <summary>Not in the list: a theme made from one colour of the user's own (<see cref="FromColor"/>).</summary>
+    public const string Custom = "custom";
 
     public static readonly IReadOnlyList<Theme> List = new Theme[]
     {
@@ -48,6 +50,11 @@ internal static class Themes
     public static bool FlyoutLight { get; private set; }
 
     public static Theme? Find(string? key) => List.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsCustom(string? key) => string.Equals(key, Custom, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A colour as "#RRGGBB".</summary>
+    public static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     public static Color Parse(string hex)
     {
@@ -107,11 +114,36 @@ internal static class Themes
         return Parse("#0067C0");
     }
 
-    /// <summary>The theme a settings value stands for, "Match Windows" resolved.</summary>
-    public static Theme Resolve(string? key)
+    /// <summary>
+    /// The theme a settings value stands for, "Match Windows" resolved. <paramref name="ownColor"/> is the
+    /// colour for "custom".
+    /// </summary>
+    public static Theme Resolve(string? key, string? ownColor = null)
     {
+        if (IsCustom(key) && IsColor(ownColor)) return FromColor(Parse(ownColor!));
         var t = Find(key) ?? List[0];
         return t.Key == System ? List[WindowsAppsAreLight() ? 1 : 2] : t;
+    }
+
+    /// <summary>
+    /// A whole theme from one colour: the colour is the window's, the rest is made from it the way the built-in
+    /// themes are built (panels a little lighter, edges a little stronger, text black or white, whichever
+    /// reads better). No highlight colour of its own: Windows' is used.
+    /// </summary>
+    public static Theme FromColor(Color c)
+    {
+        c = Color.FromRgb(c.R, c.G, c.B);
+        bool dark = Contrast(Colors.White, c) >= Contrast(Colors.Black, c);
+        // On a really dark colour the panels stand out by being lighter, as in the built-in dark themes. On a
+        // medium one (a strong red, a full blue) that would cost the white text its contrast: there they are darker.
+        bool deep = Luma(c) < 0.06;
+        Color panel = !dark ? Mix(c, Colors.White, 0.55) : deep ? Mix(c, Colors.White, 0.06) : Mix(c, Colors.Black, 0.16);
+        Color sunken = !dark ? Mix(c, Colors.Black, 0.03) : deep ? Mix(c, Colors.White, 0.11) : Mix(c, Colors.Black, 0.27);
+        Color edge = !dark ? Mix(c, Colors.Black, 0.12) : Mix(c, Colors.White, deep ? 0.19 : 0.24);
+        Color ink = Legible(Mix(dark ? Colors.White : Colors.Black, c, 0.08), panel, dark, 9);
+        Color inkSoft = Legible(Mix(ink, panel, 0.40), panel, dark, 4.5);
+        return new Theme(Custom, "Your own", dark, Hex(c), Hex(panel), Hex(sunken), Hex(edge), Hex(ink), Hex(inkSoft), null,
+                         (dark ? "#F5" : "#F7") + Hex(c)[1..]);
     }
 
     /// <summary>The accent a theme gets when the user chose none: its own, or Windows'.</summary>
@@ -134,8 +166,7 @@ internal static class Themes
 
     public static void Apply(AppConfig cfg)
     {
-        var theme = Resolve(cfg.Theme);
-        bool followsWindows = (Find(cfg.Theme) ?? List[0]).Key == System;
+        var theme = Resolve(cfg.Theme, cfg.ThemeColor);
         bool taskbarLight = Gfx.TaskbarIsLight();
         Color window = Parse(theme.Window), panel = Parse(theme.Panel), sunken = Parse(theme.Sunken), edge = Parse(theme.Edge);
         Color ink = Parse(theme.Ink), inkSoft = Parse(theme.InkSoft);
@@ -147,10 +178,14 @@ internal static class Themes
         Color chosen = Mix(panel, accent, tint);
         while (tint > 0.06 && Contrast(ink, chosen) < 4.5) chosen = Mix(panel, accent, tint -= 0.04);
 
-        // the pop-up sits on the taskbar: with "Match Windows" it follows the taskbar's colour, as it always did
-        Color fly = followsWindows ? Parse(taskbarLight ? "#F7F3F3F6" : "#F5202028") : Parse(theme.Fly);
+        Color fly = FlyColor(cfg.Theme, cfg.FlyoutTheme, cfg.ThemeColor, cfg.FlyoutColor);
         bool flyLight = Luma(fly) > 0.4;
         Color flyInk = flyLight ? Colors.Black : Colors.White;
+        // Behind each icon in the pop-up. Left to the app: tray icons are drawn for the taskbar, so a light
+        // pop-up over a dark taskbar's white icons (or the other way round) gets a soft square behind them.
+        Color backdrop = cfg.IconBackground == "none" ? Colors.Transparent
+            : IsColor(cfg.IconBackground) ? Parse(cfg.IconBackground)
+            : flyLight == taskbarLight ? Colors.Transparent : Parse(taskbarLight ? "#E9E9EE" : "#2B2B30");
 
         Current = theme;
         AccentColor = accent;
@@ -187,8 +222,7 @@ internal static class Themes
             ["FlyStatus"] = Parse(flyLight ? "#A14A00" : "#FFB36B"),
             ["TileHover"] = Alpha(flyInk, 0x26),
             ["TilePressed"] = Alpha(flyInk, 0x14),
-            // a light pop-up over a dark taskbar's white icons (or the other way round) needs something behind them
-            ["TileBackdrop"] = flyLight == taskbarLight ? Colors.Transparent : Parse(taskbarLight ? "#E9E9EE" : "#2B2B30"),
+            ["TileBackdrop"] = backdrop,
         };
 
         var app = Application.Current;
@@ -199,6 +233,20 @@ internal static class Themes
             brush.Freeze();
             app.Resources[key] = brush;
         }
+    }
+
+    /// <summary>
+    /// The colour of the folder pop-up for a window theme and a pop-up theme (empty: the window's). The pop-up
+    /// sits on the taskbar, so "Match Windows" means the taskbar's colour for it, as it always did. The two
+    /// colours are the user's own, for a "custom" window theme and a "custom" pop-up.
+    /// </summary>
+    public static Color FlyColor(string? windowTheme, string? flyTheme, string? windowColor = null, string? flyColor = null)
+    {
+        if (IsCustom(flyTheme) && IsColor(flyColor)) return Parse(FromColor(Parse(flyColor!)).Fly);
+        var choice = string.IsNullOrEmpty(flyTheme) ? null : Find(flyTheme);
+        if (choice == null && IsCustom(windowTheme) && IsColor(windowColor)) return Parse(FromColor(Parse(windowColor!)).Fly);
+        choice ??= Find(windowTheme) ?? List[0];
+        return choice.Key == System ? Parse(Gfx.TaskbarIsLight() ? "#F7F3F3F6" : "#F5202028") : Parse(choice.Fly);
     }
 
     /// <summary>A brush of the current theme, by its resource name.</summary>
