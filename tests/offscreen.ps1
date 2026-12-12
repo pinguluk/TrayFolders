@@ -6,7 +6,8 @@
 # The app saves its settings while this runs: into a test folder of its own (AppConfig.DirOverride), and the
 # registry values it writes go to a test key: Windows' ^ arrow (TrayChevron.KeyPath) and, in parts H, J and K, made-up
 # icon records (TrayRegistry.Root). Both are removed at the end. The user's settings.json and the real arrow switch are
-# never read or written; the real icon records are read (for their pictures) and never written.
+# never read or written; the real icon records are read (for their pictures) and never written: a guard refuses any
+# write to them (TrayRegistry.RefuseWrite), and a check at the end says that none was tried.
 param([string]$Dll = (Join-Path $PSScriptRoot '..\TrayFolders\bin\Release\net8.0-windows\win-x64\TrayFolders.dll'),
       [string]$OutDir = (Join-Path $PSScriptRoot 'out'))
 $ErrorActionPreference = 'Stop'
@@ -70,6 +71,16 @@ $mgrT = T 'ManagerWindow'; $flyT = T 'FlyoutWindow'; $gfx = T 'Gfx'; $catsT = T 
 $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
 (T 'TrayChevron').GetField('KeyPath', $BF).SetValue($null, "$testKey\TrayNotify")
 "test settings folder: $((T 'AppConfig').GetProperty('Dir', $BF).GetValue($null)); test registry key: HKCU\$testKey"
+# Windows' real icon records are read for their pictures, and some checks put those records' keys in folders. No check
+# may write one: until a part points the app at made-up records (parts H, J and K, which put this guard back when they
+# are done), every write of a switch under the real records is refused, the way Windows refuses one, and noted. Part L
+# checks that none was tried.
+$realRecords = (T 'TrayRegistry').GetField('Root', $BF).GetValue($null); $script:realWrites = [System.Collections.ArrayList]::new()
+$guard = [Func[string, Exception]] { param($path)
+  if ($path -like "$realRecords\*") { [void]$script:realWrites.Add($path); [UnauthorizedAccessException]::new("the off-screen checks write no real tray switch: $path") } }
+(T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $guard)
+$probe = $guard.Invoke("$realRecords\example"); $letThrough = $guard.Invoke("$testKey\NotifyIconSettings\example"); $script:realWrites.Clear()
+Check "the guard refuses a write under HKCU\$realRecords ('$($probe.Message)') and lets one under the test key through ($($null -eq $letThrough))" ($probe -is [UnauthorizedAccessException] -and $null -eq $letThrough)
 # The app object is only here to carry the theme's colours and to answer App.Instance. It must never START:
 # creating a WPF Application queues its start-up (OnStartup: the real settings, the single-instance check, a
 # "show your window" signal to the copy that is running). That queued step is caught here and cancelled.
@@ -1239,7 +1250,7 @@ finally {
   if ($win) { $win.Close() }
   $script:refuse = $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
   $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
-  $refuseF.SetValue($null, $null); $rootF.SetValue($null, $realRoot)
+  $refuseF.SetValue($null, $guard); $rootF.SetValue($null, $realRoot)
 }
 
 # ---------- I. the settings file: an older version of the app rewrote it, or it is damaged ----------
@@ -1614,7 +1625,7 @@ finally {
   if ($win) { $win.Close() }
   $script:refuse = $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
   $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
-  $refuseF.SetValue($null, $null); $rootF.SetValue($null, $realRoot)
+  $refuseF.SetValue($null, $guard); $rootF.SetValue($null, $realRoot)
   $startNoticeP.SetValue($null, $null); $noticeP.SetValue($null, $null)
 }
 
@@ -1719,7 +1730,7 @@ finally {
   # nothing of the app may write a tray switch once the real records are within its reach again
   if ($win) { $win.Close() }
   $script:refuse = $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
-  $refuseF.SetValue($null, $null); $rootF.SetValue($null, $realRoot)
+  $refuseF.SetValue($null, $guard); $rootF.SetValue($null, $realRoot)
 }
 
 # ---------- L. what the app's files say about themselves ----------
@@ -1736,6 +1747,8 @@ Check "title '$title' (the file description Windows shows: '$fileDesc'), descrip
   ($title -eq 'Tray Folders' -and $fileDesc -eq 'Tray Folders' -and $desc -eq 'Group Windows 11 system tray icons into folders' -and $repo -and $repo -eq $repoInApp)
 # the windows of this run were closed many times; only the two asks made on purpose in part G may have reached the app
 Check "the app was asked to exit $($script:exitAsked) times in the whole run: by the Exit button and by closing the window with no folder, nothing else" ($script:exitAsked -eq 2)
+# the guard set at the top: while the app could reach Windows' real icon records, no check tried to write one of them
+Check "writes of a real tray switch tried in the whole run (all refused by the guard): $($script:realWrites.Count) [$($script:realWrites -join ', ')]" ($script:realWrites.Count -eq 0)
 
 # ---------- M. a second start ----------
 "== M. a second start"
@@ -1760,7 +1773,7 @@ try {
 } finally { if (-not $late.HasExited) { $late.Kill() }; $late.Dispose() }
 }
 finally {
-  $appT.GetField('ExitOverride', $BF).SetValue($null, $null)
+  $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)
   # the test folder and the test registry key go away again
   Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath "HKCU:\$testKey" -Recurse -Force -ErrorAction SilentlyContinue

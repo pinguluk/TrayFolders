@@ -42,7 +42,8 @@ which is not part of the repository.
 It never touches your own settings or Windows' real switches. The app's settings go to a test folder of the
 script's own. The made-up icon records and Windows' `^` arrow switch it writes go under
 `HKCU\Software\TrayFoldersTest\<process id>`, and where refusals are tested a hook makes chosen writes fail.
-The folder and the key are removed at the end. Windows' real icon records are only read, for their pictures.
+The folder and the key are removed at the end. Windows' real icon records are only read, for their pictures:
+the same hook refuses any write to them for the whole run, and a check at the end says that none was tried.
 No click is sent and nothing is shown on screen.
 
 What it cannot check is what happens between Explorer, other programs' tray icons and the mouse. That is

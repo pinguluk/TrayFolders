@@ -2,7 +2,7 @@
 # Build first (from TrayFolders\): dotnet build -c Release -r win-x64 --self-contained false
 # Then: pwsh -NoProfile -File tools\make-screenshots.ps1    and copy what you want from tools\out to docs\images.
 # Nothing is shown on screen and no click is sent. The app's settings go to a test folder that is removed at the end;
-# the user's settings.json is never read or written.
+# the user's settings.json is never read or written, and every write of a tray switch is refused.
 param([string]$Dll = (Join-Path $PSScriptRoot '..\TrayFolders\bin\Release\net8.0-windows\win-x64\TrayFolders.dll'),
       [string]$OutDir = (Join-Path $PSScriptRoot 'out'))
 $ErrorActionPreference = 'Stop'
@@ -55,12 +55,13 @@ $script:fails = 0
 $dataDir = Join-Path $OutDir "testdata-shots-$PID"
 New-Item -ItemType Directory -Force $dataDir | Out-Null
 $settings = Join-Path $dataDir 'settings.json'
-$ownList = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'TrayFolders\my-categories.json'
-$ownListWasThere = Test-Path $ownList
 
 $appT = T 'App'; $cfgT = T 'AppConfig'; $themesT = T 'Themes'; $folderT = T 'Folder'; $itemT = T 'FolderItem'
 $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
 (T 'TrayChevron').GetField('KeyPath', $BF).SetValue($null, "Software\TrayFoldersTest\shots-$PID\TrayNotify")
+# Windows' own icon records are read below for the example apps' pictures, and the example icons keep those programs'
+# paths. No tray switch is ever written here: every write of one is refused, the way Windows refuses one.
+(T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, [Func[string, Exception]] { param($path) [UnauthorizedAccessException]::new("the screenshot script writes no tray switch: $path") })
 $mgrT = T 'ManagerWindow'; $flyT = T 'FlyoutWindow'; $gfx = T 'Gfx'; $catsT = T 'Categories'; $catzT = T 'Categorizer'
 # The app object is only here to carry the theme's colours and to answer App.Instance. It must never START:
 # creating a WPF Application queues its start-up (OnStartup: the real settings, the single-instance check, a
@@ -249,6 +250,7 @@ Render $win $cw $ch 1.5 (Join-Path $OutDir 'settings.png'); "settings.png: $([in
 $win.Close()
 }
 finally {
+  (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)
   Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath "HKCU:\Software\TrayFoldersTest\shots-$PID" -Recurse -Force -ErrorAction SilentlyContinue
   "removed the test settings folder"
