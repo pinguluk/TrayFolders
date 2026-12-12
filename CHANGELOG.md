@@ -103,6 +103,8 @@ version starts with 0, anything may still change.
 - Starting the app while the copy that started with Windows is still coming up opens its window once it is
   up. Before, that second start did nothing at all. If the running copy does not answer within five seconds,
   a message says so and how to stop it. `--restore` reaches a copy that is still starting the same way
+- A second start no longer reads the settings file while another copy runs. Reading it can put options back
+  from the backup or move a damaged file aside, and that is now left to the copy that owns the file
 - The README and "How it works" said that the app changes nothing in Windows and that nothing is lost after
   a kill. They now list what is changed and the ways back, the one by hand included
 

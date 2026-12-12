@@ -38,7 +38,8 @@ public partial class App : Application
         DispatcherUnhandledException += (_, ex) => { Log(ex.Exception); ex.Handled = true; };
         bool Has(string flag) => e.Args.Contains(flag, StringComparer.OrdinalIgnoreCase);
 
-        Config = AppConfig.Load();
+        // The settings are read only by the copy that owns the single-instance mark: reading them can merge the
+        // backup in or move a damaged file aside, which must never happen under a copy that is running.
         _mutex = new Mutex(true, MutexName, out _ownsMutex);
 
         if (Has("--restore"))
@@ -60,8 +61,8 @@ public partial class App : Application
                     Shutdown(1);
                     return;
                 }
-                Config = AppConfig.Load();
             }
+            Config = AppConfig.Load();
             // a copy of the app that was killed in the middle of a click can have left Windows' menu of hidden
             // icons invisible: the normal start repairs that, and so does this
             try { TrayAutomation.ResetOverflowAlpha(); } catch { }
@@ -90,6 +91,7 @@ public partial class App : Application
             return;
         }
 
+        Config = AppConfig.Load();
         // From here on a second start finds this copy's signals, before anything in Windows is changed. What it
         // asks for is done once the start-up is over (StartListening).
         CreateSignals();
