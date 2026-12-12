@@ -110,6 +110,10 @@ internal partial class ManagerWindow : Window
     private List<TrayRegEntry> _entries = new();
     private List<string> _behindArrow = new();   // icons behind Windows' ^ arrow that are in no folder
     private string _rowsSignature = "";
+    private string _cardsSignature = "";  // everything the folder cards on screen show (see CardsSignature)
+    private bool _cardsForce = true;      // a change made in this window: draw the cards anew at the next reload
+    private bool _cardsPending;           // the cards are behind, held back while a name was typed
+    private TextBox? _editingName;        // the folder name box that has the focus
     private int _version;
     private readonly bool _loading = true;
     private Point _dragStart;
@@ -306,14 +310,81 @@ internal partial class ManagerWindow : Window
                 }).ToList(),
             };
         }).ToList();
-        FolderList.ItemsSource = cards;
-        NoFoldersHint.Visibility = cards.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var reveal = _reveal ? cards.FirstOrDefault(c => c.Marked) : null;
+        // Only draw the cards anew when something on them changed: a name being typed keeps its box, the list
+        // keeps its place and a tooltip stays open. A change made in this window always redraws (_cardsForce).
+        // Anything else waits while a name is typed, and follows once its box is left (_cardsPending).
+        string cardsSignature = CardsSignature(cards, entries, size, light, arrowOff);
+        bool cardsChanged = cardsSignature != _cardsSignature || !SameObjects(FolderList.ItemsSource as List<FolderCard>, cards);
+        if (_cardsForce || (cardsChanged && !EditingName()))
+        {
+            // the flags first: taking away a box that has the focus can raise its LostFocus during the swap
+            _cardsSignature = cardsSignature;
+            _cardsForce = _cardsPending = false;
+            _editingName = null;
+            FolderList.ItemsSource = cards;
+        }
+        else _cardsPending = cardsChanged;
+        NoFoldersHint.Visibility = cfg.Folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var reveal = _reveal ? (FolderList.ItemsSource as List<FolderCard>)?.FirstOrDefault(c => c.Folder.Id == _markedId) : null;
         _reveal = false;
         BringIntoView(reveal);
 
         await UpdateBanner(entries, running, ver);
         if (ver == _version) BringIntoView(reveal);   // the banner may just have taken room from the list
+    }
+
+    /// <summary>
+    /// Everything the folder cards show, in one string: the settings that shape a folder's icon and notes, the
+    /// theme's colours a card takes when it is made, and per folder and per icon what is written or drawn.
+    /// An icon's picture counts by the size of the snapshots Windows keeps of it, so a new picture counts too.
+    /// </summary>
+    private static string CardsSignature(List<FolderCard> cards, List<TrayRegEntry> entries, int size, bool light, bool arrowOff)
+    {
+        var cfg = App.Config;
+        var s = new System.Text.StringBuilder();
+        s.Append($"{size}|{light}|{arrowOff}|{cfg.HideGrouped}|{cfg.HideClosedApps}|{cfg.FolderIconStyle}|{cfg.FolderIconColor}");
+        foreach (string key in new[] { "Accent", "AccentSoft", "PanelBg", "Edge", "InkSoft", "InkFaint" })
+            s.Append('|').Append(Themes.Brush(key));
+        foreach (var card in cards)
+        {
+            var f = card.Folder;
+            s.Append($"\n{f.Id}|{f.Name}|{f.Hidden}|{f.Icon}|{card.Marked}|{card.IconTip}|{card.HiddenNote}|{card.SecurityNote}");
+            foreach (var chip in card.Items)
+            {
+                var i = chip.Item;
+                s.Append($"\n  {i.RegKey}|{i.ExePath}|{i.Title}|{chip.ChipOpacity}|{chip.Hides}|{chip.EyeEnabled}|{chip.Tip}|")
+                 .Append(TrayRegistry.Siblings(entries, i).Sum(e => e.IconPng?.Length ?? 0));
+            }
+        }
+        return s.ToString();
+    }
+
+    /// <summary>
+    /// The cards on screen stand for these very folders and icons, in this order. Settings read anew hold new
+    /// objects: cards made for the old ones would change nothing that is saved when clicked.
+    /// </summary>
+    private static bool SameObjects(List<FolderCard>? shown, List<FolderCard> cards)
+    {
+        if (shown == null || shown.Count != cards.Count) return false;
+        for (int n = 0; n < cards.Count; n++)
+        {
+            if (!ReferenceEquals(shown[n].Folder, cards[n].Folder) || shown[n].Items.Count != cards[n].Items.Count) return false;
+            for (int k = 0; k < cards[n].Items.Count; k++)
+                if (!ReferenceEquals(shown[n].Items[k].Item, cards[n].Items[k].Item)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// A folder's name is being typed: its box has the focus in the window that is in front, or it holds text
+    /// that is not the folder's name yet (the window was left while typing). Drawing the cards anew would take
+    /// the box away, and the text and the caret with it.
+    /// </summary>
+    private bool EditingName()
+    {
+        var box = _editingName;
+        if (box == null || !box.IsLoaded) return false;
+        return (IsActive && box.IsKeyboardFocusWithin) || box.Text.Trim() != (box.DataContext as FolderCard)?.Folder.Name;
     }
 
     private void BringIntoView(FolderCard? card)
@@ -431,7 +502,18 @@ internal partial class ManagerWindow : Window
                      "restarting Explorer (the button here) or signing out and in again applies it too.");
     }
 
+    /// <summary>A change made in this window: it is saved and applied, and the folder cards are drawn anew at once.</summary>
     private void Changed()
+    {
+        _cardsForce = true;
+        SaveAndShow();
+    }
+
+    /// <summary>
+    /// Saves and applies a change, and reads the lists again, now and while Explorer settles. The folder cards
+    /// are drawn anew only if something on them differs and no name is being typed (see <see cref="Reload"/>).
+    /// </summary>
+    private void SaveAndShow()
     {
         App.Instance.ConfigChanged();
         _lastChange = Environment.TickCount64;
@@ -674,10 +756,19 @@ internal partial class ManagerWindow : Window
         if (name.Length == 0) { box.Text = card.Folder.Name; return; }
         if (name == card.Folder.Name) return;
         card.Folder.Name = name;
-        Changed();
+        // The new name is in its box already, so no redraw is forced: the box of another folder that was
+        // clicked to get here keeps what is typed into it. The cards follow as soon as no name is typed.
+        SaveAndShow();
     }
 
-    private void FolderName_LostFocus(object sender, RoutedEventArgs e) => CommitName((TextBox)sender);
+    private void FolderName_GotFocus(object sender, RoutedEventArgs e) => _editingName = (TextBox)sender;
+
+    private void FolderName_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(_editingName, sender)) _editingName = null;   // not if another name box has the focus already
+        CommitName((TextBox)sender);
+        if (_cardsPending) Reload();   // what was held back while the name was typed
+    }
 
     // ---- a folder's own icon ----
 
@@ -750,9 +841,11 @@ internal partial class ManagerWindow : Window
     private void FolderName_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
+        _editingName = null;   // clearing the focus below raises no LostFocus
         CommitName((TextBox)sender);
         Keyboard.ClearFocus();
         e.Handled = true;
+        if (_cardsPending) Reload();
     }
 
     // ---- drag icons onto a folder ----
@@ -1175,6 +1268,7 @@ internal partial class ManagerWindow : Window
         _syncing = true;
         try { ShowThemes(); }
         finally { _syncing = false; }
+        _cardsForce = true;   // the cards take the theme's colours when they are made
         if (IsLoaded) Reload();
         ShowPreview();
     }

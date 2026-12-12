@@ -519,7 +519,7 @@
                                                         </StackPanel>
                                                     </Button>
                                                     <TextBox Text="{Binding Name, Mode=OneTime}" FontSize="14" FontWeight="SemiBold" Padding="4,3"
-                                                             LostFocus="FolderName_LostFocus" KeyDown="FolderName_KeyDown" AllowDrop="False"
+                                                             GotFocus="FolderName_GotFocus" LostFocus="FolderName_LostFocus" KeyDown="FolderName_KeyDown" AllowDrop="False"
                                                              ToolTip="Folder name (shown in the pop-up)"/>
                                                 </DockPanel>
                                                 <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="{Binding HiddenNote}"

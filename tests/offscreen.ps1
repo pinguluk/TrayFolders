@@ -673,6 +673,27 @@ Check "every folder hidden: the window says '$said'; closing it would leave the 
   ($said -like 'Every folder is hidden now, so nothing of Tray Folders is in the tray. It keeps running:*Exit Tray Folders* above to stop it.' -and $stays -and $shownAgain -eq 'B A C' -and
    $win.FindName('StatusLine').Text -eq '' -and $script:exitAsked -eq 2)
 
+# the folder cards are drawn anew only when something on them changed, and not while a folder's name is typed
+$reload = M $mgrT 'Reload'
+function Card-Names { (@($folderList.ItemsSource) | ForEach-Object Name) -join ' ' }
+$list0 = $folderList.ItemsSource
+Call $reload $win @() | Out-Null; Pump 1200
+$same = [object]::ReferenceEquals($folderList.ItemsSource, $list0)
+$C.Name = 'C2'; Call $reload $win @() | Out-Null; Pump 1200
+$list1 = $folderList.ItemsSource; $renamed = "$(-not [object]::ReferenceEquals($list1, $list0)), $(Card-Names)"
+Check "the window reads everything again with nothing changed: the same cards ($same); a folder renamed elsewhere: drawn anew ($renamed)" ($same -and $renamed -eq 'True, B A C2')
+$cardB = @($folderList.ItemsSource) | Where-Object Name -eq 'B'
+$boxB = @(Find-All $folderList ([System.Windows.Controls.TextBox])) | Where-Object { [object]::ReferenceEquals($_.DataContext, $cardB) -and $_.Text -eq 'B' } | Select-Object -First 1
+$boxB.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.UIElement]::GotFocusEvent)); $boxB.Text = 'Half typ'
+$C.Name = 'C3'; Call $reload $win @() | Out-Null; Pump 1200
+$held = "$([object]::ReferenceEquals($folderList.ItemsSource, $list1)), box still there $($boxB.IsLoaded) with '$($boxB.Text)'"
+$boxB.RaiseEvent([System.Windows.RoutedEventArgs]::new([System.Windows.UIElement]::LostFocusEvent)); Pump 1500
+$savedNames = ((Get-Content $settings -Raw | ConvertFrom-Json).Folders | ForEach-Object Name) -join ' '
+Check "a name half typed while a folder is renamed elsewhere: the same cards ($held); the box left: B is now '$($B.Name)', the cards drawn anew ($(-not [object]::ReferenceEquals($folderList.ItemsSource, $list1))): $(Card-Names); saved: $savedNames" `
+  ($held -eq "True, box still there True with 'Half typ'" -and $B.Name -eq 'Half typ' -and -not [object]::ReferenceEquals($folderList.ItemsSource, $list1) -and
+   (Card-Names) -eq 'Half typ A C3' -and $savedNames -eq 'Half typ A C3')
+$B.Name = 'B'; $C.Name = 'C'; Call (M $mgrT 'Changed') $win @() | Out-Null; Pump 1500
+
 # the eye on a chip: leave this icon out of the folder while its app is not running
 function Chip-Grids { @(Find-All $folderList ([System.Windows.Controls.Grid])) | Where-Object { $_.AllowDrop -and $chipT2.IsInstanceOfType($_.DataContext) } }
 $first = (Chip-Grids)[0]; $item = $first.DataContext.Item

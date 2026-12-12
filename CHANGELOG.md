@@ -62,6 +62,8 @@ version starts with 0, anything may still change.
   stays up for good once a folder is hidden; a folder with a very long name is found in the tray too. It
   now suggests dragging the icons first and restarting Explorer second, or only the restart when Windows'
   `^` arrow is off
+- The folder cards are no longer drawn anew every few seconds while the window reads the tray again, only
+  when something on them changed. A folder's name being typed keeps what was typed, and a tooltip stays open
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 
