@@ -33,6 +33,16 @@ version starts with 0, anything may still change.
   `settings.json` that cannot be read is moved aside as `settings.broken-<date>-<time>.json` instead of
   being overwritten, and the copy is loaded; a missing one is loaded from the copy too. The window says
   what happened in a strip with an OK button. Settings written by a newer version are kept and written back
+- Windows stays recoverable when the app is killed. The list of icons the app hid is saved before any icon
+  is hidden; if it cannot be saved, the icons are left showing and the window says so. After a run that
+  did not end with Exit or with the Windows session, the next start says in the window that the grouped
+  icons stayed hidden. **Put all icons back now** on the Settings page puts every icon the app hid back in
+  the tray, switches Windows' `^` arrow on again if the app switched it off and unticks "Hide grouped
+  icons", without exiting. `--restore` also makes Windows' menu of hidden icons visible again if a killed
+  copy left it invisible
+- At the first start, a card on the Folders page says what the app changes in Windows and how to undo it.
+  The README and "How it works" no longer say that the app changes nothing in Windows or that nothing is
+  lost after a kill: they list what is changed and the ways back, the one by hand included
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

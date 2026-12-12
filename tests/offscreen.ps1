@@ -3,8 +3,8 @@
 # Then: pwsh -NoProfile -File tests\offscreen.ps1    (about a minute; the last line says how many checks failed)
 # No click is sent and nothing is shown on screen: windows sit far outside it, or are only laid out in memory.
 # The app saves its settings while this runs: into a test folder of its own (AppConfig.DirOverride), and the
-# registry values it writes go to a test key: Windows' ^ arrow (TrayChevron.KeyPath) and, in part H, made-up icon
-# records (TrayRegistry.Root). Both are removed at the end. The user's settings.json and the real arrow switch are
+# registry values it writes go to a test key: Windows' ^ arrow (TrayChevron.KeyPath) and, in parts H and J, made-up
+# icon records (TrayRegistry.Root). Both are removed at the end. The user's settings.json and the real arrow switch are
 # never read or written; the real icon records are read (for their pictures) and never written.
 param([string]$Dll = (Join-Path $PSScriptRoot '..\TrayFolders\bin\Release\net8.0-windows\win-x64\TrayFolders.dll'),
       [string]$OutDir = (Join-Path $PSScriptRoot 'out'))
@@ -943,12 +943,12 @@ try {
   # --restore: the icons back and the arrow on, or a message that says what Windows refused
   $cfg.HideChevron = $true; [void]$setArrow.Invoke($null, @($true, 'as the app keeps it', $false)); Call $hide $null @() | Out-Null
   $restoreAll = M $appT 'RestoreAll'
-  $script:refuse = '*'; $said = Call $restoreAll $null @()
+  $script:refuse = '*'; $said = Call $restoreAll $null @('--restore')
   $r7 = "arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron) remembered [$(Kept $cfg)]"
   Check "--restore, refused, says: '$($said -replace "`n", ' / ')'; $r7" `
     ($said -like "Windows refused 3 of 3 changes to the tray icons (access denied), so icons could not be put back in the tray. Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden.`n`nSecurity software can block these changes: see *Antivirus* on the project's Troubleshooting page. You can also switch them on yourself in Windows: Settings * Other system tray icons." -and
      $r7 -eq 'arrow off=True setting=True remembered [mail mail2 sync]')
-  $script:refuse = $null; $said = Call $restoreAll $null @()
+  $script:refuse = $null; $said = Call $restoreAll $null @('--restore')
   Check "--restore that gets through says: '$($said -replace "`n", ' / ')'; arrow off=$($isHidden.GetValue($null)) setting=$($cfg.HideChevron); switches: $(Switches); remembered [$(Kept $cfg)]" `
     ($said -like "All grouped icons are set to show in the tray again. Windows' ^ arrow is switched on again.`n`nThey normally reappear*" -and -not $isHidden.GetValue($null) -and -not $cfg.HideChevron -and (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and (Kept $cfg) -eq '')
 
@@ -1202,6 +1202,168 @@ try {
 finally {
   $win.Close(); $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
   Put-Files $null $null
+}
+
+# ---------- J. a first start, a run that was killed, and the way back ----------
+"== J. a first start, a run that was killed, and the way back"
+# Made-up icon records under the test key again, as in part H, and the settings in the test folder. A kill itself
+# cannot be staged (the app never runs here). What is checked is what the settings file and the switches hold at the
+# moment a kill would strike, and what the next start and "Put all icons back now" make of that.
+$noteExit = M $appT 'NoteLastExit'; $markClean = M $appT 'MarkCleanExit'; $startNoticeP = $appT.GetProperty('StartNotice', $BF)
+function Saved { Get-Content $settings -Raw | ConvertFrom-Json }
+function Saved-Keys { (@((Saved).HiddenKeys) | Sort-Object) -join ' ' }
+# the first steps of the app's start: the settings are in place, and the last exit is looked at
+function Started($c) { Set-Config $c; Call $apply $null @($c) | Out-Null; $startNoticeP.SetValue($null, $null); Call $noteExit $null @() | Out-Null }
+function New-Window {
+  $w = [Activator]::CreateInstance($mgrT); $w.WindowStartupLocation = 'Manual'; $w.Left = -30000; $w.Top = -30000
+  $w.ShowInTaskbar = $false; $w.ShowActivated = $false; $w.WindowStyle = 'ToolWindow'; $w.Show(); Pump 2000; $w
+}
+Remove-Item -LiteralPath "HKCU:\$fakeRoot" -Recurse -Force -ErrorAction SilentlyContinue
+New-Record 'mail' 'Example Mail' 1; New-Record 'mail2' 'Example Mail' 2; New-Record 'chat' 'Example Chat' 1; New-Record 'sync' 'Example Sync' 1; New-Record 'other' 'Example Other' 1
+[void]$setArrow.Invoke($null, @($false, 'test start', $false))
+$rootF.SetValue($null, $fakeRoot); $refuseF.SetValue($null, $refuser); $script:refuse = $null
+$win = $null
+try {
+  if ($rootF.GetValue($null) -ne $fakeRoot) { throw 'the icon records could not be pointed at the test key: stopping before anything is written' }
+
+  # a first start: no settings file yet. The Folders page has a card that says what the app changes in Windows
+  Put-Files $null $null
+  $c = Call $load $null @(); $c.Theme = 'light'
+  $fresh = "card seen=$($c.SeenIntro) left properly=$($c.CleanExit)"
+  Started $c
+  $win = New-Window
+  $card = $win.FindName('IntroCard'); $lines = @($win.FindName('IntroText').Text -split "`n"); $undo = $win.FindName('IntroUndo').Text
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-first-start.png')
+  Check "a first start (no settings file): [$fresh]; the Folders page ($($win.FindName('FoldersPage').Visibility)) has the card in view ($($card.IsVisible), $([int]$card.ActualHeight) high) with $($lines.Count) lines on what the app changes: $(($lines | ForEach-Object { "'$_'" }) -join ' ')" `
+    ($fresh -eq 'card seen=False left properly=True' -and $card.IsVisible -and $card.ActualHeight -gt 60 -and $lines.Count -eq 3 -and
+     $lines[0] -like '*icons you put in a folder are switched to hidden and each folder''s own icon is switched to shown.' -and
+     $lines[1] -like '*Windows'' ^ arrow is switched off while the app runs.' -and $lines[2] -like '*the app is added to the programs that start with Windows.')
+  Check "the card says how that is undone: '$undo'" `
+    ($undo -like 'To undo: Exit Tray Folders (right-click a folder icon) puts the icons and the arrow back, unless you unticked that on the Settings page. *Put all icons back now* on the Settings page does it without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings * Personalization * Taskbar * Other system tray icons.')
+  $ok = $win.FindName('IntroOk'); Raise $ok; Pump 300
+  $gone = "$($card.Visibility), saved as seen=$((Saved).SeenIntro)"
+  Call (M $mgrT 'Reload') $win @() | Out-Null; Pump 1200; $again = "$($card.Visibility)"
+  $win.Close(); $win = $null
+  $c2 = Call $load $null @(); Started $c2
+  $win = New-Window
+  Check "'$($ok.Content)' puts the card away: $gone; it stays away when the window reads everything again ($again) and at the next start (seen=$($c2.SeenIntro), card $($win.FindName('IntroCard').Visibility))" `
+    ($ok.Content -eq 'Got it' -and $gone -eq 'Collapsed, saved as seen=True' -and $again -eq 'Collapsed' -and $c2.SeenIntro -and $win.FindName('IntroCard').Visibility -eq 'Collapsed')
+  $win.Close(); $win = $null
+  Put-Files $v010 $null; $old = Call $load $null @()
+  Check "settings from before the card existed (the file of version 0.1.0) count as having seen it and as left properly: seen=$($old.SeenIntro) left properly=$($old.CleanExit), nothing said: '$(Said)'" ($old.SeenIntro -and $old.CleanExit -and (Said) -eq '')
+
+  # the mark for "left properly": off in the settings file while the app runs, on once it left the normal way
+  Put-Files $null $null
+  $c = Call $load $null @(); $c.Theme = 'light'; $c.SeenIntro = $true   # "Hide grouped icons from the tray" is on, as it is in the app
+  $fo = (Call (M $cfgT 'AddFolder') $c @('Examples')); foreach ($n in 'mail', 'chat', 'sync') { $fo.Items.Add((Example-Item $n)) }
+  Started $c; $m1 = "$((Saved).CleanExit)"
+  Call $markClean $null @() | Out-Null; $m2 = "$((Saved).CleanExit)"
+  Started $c; $m3 = "$((Saved).CleanExit), said '$($startNoticeP.GetValue($null))'"
+  Check "the mark in the settings file: while the app runs, left properly=$m1; after Exit or the end of the Windows session, $m2; at the start after that, $m3" `
+    ($m1 -eq 'False' -and $m2 -eq 'True' -and $m3 -eq "False, said ''")
+  # what a start says after a run that did not end properly and left this behind
+  function Start-Says([string[]]$hidden, [bool]$arrowOff) {
+    $t = [Activator]::CreateInstance($cfgT); $t.CleanExit = $false; $t.HideChevron = $arrowOff
+    foreach ($h in $hidden) { $t.HiddenKeys.Add($h) }
+    [void]$setArrow.Invoke($null, @($arrowOff, 'as the last run left it', $false))
+    Started $t; "$($startNoticeP.GetValue($null))"
+  }
+  $v1 = Start-Says @('mail', 'chat') $true; $v2 = Start-Says @() $true; $v3 = Start-Says @() $false
+  Check "a start after a run that did not end properly. It left icons hidden and the arrow off: '$v1'; only the arrow off: '$v2'; nothing: '$v3'" `
+    ($v1 -like 'Last time Tray Folders did not close properly, so the grouped icons stayed hidden and Windows'' ^ arrow stayed off. It runs again now and your folders work as before. To put everything back in the tray instead, press *Put all icons back now* on the Settings page.' -and
+     $v2 -like 'Last time Tray Folders did not close properly, so Windows'' ^ arrow stayed off. It runs again now*' -and $v3 -eq '')
+
+  # The list of what the app hid goes into the settings file before any switch is flipped.
+  # If it cannot be saved, nothing is hidden: no icon is hidden without a record of it.
+  Started $c
+  $notAFolder = Join-Path $dataDir 'not-a-folder.txt'; Set-Content $notAFolder 'a file where the settings folder should be'
+  $cfgT.GetField('DirOverride', $BF).SetValue($null, (Join-Path $notAFolder 'TrayFolders'))
+  Call $hide $null @() | Out-Null
+  $p1 = Problem; $s1 = Switches; $k1 = Kept $c
+  $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
+  Check "the list of hidden icons cannot be saved: '$p1'; nothing was hidden ($s1), nothing is remembered [$k1]" `
+    ($p1 -eq '4 grouped icons were not hidden, because the list of hidden icons could not be saved first.' -and $s1 -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and $k1 -eq '')
+  # an icon that Windows refuses to hide comes off the list again, in the file too
+  $script:refuse = '*\chat'; Call $hide $null @() | Out-Null
+  $p2 = Problem; $s2 = Switches; $k2 = "remembered [$(Kept $c)], saved [$(Saved-Keys)]"
+  $script:refuse = $null; Call (M $appT 'RestoreIcons') $null @('a test') | Out-Null
+  Check "one icon refused: '$p2' ($s2): $k2; put back for the next check: $(Switches), saved [$(Saved-Keys)]" `
+    ($p2 -eq 'Windows refused 1 of 4 changes to the tray icons (access denied), so some grouped icons are not hidden.' -and $s2 -eq 'chat=1 mail=0 mail2=0 other=1 sync=0' -and
+     $k2 -eq 'remembered [mail mail2 sync], saved [mail mail2 sync]' -and (Switches) -eq 'chat=1 mail=1 mail2=1 other=1 sync=1' -and (Saved-Keys) -eq '')
+  # RefuseWrite is asked before each write of a switch: here it refuses nothing and notes what the saved file and the switches hold
+  $script:seen = [System.Collections.ArrayList]::new(); $script:halfway = ''
+  $killed = Join-Path $dataDir 'as-a-kill-leaves-it.json'
+  $watcher = [Func[string, Exception]] { param($path)
+    [void]$script:seen.Add("before the switch of '$(Split-Path $path -Leaf)': saved [$(Saved-Keys)], switches $(Switches)")
+    # two icons are hidden, two are not yet: the settings file and the switches as a kill at this moment would leave them
+    if ($script:seen.Count -eq 3) { Copy-Item -LiteralPath $settings -Destination $killed; $script:halfway = Switches }
+  }
+  $refuseF.SetValue($null, $watcher)
+  Call $hide $null @() | Out-Null
+  $refuseF.SetValue($null, $refuser)
+  Check "the list is saved before the first switch is flipped: $($script:seen[0]); after all $($script:seen.Count) writes: $(Switches), remembered [$(Kept $c)], saved [$(Saved-Keys)], problem '$(Problem)'" `
+    ("$($script:seen[0])".EndsWith(': saved [chat mail mail2 sync], switches chat=1 mail=1 mail2=1 other=1 sync=1') -and $script:seen.Count -eq 4 -and
+     (Switches) -eq 'chat=0 mail=0 mail2=0 other=1 sync=0' -and (Kept $c) -eq 'chat mail mail2 sync' -and (Saved-Keys) -eq 'chat mail mail2 sync' -and $null -eq (Problem))
+
+  # as if the app had been killed after the second of the four icons: the file and the switches as they were then
+  foreach ($pair in $script:halfway -split ' ') { $name, $value = $pair -split '='; Set-ItemProperty -Path "HKCU:\$fakeRoot\$name" -Name IsPromoted -Value ([int]$value) }
+  Put-Files (Get-Content $killed -Raw) $null
+  $k = Call $load $null @()
+  $found = "left properly=$($k.CleanExit), remembered [$(Kept $k)], switches $(Switches)"
+  Started $k; $said = "$($startNoticeP.GetValue($null))"
+  Check "killed with two of the four icons hidden. The next start finds: $found; and has this for the window: '$said'" `
+    ($found -eq "left properly=False, remembered [chat mail mail2 sync], switches $script:halfway" -and @($script:halfway -split ' ' | Where-Object { $_ -like '*=0' }).Count -eq 2 -and
+     $said -like 'Last time Tray Folders did not close properly, so the grouped icons stayed hidden. It runs again now and your folders work as before. To put everything back in the tray instead, press *Put all icons back now* on the Settings page.')
+  Call $hide $null @() | Out-Null   # the start goes on: the folders work as before
+  $noticeP.SetValue($null, 'A word about the settings file.')
+  $win = New-Window
+  $nstrip = $win.FindName('NoticeStrip'); $ntext = $win.FindName('NoticeText')
+  $shown = "$($nstrip.Visibility): $($ntext.Text -replace "`n", ' / ')"
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-after-kill.png')
+  Raise $win.FindName('NoticeOk'); Pump 300
+  Check "the start goes on and hides the rest ($(Switches)); the window says it in its strip, after what there is to say about the settings file: $($shown -eq "Visible: A word about the settings file. / $said"); OK puts both away: $($nstrip.Visibility), '$($startNoticeP.GetValue($null))', '$(Said)'" `
+    ((Switches) -eq 'chat=0 mail=0 mail2=0 other=1 sync=0' -and $shown -eq "Visible: A word about the settings file. / $said" -and $nstrip.Visibility -eq 'Collapsed' -and $null -eq $startNoticeP.GetValue($null) -and (Said) -eq '')
+
+  # "Put all icons back now" on the Settings page: what --restore does, without leaving the app
+  $k.HideChevron = $true; [void]$setArrow.Invoke($null, @($true, 'as the app keeps it', $false))
+  [void](M $mgrT 'SyncOptions').Invoke($win, @())
+  Call $select $win @($null, $true) | Out-Null; Pump 600
+  $button = $win.FindName('PutBackButton'); $status = $win.FindName('PutBackStatus'); $hideBox = $win.FindName('HideBox'); $cbx = $win.FindName('ChevronBox')
+  $strip = $win.FindName('ProblemStrip'); $ptext = $win.FindName('ProblemText')
+  function Boxes { "hide box=$($hideBox.IsChecked) setting=$($k.HideGrouped), arrow off=$($isHidden.GetValue($null)) arrow box=$($cbx.IsChecked) setting=$($k.HideChevron)" }
+  $b0 = "$(Switches), remembered [$(Kept $k)], $(Boxes), said: $($status.Visibility)"
+  Raise $button; Pump 1500
+  $b1 = "$(Switches), remembered [$(Kept $k)], $(Boxes)"; $t1 = $status.Text; $sv = Saved
+  $status.BringIntoView(); Pump 400
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-settings-put-back.png')
+  Check "'$($button.Content)' with [$b0]: afterwards [$b1]; saved: hide grouped=$($sv.HideGrouped) arrow=$($sv.HideChevron) hidden [$(Saved-Keys)]; the folder is kept ($($k.Folders[0].Items.Count) icons in '$($k.Folders[0].Name)'); strip '$(Strip)'" `
+    ($button.Content -eq 'Put all icons back now' -and
+     $b0 -eq 'chat=0 mail=0 mail2=0 other=1 sync=0, remembered [chat mail mail2 sync], hide box=True setting=True, arrow off=True arrow box=True setting=True, said: Collapsed' -and
+     $b1 -eq 'chat=1 mail=1 mail2=1 other=1 sync=1, remembered [], hide box=False setting=False, arrow off=False arrow box=False setting=False' -and
+     $sv.HideGrouped -eq $false -and $sv.HideChevron -eq $false -and (Saved-Keys) -eq '' -and $k.Folders[0].Items.Count -eq 3 -and (Strip) -eq 'hidden')
+  Check "it says what it did, under the button ($($status.Visibility)): '$t1'" `
+    ($status.IsVisible -and $t1 -like 'All grouped icons are set to show in the tray again. Windows'' ^ arrow is switched on again. They normally reappear within a few seconds. If one does not, sign out and in again. *Hide grouped icons from the tray* is unticked now, so they stay there. Tick it to hide them again.')
+  # ticked again, the icons are hidden again; then the button while Windows refuses the changes
+  $hideBox.IsChecked = $true; Raise $hideBox; Pump 1200; $cbx.IsChecked = $true; Raise $cbx; Pump 900
+  $b2 = "$(Switches), remembered [$(Kept $k)], $(Boxes)"
+  $script:refuse = '*'; Raise $button; Pump 1500
+  $b3 = "$(Switches), remembered [$(Kept $k)], $(Boxes)"; $t3 = $status.Text; $strip3 = Strip
+  Check "'Hide grouped icons' and the arrow's box ticked again: [$b2]. The button while Windows refuses: [$b3]; it says: '$t3'; the strip under the page: '$strip3'" `
+    ($b2 -eq 'chat=0 mail=0 mail2=0 other=1 sync=0, remembered [chat mail mail2 sync], hide box=True setting=True, arrow off=True arrow box=True setting=True' -and
+     $b3 -eq 'chat=0 mail=0 mail2=0 other=1 sync=0, remembered [chat mail mail2 sync], hide box=False setting=False, arrow off=True arrow box=True setting=True' -and
+     $t3 -like 'Windows refused 4 of 4 changes to the tray icons (access denied), so icons could not be put back in the tray. Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden. Security software can block these changes: see *Antivirus* on the project''s Troubleshooting page. You can also switch them on yourself in Windows: Settings * Other system tray icons. *Hide grouped icons from the tray* is unticked now. *Try again* below tries once more.' -and
+     $strip3 -like 'Windows refused 4 of 4 changes to the tray icons (access denied), so icons could not be put back in the tray. / Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden. / Security software*')
+  $script:refuse = $null; Raise $win.FindName('ProblemRetry'); Pump 1500
+  Check "'Try again' once Windows lets the changes through: [$(Switches), remembered [$(Kept $k)], $(Boxes)], strip '$(Strip)'" `
+    ("$(Switches), remembered [$(Kept $k)], $(Boxes)" -eq 'chat=1 mail=1 mail2=1 other=1 sync=1, remembered [], hide box=False setting=False, arrow off=False arrow box=False setting=False' -and (Strip) -eq 'hidden')
+}
+finally {
+  # nothing of the app may write a tray switch once the real records are within its reach again
+  if ($win) { $win.Close() }
+  $script:refuse = $null; $quiet = [Activator]::CreateInstance($cfgT); $quiet.HideGrouped = $false; Set-Config $quiet
+  $cfgT.GetField('DirOverride', $BF).SetValue($null, $dataDir)
+  $refuseF.SetValue($null, $null); $rootF.SetValue($null, $realRoot)
+  $startNoticeP.SetValue($null, $null); $noticeP.SetValue($null, $null)
 }
 }
 finally {

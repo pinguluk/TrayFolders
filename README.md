@@ -16,8 +16,9 @@ A click on one of them goes to the real icon, so the app's menu or window opens 
 2. Unzip `TrayFolders.exe` to a folder where it can stay, and start it.
 3. Press **Auto-group**, or press **New folder** and drag icons onto it.
 
-There is no installer, it needs no administrator rights and it changes nothing in Windows itself. Exiting
-the app puts every icon back where it was.
+There is no installer and it needs no administrator rights. It does change a few of Windows' own tray
+settings for your user account, and exiting the app puts them back: see
+[What it changes in Windows](#what-it-changes-in-windows).
 
 The small zip needs the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0); the
 "self-contained" one needs nothing. The files are not code-signed, so Windows SmartScreen may ask once
@@ -41,6 +42,29 @@ see [Troubleshooting](docs/troubleshooting.md#antivirus).
 - Icons of apps that are not running can stay, faded, or be left out; a whole folder can be hidden
 - Windows' own `^` arrow can be switched off, so that only your folders are left
 - A folder's icon is made from the icons inside, or pick one of 48 symbols or a picture of your own
+
+## What it changes in Windows
+
+All of it is for your user account only. The app's window says the same in a card at the first start.
+
+- Icons you put in a folder are switched to hidden with Windows' own switch for each icon (Settings →
+  Personalization → Taskbar → Other system tray icons), and each folder's own icon is switched to shown.
+- Only if you tick it: Windows' `^` arrow is switched off while the app runs (**Hidden icon menu** on the
+  same page of Windows' Settings).
+- Only if you tick it: the app is added to the programs that start with Windows.
+- Your folders and options are saved in `%AppData%\TrayFolders`.
+
+To undo it:
+
+- **Exit Tray Folders** in a folder icon's menu puts the icons and the arrow back, unless you unticked that
+  on the Settings page.
+- **Put all icons back now** on the Settings page does it without exiting. `TrayFolders.exe --restore` does
+  it from a shortcut or a command line.
+- If the app is ended some other way (killed, a crash, the power goes), the icons it hid stay hidden. The
+  app writes down which icons it hides before it hides them, so none is forgotten. Start it again: its
+  window says what happened, your folders work as before, and the ways above put everything back.
+- Without the app, switch the icons and **Hidden icon menu** on yourself on that page of Windows' Settings.
+- To remove the app, see [Your data, and removing the app](docs/guide.md#your-data-and-removing-the-app).
 
 ## More
 

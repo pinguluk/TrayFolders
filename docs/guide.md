@@ -40,7 +40,9 @@ Windows 10 is not supported: its tray works differently.
    drag them there, like any tray icon.)
 
 Exiting the app puts the grouped icons back in the tray, in the places they had; the next start groups them
-again.
+again. If the app is ended some other way (killed, a crash, the power goes), they stay hidden until it runs
+again. Its next start says so in the window, and **Put all icons back now** on the Settings page puts them
+back.
 
 ### The list of tray icons
 
@@ -100,7 +102,9 @@ the right is a live preview: it shows a folder with the settings as they are, an
   tone behind icons made from the icons inside), none (the icons alone, a little larger), or a tile in a
   colour you pick, which is also put behind a folder's symbol.
 - **Behaviour**: open on hover and how long the pointer has to rest first, hide grouped icons, hide Windows'
-  `^` arrow, put the icons back when the app exits, start with Windows.
+  `^` arrow, put the icons back when the app exits, start with Windows. **Put all icons back now** puts
+  every icon the app has hidden back in the tray, switches Windows' `^` arrow on again if the app switched
+  it off, and unticks **Hide grouped icons from the tray**, so they stay. Your folders are kept.
 - **App categories** and **About**: see [Auto-group](#auto-group) and
   [Your data](#your-data-and-removing-the-app).
 
@@ -147,7 +151,9 @@ know. It first shows what it would do and changes nothing until you press OK.
 
 - no arguments: start (or bring up the window of the copy that is already running)
 - `--background`: start without opening the window (used by "Start with Windows")
-- `--restore`: set every icon the app hid back to "show in tray", then exit (add `--quiet` for no message box)
+- `--restore`: set every icon the app hid back to "show in tray", then exit (add `--quiet` for no message box).
+  It does what **Put all icons back now** on the Settings page does, and works when no folder icon is left
+  in the tray to exit the app from
 
 ## Your data, and removing the app
 

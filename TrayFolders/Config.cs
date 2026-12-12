@@ -112,8 +112,22 @@ internal sealed class AppConfig
     public bool HideClosedApps { get; set; }
     /// <summary>Tooltip patterns seen for a registry key; lets us recognise icons whose tooltip changes.</summary>
     public Dictionary<string, List<string>> LearnedNames { get; set; } = new();
-    /// <summary>Registry keys this app switched to "hidden", so they can be switched back.</summary>
+    /// <summary>
+    /// Registry keys this app switched to "hidden", so they can be switched back. A key goes on the list, and
+    /// the list into the file, before its switch is flipped.
+    /// </summary>
     public List<string> HiddenKeys { get; set; } = new();
+    /// <summary>
+    /// Off while the app runs, on once it left the normal way (Exit, or the end of the Windows session). Off
+    /// at a start therefore means the last run was ended some other way (killed, a crash, the power went) and
+    /// nothing put its icons back: see <see cref="App.NoteLastExit"/>. A file without it counts as on.
+    /// </summary>
+    public bool CleanExit { get; set; } = true;
+    /// <summary>
+    /// The card on the Folders page that says what the app changes in Windows has been put away. Off only in
+    /// settings that were made new at a first start; a file without it counts as on.
+    /// </summary>
+    public bool SeenIntro { get; set; } = true;
     /// <summary>
     /// Which click layout (0 = classic, 4 = version 4) a program reacted to, for icons whose layout cannot be
     /// had by asking. Key: program path, message number and icon id (see <see cref="TrayChannels"/>).
@@ -161,8 +175,9 @@ internal sealed class AppConfig
             JsonObject? backup = ReadBackup();
             if (!File.Exists(FilePath))
             {
-                // the first start, or the file was taken away: a backup that is still there has the folders
-                if (backup == null || FromTree(backup) is not { } kept) return new AppConfig();
+                // the first start, or the file was taken away: a backup that is still there has the folders.
+                // Settings made new here have not shown the card that says what the app changes in Windows.
+                if (backup == null || FromTree(backup) is not { } kept) return new AppConfig { SeenIntro = false };
                 Notice("The settings file was missing. Your folders and options were loaded from the backup.");
                 return kept.Tidy();
             }

@@ -42,6 +42,10 @@ public partial class App : Application
                 try { _ownsMutex = _mutex.WaitOne(5000); } catch (AbandonedMutexException) { _ownsMutex = true; }
                 Config = AppConfig.Load();
             }
+            // a copy of the app that was killed in the middle of a click can have left Windows' menu of hidden
+            // icons invisible: the normal start repairs that, and so does this
+            try { TrayAutomation.ResetOverflowAlpha(); } catch { }
+            Config.CleanExit = true;    // whatever the last run left behind is undone here
             string report = RestoreAll();
             if (!Has("--quiet")) MessageBox.Show(report, "Tray Folders");
             Shutdown();
@@ -55,6 +59,7 @@ public partial class App : Application
             return;
         }
 
+        NoteLastExit();
         TrayAutomation.ResetOverflowAlpha();
         ApplyHiding();
         // the user wants Windows' ^ arrow off while the app runs; the last exit switched it on again
@@ -109,6 +114,7 @@ public partial class App : Application
             OverflowSession.ArrowDecided();
             TrayChevron.Set(false, "Windows is closing and the app does not start with it");
         }
+        if (_ownsMutex && _host != null) MarkCleanExit();
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -208,7 +214,50 @@ public partial class App : Application
             OverflowSession.ArrowDecided();
             TrayChevron.Set(false, "the app is leaving");
         }
+        MarkCleanExit();
         Shutdown();
+    }
+
+    /// <summary>
+    /// What the app found at its start that the user should hear once: the last run did not end the normal
+    /// way and left the tray changed. Null when there is nothing to say. The manager window shows it until
+    /// the user puts it away.
+    /// </summary>
+    internal static string? StartNotice { get; set; }
+
+    /// <summary>
+    /// The settings carry a mark (<see cref="AppConfig.CleanExit"/>) that is off while the app runs and on once
+    /// it left the normal way. Off at the start: the last run was ended some other way (killed, a crash, the
+    /// power went), so nothing put its icons back, and Windows' ^ arrow stayed off if the app had it off. That
+    /// goes to the log, and to the window if anything was left that way. Then the mark is set for this run.
+    /// </summary>
+    internal static void NoteLastExit()
+    {
+        var cfg = Config;
+        if (!cfg.CleanExit)
+        {
+            int icons = cfg.HiddenKeys.Count;
+            bool arrow = cfg.HideChevron && TrayChevron.IsHidden;
+            string? left = icons > 0 && arrow ? "the grouped icons stayed hidden and Windows' ^ arrow stayed off"
+                         : icons > 0 ? "the grouped icons stayed hidden"
+                         : arrow ? "Windows' ^ arrow stayed off"
+                         : null;
+            if (left != null)
+                StartNotice = $"Last time Tray Folders did not close properly, so {left}. It runs again now and your folders work as before. " +
+                              "To put everything back in the tray instead, press “Put all icons back now” on the Settings page.";
+            if (TrayFolders.Log.On)
+                TrayFolders.Log.Write($"start: the last run did not end the normal way; it left {icons} icon(s) hidden" +
+                                      (arrow ? " and Windows' ^ arrow off" : ""));
+        }
+        cfg.CleanExit = false;
+        cfg.Save();
+    }
+
+    /// <summary>The app leaves the normal way: the mark for that goes into the settings (see <see cref="NoteLastExit"/>).</summary>
+    internal static void MarkCleanExit()
+    {
+        Config.CleanExit = true;
+        Config.Save();
     }
 
     /// <summary>
@@ -235,17 +284,18 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// --restore: every icon the app hid is set to show in the tray again, and Windows' ^ arrow is switched
+    /// --restore, and “Put all icons back now” on the Settings page: every icon the app hid is set to show in
+    /// the tray again, "Hide grouped icons" is switched off so that they stay, and Windows' ^ arrow is switched
     /// on if the app had it off. Returns what to tell the user: that it is done, or what Windows refused.
     /// What was refused stays remembered, so a later exit or --restore tries it again.
     /// </summary>
-    internal static string RestoreAll()
+    internal static string RestoreAll(string why = "--restore")
     {
         Config.HideGrouped = false;
         ApplyHiding();
         bool arrow = Config.HideChevron;
         // if Windows refuses, the setting stays: the arrow is still off because of the app
-        if (arrow && (TrayChevron.Set(false, "--restore") || !TrayChevron.IsHidden)) Config.HideChevron = false;
+        if (arrow && (TrayChevron.Set(false, why) || !TrayChevron.IsHidden)) Config.HideChevron = false;
         Config.Save();
 
         string? icons = TrayProblem, arrowProblem = arrow ? TrayChevron.Problem : null;
@@ -261,7 +311,8 @@ public partial class App : Application
     /// <summary>
     /// What Windows refused in the last pass over the tray icons, in plain words for the window; null when
     /// every change got through. What was refused is tried again in the next pass (the start is one, and so
-    /// is every change made in the window), so this clears by itself.
+    /// is every change made in the window), so this clears by itself. Icons the pass left showing because
+    /// the list of what the app hid could not be saved first are said here too.
     /// </summary>
     internal static string? TrayProblem { get; private set; }
 
@@ -380,16 +431,34 @@ public partial class App : Application
                 foreach (var e in TrayRegistry.Siblings(all, item))
                     want.Add(e.Key);
 
+        // Record before acting. The icons about to be hidden go on the list of what the app hid, and the list
+        // goes into the settings file, before the first switch is flipped: a copy of the app that is killed
+        // half-way through has then lost track of nothing. What Windows refuses to hide comes off the list
+        // again. If the list cannot be saved, the new icons are left showing: nothing is hidden without a
+        // record of it.
+        var toHide = all.Where(e => want.Contains(e.Key) && e.IsPromoted == true).Select(e => e.Key).ToList();
+        var added = toHide.Where(k => !cfg.HiddenKeys.Contains(k)).ToList();
+        int unrecorded = 0;
+        if (added.Count > 0)
+        {
+            cfg.HiddenKeys.AddRange(added);
+            cfg.Save();
+            if (AppConfig.SaveError != null)
+            {
+                cfg.HiddenKeys.RemoveAll(added.Contains);
+                toHide.RemoveAll(added.Contains);
+                unrecorded = added.Count;
+                added.Clear();
+            }
+        }
+
         bool changed = false;
         var pass = new Pass();
-        foreach (var e in all)
+        foreach (string key in toHide)
         {
-            if (!want.Contains(e.Key) || e.IsPromoted != true) continue;
-            if (pass.Hide(e.Key) && !cfg.HiddenKeys.Contains(e.Key))
-            {
-                cfg.HiddenKeys.Add(e.Key);
-                changed = true;
-            }
+            if (pass.Hide(key) || !added.Contains(key)) continue;
+            cfg.HiddenKeys.Remove(key);   // still showing: not one of the icons the app hid
+            changed = true;
         }
         foreach (string key in cfg.HiddenKeys.ToList())
         {
@@ -401,9 +470,16 @@ public partial class App : Application
         }
         if (changed) cfg.Save();
         string? refused = pass.Done(someHidden: pass.Hidden > 0 || all.Any(e => want.Contains(e.Key) && e.IsPromoted != true));
-        if (TrayFolders.Log.On && (pass.Hidden > 0 || pass.Back > 0 || refused != null))
+        if (unrecorded > 0)
+        {
+            string held = $"{unrecorded} grouped {(unrecorded == 1 ? "icon was" : "icons were")} not hidden, " +
+                          "because the list of hidden icons could not be saved first.";
+            TrayProblem = TrayProblem == null ? held : TrayProblem + " " + held;
+        }
+        if (TrayFolders.Log.On && (pass.Hidden > 0 || pass.Back > 0 || refused != null || unrecorded > 0))
             TrayFolders.Log.Write($"tray icons: {pass.Hidden} hidden, {pass.Back} set to show in the tray again" +
-                                  (refused != null ? "; " + refused : ""));
+                                  (refused != null ? "; " + refused : "") +
+                                  (unrecorded > 0 ? $"; {unrecorded} left showing, because the list of hidden icons could not be saved: {AppConfig.SaveError}" : ""));
     }
 
     internal void SyncTray()

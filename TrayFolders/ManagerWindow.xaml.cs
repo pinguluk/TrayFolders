@@ -130,6 +130,7 @@ internal partial class ManagerWindow : Window
         InitializeComponent();
         ShowSelection();
         SyncOptions();
+        ShowIntro();
         VersionText.Text = $"Tray Folders {AppInfo.Version}";
         ShowCategories();
         _loading = false;
@@ -184,6 +185,7 @@ internal partial class ManagerWindow : Window
         _lastReload = Environment.TickCount64;
         ShowProblems();
         ShowNotice();
+        ShowIntro();
         var cfg = App.Config;
         List<TrayRegEntry> entries;
         HashSet<string> running;
@@ -443,20 +445,37 @@ internal partial class ManagerWindow : Window
     private void ProblemPage_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.TroubleshootingUrl);
 
     /// <summary>
-    /// The strip that says what happened to the settings file when it was read (<see cref="AppConfig.LoadNotice"/>):
-    /// an older version of the app had rewritten it, or it was damaged or missing. It is said once: "OK" puts
-    /// it away for good.
+    /// The strip that says what the app found at its start. What happened to the settings file when it was
+    /// read (<see cref="AppConfig.LoadNotice"/>): an older version of the app had rewritten it, or it was
+    /// damaged or missing. And that the last run did not end the normal way and left icons hidden
+    /// (<see cref="App.StartNotice"/>). It is said once: "OK" puts it away for good.
     /// </summary>
     private void ShowNotice()
     {
-        NoticeText.Text = AppConfig.LoadNotice ?? "";
-        NoticeStrip.Visibility = AppConfig.LoadNotice != null ? Visibility.Visible : Visibility.Collapsed;
+        var said = new[] { AppConfig.LoadNotice, App.StartNotice }.Where(s => s != null).ToList();
+        NoticeText.Text = string.Join("\n", said);
+        NoticeStrip.Visibility = said.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void NoticeOk_Click(object sender, RoutedEventArgs e)
     {
         AppConfig.LoadNotice = null;
+        App.StartNotice = null;
         ShowNotice();
+    }
+
+    /// <summary>
+    /// The card at the top of the Folders page that says what the app changes in Windows and how to undo it.
+    /// It is there from the first start (settings made new) until "Got it" puts it away.
+    /// </summary>
+    private void ShowIntro() => IntroCard.Visibility = App.Config.SeenIntro ? Visibility.Collapsed : Visibility.Visible;
+
+    private void IntroOk_Click(object sender, RoutedEventArgs e)
+    {
+        App.Config.SeenIntro = true;
+        App.Config.Save();
+        ShowIntro();
+        ShowProblems();   // a save that failed is said in the strip
     }
 
     private static void Tell(TextBlock where, string? text)
@@ -1595,6 +1614,25 @@ internal partial class ManagerWindow : Window
                                       : "The grouped icons stay in the tray, next to their folder."
                 : PreviewHint;
         }
+    }
+
+    /// <summary>
+    /// "Put all icons back now": what --restore does, without leaving the app. Every icon the app hid shows in
+    /// the tray again, "Hide grouped icons" is unticked so that they stay, and Windows' ^ arrow is switched on
+    /// if the app had it off. The folders stay as they are. The line under the button says what was done or
+    /// what Windows refused; the strip under the page says the second too.
+    /// </summary>
+    private void PutBack_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Config.HideChevron) OverflowSession.ArrowDecided();   // a click still under way must not switch the arrow off again
+        string said = App.RestoreAll("Put all icons back now, on the Settings page");
+        SyncOptions();   // the boxes for hiding and for the arrow follow
+        Changed();       // the lists are read again, now and once Explorer has moved the icons; the strip says what Windows refused
+        ShowPreview();
+        PreviewNote.Text = "The grouped icons stay in the tray, next to their folder.";
+        Tell(PutBackStatus, said.Replace("\n\n", " ") + " “Hide grouped icons from the tray” is unticked now" +
+                            (App.TrayProblem == null ? ", so they stay there. Tick it to hide them again."
+                                                     : ". “Try again” below tries once more."));
     }
 
     // ---- the preview on the settings page ----

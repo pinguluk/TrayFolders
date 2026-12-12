@@ -349,9 +349,30 @@
                 <ColumnDefinition Width="16"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- At a first start, before anything is grouped: what the app changes in Windows and how that is
+                 undone. "Got it" puts the card away for good (SeenIntro in the settings). -->
+            <Border x:Name="IntroCard" Grid.ColumnSpan="3" Margin="0,0,0,12" Background="{DynamicResource PanelBg}"
+                    BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="8" Padding="16,12,16,12" Visibility="Collapsed">
+                <DockPanel>
+                    <Button x:Name="IntroOk" DockPanel.Dock="Right" Style="{StaticResource AccentBtn}" Content="Got it"
+                            Margin="16,0,0,0" VerticalAlignment="Center" Click="IntroOk_Click" ToolTip="Puts this card away"/>
+                    <StackPanel>
+                        <TextBlock Text="What Tray Folders changes in Windows" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <TextBlock x:Name="IntroText" TextWrapping="Wrap"
+                                   Text="•  In Windows' own tray settings, icons you put in a folder are switched to hidden and each folder's own icon is switched to shown.&#10;•  If you tick it on the Settings page, Windows' ^ arrow is switched off while the app runs.&#10;•  If you tick it on the Settings page, the app is added to the programs that start with Windows."/>
+                        <TextBlock x:Name="IntroUndo" Style="{StaticResource Note}" Margin="0,6,0,0"
+                                   Text="To undo: Exit Tray Folders (right-click a folder icon) puts the icons and the arrow back, unless you unticked that on the Settings page. “Put all icons back now” on the Settings page does it without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings → Personalization → Taskbar → Other system tray icons."/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
             <!-- left: every tray icon Windows knows about -->
-            <DockPanel Grid.Column="0">
+            <DockPanel Grid.Row="1" Grid.Column="0">
                 <TextBlock DockPanel.Dock="Top" Text="Tray icons" FontSize="15" FontWeight="SemiBold"/>
                 <TextBlock DockPanel.Dock="Top" Margin="0,2,0,8" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap"
                            Text="Click icons to select them (Ctrl or Shift for several), then press “Add selected icons” on a folder, or drag them onto it."/>
@@ -425,7 +446,7 @@
             </DockPanel>
 
             <!-- right: the folders -->
-            <DockPanel Grid.Column="2">
+            <DockPanel Grid.Row="1" Grid.Column="2">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <Button DockPanel.Dock="Right" Style="{StaticResource AccentBtn}" Content="+  New folder" Click="NewFolder_Click"
                             VerticalAlignment="Top"/>
@@ -801,6 +822,14 @@
                         <CheckBox x:Name="RestoreBox" Content="Put the icons back in the tray when Tray Folders exits" Margin="0,0,0,8"
                                   Click="Option_Click"
                                   ToolTip="They return to the places they had, and are grouped again at the next start"/>
+                        <!-- the way back: what the app changed in the tray is undone, without leaving the app -->
+                        <Button x:Name="PutBackButton" Style="{StaticResource Btn}" Content="Put all icons back now" HorizontalAlignment="Left"
+                                Margin="0,2,0,6" Click="PutBack_Click"
+                                ToolTip="The same as starting the app with --restore, without leaving it"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,0,0,10"
+                                   Text="Puts every icon Tray Folders has hidden back in the tray, switches Windows' ^ arrow on again if Tray Folders switched it off, and unticks “Hide grouped icons from the tray”. Your folders stay as they are."/>
+                        <TextBlock x:Name="PutBackStatus" Style="{StaticResource Note}" Margin="0,-4,0,10" Foreground="{DynamicResource Ink}"
+                                   Visibility="Collapsed"/>
                         <CheckBox x:Name="AutostartBox" Content="Start with Windows" Click="Option_Click"/>
                     </StackPanel>
                 </Border>

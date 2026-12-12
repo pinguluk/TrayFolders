@@ -41,6 +41,19 @@ folder icon background made from a colour of your own has to be chosen again. Th
 A `settings.json` that is damaged is never overwritten either: see
 [Your data](guide.md#your-data-and-removing-the-app) in the guide.
 
+## Icons stayed hidden after the app was killed
+
+Exit puts the grouped icons back. A copy of the app that is killed, crashes or loses power cannot, so its
+icons stay hidden, and Windows' `^` arrow stays off if the app had switched it off. The app writes down
+which icons it hides before it hides them, so none of them is forgotten.
+
+- Start the app again. Its window says once that the last run did not close properly, and your folders work
+  as before.
+- To have everything back in the tray instead, press **Put all icons back now** on the Settings page, or run
+  `TrayFolders.exe --restore`.
+- Without the app: Settings → Personalization → Taskbar → Other system tray icons. Switch the icons on
+  there, and **Hidden icon menu** for the arrow.
+
 ## Troubleshooting log
 
 Create an empty file named `TrayFolders.debug` next to the exe and restart the app. It then writes what it

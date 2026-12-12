@@ -17,8 +17,23 @@ a grouped icon is moved into the `^` hidden-icons area, where the app still reac
 - Leaving the app (Exit in a folder icon's menu) puts them back as well, and the next start hides them
   again. Windows keeps its own list of where each tray icon sits (`UIOrderList` in the same registry key),
   and hiding does not change that list, so an icon returns to the place it had.
-- If the app is ended some other way (killed, or Windows shuts down while it starts with Windows), nothing is
-  lost: the grouped icons are simply in `^`, and `TrayFolders.exe --restore` puts them back.
+- When Windows shuts down or you sign out and the app starts with Windows, the icons are left hidden on
+  purpose: the app is back before anyone looks at the tray.
+- If the app is ended some other way (killed, a crash, the power goes), nothing puts the icons back. They
+  stay in `^`, and out of reach if the app had switched the `^` arrow off, until the app runs again or
+  they are switched on by hand. Two things make that recoverable:
+  - The list of icons the app hid is written to `settings.json` before the first switch is flipped, so a
+    kill half-way through leaves no hidden icon unrecorded. If the list cannot be saved, the icons are not
+    hidden.
+  - The settings carry a mark (`CleanExit`) that is off while the app runs and on after Exit or the end of
+    the Windows session. A start that finds it off logs it, and the window says once that the icons stayed
+    hidden.
+- To put everything back: **Put all icons back now** on the Settings page, or `TrayFolders.exe --restore`
+  (it also works with no folder icon in the tray). Both set every icon on the list to show again, untick
+  "Hide grouped icons" so that they stay, and switch the `^` arrow on if the app had it off. `--restore`
+  also undoes a hidden-icons menu that was left invisible by a kill in the middle of a click, as every
+  normal start does. By hand: Settings → Personalization → Taskbar → Other system tray icons, where
+  **Hidden icon menu** is the arrow.
 - If the tray still looks wrong a few seconds after a change, the manager shows a yellow banner with a
   **Restart Explorer…** button. That has not been needed since the app is started the normal way.
 
