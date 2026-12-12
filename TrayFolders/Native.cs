@@ -8,6 +8,9 @@ internal static class Native
 {
     // ---- messages / constants -------------------------------------------------
     public const int WM_NULL = 0x0000;
+    public const int WM_SETTINGCHANGE = 0x001A;
+    public const int WM_DISPLAYCHANGE = 0x007E;
+    public const int WM_DPICHANGED = 0x02E0;
     public const int WM_CONTEXTMENU = 0x007B;
     public const int WM_COMMAND = 0x0111;
     public const int WM_MOUSEMOVE = 0x0200;
@@ -37,6 +40,7 @@ internal static class Native
 
     public const int VK_LBUTTON = 0x01, VK_RBUTTON = 0x02, VK_MBUTTON = 0x04, VK_APPS = 0x5D, VK_ESCAPE = 0x1B;
     public const int SM_CXSMICON = 49;
+    public const int SPI_SETNONCLIENTMETRICS = 0x002A, SPI_SETICONMETRICS = 0x002E, SPI_SETWORKAREA = 0x002F;
 
     public const uint MF_STRING = 0x0, MF_SEPARATOR = 0x800, MF_GRAYED = 0x1, MF_CHECKED = 0x8;
     public const uint TPM_RIGHTBUTTON = 0x2, TPM_RETURNCMD = 0x100, TPM_NONOTIFY = 0x80, TPM_BOTTOMALIGN = 0x20;

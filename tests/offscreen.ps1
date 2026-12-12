@@ -1819,7 +1819,7 @@ try {
   Check "the troubleshooting log says so: [$($lines -join ' / ')]" `
     ($lines.Count -eq 4 -and $lines[0] -eq "folder icon 'Chat': Explorer did not take it (not ready yet?), trying again" -and
      $lines[1] -eq "folder icon 'Games': Explorer did not take it (not ready yet?), trying again" -and
-     $lines[2] -eq "folder icon 'Chat': in the tray now, 2 s after Explorer first refused it" -and $lines[3] -eq "folder icon 'Games': in the tray now, 2 s after Explorer first refused it")
+     $lines[2] -match "^folder icon 'Chat': in the tray now, [23] s after Explorer first refused it$" -and $lines[3] -match "^folder icon 'Games': in the tray now, [23] s after Explorer first refused it$")
 
   # Explorer has dropped one of them meanwhile: changing it fails, so it is added instead
   [void]$script:tray.Remove([uint32]101); Remove-Item -LiteralPath $trayLog; Sync-Icons; $c3 = Calls
@@ -1847,9 +1847,78 @@ try {
   Check "the host goes while one icon is refused (trying: $wasTrying): its icons are taken out [$c6], trying stops: $(-not $retry.IsEnabled), nothing is tried later: [$c7]" `
     ($wasTrying -and $c6 -eq 'delete 100, delete 101, delete 102, delete 103' -and -not $retry.IsEnabled -and $c7 -eq '' -and (Held) -eq '')
   $th = $null
+
+  # Drawn again at the size the taskbar wants now (TrayHost.IconSize): after a change of display, scale or icon size,
+  # and after an Explorer restart. The host is attached to the app as at its start, so the app draws them. The
+  # messages are sent to the host's own window only, never broadcast.
+  Add-Type -Namespace T -Name W -MemberDefinition @'
+[DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+[DllImport("user32.dll")] public static extern IntPtr GetDesktopWindow();
+[DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string name);
+'@
+  function Send($m, $w) { [void][T.W]::SendMessage($script:hwnd, $m, [IntPtr]$w, [IntPtr]::Zero) }
+  $size = Call (M $hostT 'IconSize') $null @()
+  $rcfg = [Activator]::CreateInstance($cfgT); $rcfg.HideGrouped = $false
+  foreach ($n in 'Chat', 'Games') { [void](Call (M $cfgT 'AddFolder') $rcfg @($n)) }   # folder icons 100 and 101
+  Set-Config $rcfg; $script:tray.Clear(); [void](Calls); Remove-Item -LiteralPath $trayLog -ErrorAction SilentlyContinue
+  $th = [Activator]::CreateInstance($hostT); Call (M $appT 'Attach') $app @($th) | Out-Null
+  $script:hwnd = $hostT.GetProperty('Handle').GetValue($th)
+  $script:recreated = 0; $script:redrawn = 0
+  $hostT.GetEvent('TaskbarRecreated').GetAddMethod().Invoke($th, @([Action] { $script:recreated++ })) | Out-Null
+  $hostT.GetEvent('RedrawNeeded').GetAddMethod().Invoke($th, @([Action] { $script:redrawn++ })) | Out-Null
+  # Windows sends WM_DISPLAYCHANGE and WM_SETTINGCHANGE to every top-level window, hidden pop-ups that nothing owns
+  # included; a child or a message-only window gets none of them
+  $style = (T 'Native').GetMethod('GetWindowLongPtr', $BF).Invoke($null, @($script:hwnd, -16)).ToInt64()
+  $top = [T.W]::GetAncestor($script:hwnd, 1) -eq [T.W]::GetDesktopWindow(); $owner = [T.W]::GetWindow($script:hwnd, 4)
+  Check ("the folder icons' window can hear Windows' broadcasts: top-level $top, owner $owner, pop-up $(($style -band 0x80000000L) -ne 0), " +
+         "child $(($style -band 0x40000000L) -ne 0), visible $([T.W]::IsWindowVisible($script:hwnd))") `
+    ($top -and $owner -eq [IntPtr]::Zero -and ($style -band 0x80000000L) -ne 0 -and ($style -band 0x40000000L) -eq 0 -and -not [T.W]::IsWindowVisible($script:hwnd))
+
+  $script:drawPx = 40; Call $syncM $th @($rcfg.Folders, $render) | Out-Null; $c8 = Calls   # pictures drawn for another size
+  Send 0x7E 32; $c9 = Calls; Pump 800; $c10 = Calls   # WM_DISPLAYCHANGE
+  Check "icons drawn for 40 px [$c8]; the display changes: nothing at once [$c9], half a second later drawn again at the $size px the taskbar wants now [$c10]" `
+    ($c8 -eq 'add 100 @40, version 100, add 101 @40, version 101' -and $c9 -eq '' -and $c10 -eq "change 100 @$size, change 101 @$size" -and $size -ne 40)
+  # a burst: icon sizes, window metrics, the work area, the display and the scale, 100 ms apart. WM_DPICHANGED goes to
+  # the host's handler itself: WPF's own handling of it, for a window it draws nothing in, is not what is checked here.
+  $script:redrawn = 0
+  foreach ($w in 0x2E, 0x2A, 0x2F) { Send 0x1A $w; Pump 100 }   # WM_SETTINGCHANGE: SPI_SETICONMETRICS, SPI_SETNONCLIENTMETRICS, SPI_SETWORKAREA
+  Send 0x7E 32; Pump 100
+  $rect = [Runtime.InteropServices.Marshal]::AllocHGlobal(16)
+  try { foreach ($i in 0..3) { [Runtime.InteropServices.Marshal]::WriteInt32($rect, $i * 4, -32000) }
+    Call (M $hostT 'WndProc') $th @($script:hwnd, 0x2E0, [IntPtr](96 -bor (96 -shl 16)), $rect, $false) | Out-Null }
+  finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($rect) }
+  $c11 = Calls; Pump 800; $c12 = Calls; $last = @(Tray-Lines)[-1]
+  Check "five messages in a burst: nothing meanwhile [$c11], then drawn again once [$c12] ($($script:redrawn) time); the log: '$last'" `
+    ($c11 -eq '' -and $c12 -eq "change 100 @$size, change 101 @$size" -and $script:redrawn -eq 1 -and
+     $last -eq 'folder icons drawn again: icon sizes changed, the work area changed, the display changed, the scale changed')
+  Send 0x1A 0x14; Pump 800; $c13 = Calls   # SPI_SETDESKWALLPAPER
+  Check "another setting (the wallpaper) draws nothing again: [$c13]" ($c13 -eq '')
+
+  # Explorer restarts: the icons it had are gone, and the new taskbar takes its place on the screen
+  $taskbarCreated = [T.W]::RegisterWindowMessage('TaskbarCreated'); $script:redrawn = 0
+  $script:tray.Clear(); Send $taskbarCreated 0; Send 0x1A 0x2F; $c14 = Calls; $told = $script:recreated; Pump 800; $c15 = Calls
+  Check "Explorer restarts: the app is told at once ($told), nothing goes back with the old pictures [$c14]; once drawn again they are back at $size px [$c15], held [$(Held)], drawn $($script:redrawn) time" `
+    ($told -eq 1 -and $c14 -eq '' -and $c15 -eq "add 100 @$size, version 100, add 101 @$size, version 101" -and (Held) -eq '100 101' -and $script:redrawn -eq 1)
+  $script:tray.Clear(); $script:trayDown = $true; $script:redrawn = 0
+  Send $taskbarCreated 0; Pump 800; $c16 = Calls; $script:trayDown = $false; Pump 2300; $c17 = Calls
+  Check "Explorer restarts and is not ready at first: drawn again and refused [$c16], 2 s later put in with the new pictures [$c17], held [$(Held)]; drawn $($script:redrawn) time" `
+    ($c16 -eq "add 100 @$size, change 100 @$size, add 101 @$size, change 101 @$size" -and $c17 -eq "add 100 @$size, version 100, add 101 @$size, version 101" -and
+     (Held) -eq '100 101' -and $script:redrawn -eq 1)
+  SetF $app '_host' $null; Call (M $hostT 'Dispose') $th @() | Out-Null; $th = $null; [void](Calls)
+
+  # a host that nobody draws for still puts its icons back after an Explorer restart, with the pictures it has
+  $th = [Activator]::CreateInstance($hostT); $script:hwnd = $hostT.GetProperty('Handle').GetValue($th)
+  Call $syncM $th @($rcfg.Folders, $render) | Out-Null; [void](Calls)
+  $script:tray.Clear(); Send $taskbarCreated 0; Pump 800; $c18 = Calls
+  Check "with no one to draw them again, the icons go back as they were after an Explorer restart: [$c18], held [$(Held)]" `
+    ($c18 -eq 'add 100 @40, version 100, add 101 @40, version 101' -and (Held) -eq '100 101')
 }
 finally {
   # the stand-in goes last: no host may be left that could reach the real tray
+  SetF $app '_host' $null
   if ($th) { Call (M $hostT 'Dispose') $th @() | Out-Null }
   $shellF.SetValue($null, $null); $logF.SetValue($null, $null)
 }

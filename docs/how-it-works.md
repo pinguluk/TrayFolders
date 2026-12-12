@@ -147,7 +147,11 @@ fallback.
   and the copy is used.
 - `TrayHost.cs`: the folder icons in the tray. It keeps track of which ones Explorer really took. One that
   Explorer refuses (it is not ready at sign-in, or it is restarting) is tried again every 2 s for two
-  minutes, then every 30 s; one that Explorer no longer has when its picture changes is added again.
+  minutes, then every 30 s; one that Explorer no longer has when its picture changes is added again. After
+  an Explorer restart, and when the display, its scale or the size of small icons changes, the icons are
+  drawn again at the size the taskbar wants then. Such messages come in bursts: the icons are drawn once,
+  half a second after the last. A new scale on the taskbar's monitor is noticed by its new work area, since
+  the app's hidden window gets Windows' scale message only for the monitor it counts as on.
 - `TrayHost.cs`, `FlyoutWindow`, `ManagerWindow`, `App`: the folder icons and the UI. While a flyout is open it
   receives raw mouse input (button presses only are looked at) so that a click anywhere else closes it; this
   is switched off again when the flyout closes. After a right click it watches for the clicked app's menu.

@@ -109,6 +109,9 @@ version starts with 0, anything may still change.
   restarts, is put in the tray a moment later: it is tried again every 2 seconds for two minutes, then every
   30 seconds. Before, it stayed away until Explorer's next restart. A folder icon that Explorer dropped is
   added again the next time it changes. The troubleshooting log notes both
+- After an Explorer restart, and when the display, its scale or the size of small icons changes, the folder
+  icons are drawn again at the size the taskbar wants now. Before, they kept the size they were drawn at and
+  looked blurred, too small or too big
 - The README and "How it works" said that the app changes nothing in Windows and that nothing is lost after
   a kill. They now list what is changed and the ways back, the one by hand included
 

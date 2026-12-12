@@ -114,14 +114,7 @@ public partial class App : Application
         _leaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _leaveTimer.Tick += (_, _) => CheckLeftIcon();
 
-        _host = new TrayHost();
-        _host.Event += OnTrayEvent;
-        _host.TaskbarRecreated += () =>
-        {
-            _entries = null;
-            _flyout?.CloseFlyout();
-            _manager?.Reload();
-        };
+        Attach(new TrayHost());
         SyncTray();
         StartListening();
         LearnChannels();
@@ -616,6 +609,21 @@ public partial class App : Application
             TrayFolders.Log.Write($"tray icons: {pass.Hidden} hidden, {pass.Back} set to show in the tray again" +
                                   (refused != null ? "; " + refused : "") +
                                   (unrecorded > 0 ? $"; {unrecorded} left showing, because the list of hidden icons could not be saved: {AppConfig.SaveError}" : ""));
+    }
+
+    /// <summary>The folder icons' host and what the app does with what it reports. (The off-screen tests attach their own.)</summary>
+    internal void Attach(TrayHost host)
+    {
+        _host = host;
+        _host.Event += OnTrayEvent;
+        _host.TaskbarRecreated += () =>
+        {
+            _entries = null;
+            _flyout?.CloseFlyout();
+            _manager?.Reload();
+        };
+        // Explorer restarted, or the display, its scale or the icon size changed: drawn again at the size wanted now
+        _host.RedrawNeeded += SyncTray;
     }
 
     internal void SyncTray()

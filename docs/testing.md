@@ -4,7 +4,7 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 242 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 249 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
@@ -28,7 +28,9 @@ buttons and boxes the way a click would, and compares what comes out. It reports
 - **M** a second start, also while the first copy is still starting
 - **N** the folder icons in the tray, with a stand-in for Explorer that holds no real icon: an icon Explorer
   refuses is tried again (every 2 s, after two minutes every 30 s) until it is in, one Explorer dropped is
-  added again, and leaving the app stops the tries
+  added again, and leaving the app stops the tries. The icons are drawn again at the taskbar's size after an
+  Explorer restart and after a change of display, scale or icon size, once for a burst of such messages
+  (sent to the app's own window only, never broadcast)
 
 Build first, then run it from the repository's folder:
 

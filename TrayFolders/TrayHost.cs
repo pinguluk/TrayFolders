@@ -12,6 +12,8 @@ internal sealed class TrayHost : IDisposable
     private const int CallbackMessage = Native.WM_APP + 17;
     /// <summary>The longest tooltip a folder icon gets: its name is cut there, and that is the name the tray shows.</summary>
     internal const int TipMax = 120;
+    /// <summary>Screen and settings messages come in bursts: the folder icons are drawn again this long after the last.</summary>
+    private const int RedrawDelayMs = 500;
     private readonly HwndSource _source;
     private readonly uint _taskbarCreated;
     private readonly Dictionary<uint, Folder> _folders = new();
@@ -19,7 +21,8 @@ internal sealed class TrayHost : IDisposable
     private readonly HashSet<uint> _inTray = new();               // the folder icons Explorer took and still has
     private readonly Dictionary<uint, long> _missing = new();     // the ones it refused, since when
     private readonly HashSet<uint> _promotionChecked = new();
-    private readonly DispatcherTimer _retry;
+    private readonly DispatcherTimer _retry, _redraw;
+    private readonly List<string> _redrawWhy = new();
     private bool _disposed;
 
     /// <summary>
@@ -31,6 +34,12 @@ internal sealed class TrayHost : IDisposable
 
     public event Action<Folder, TrayEvent>? Event;
     public event Action? TaskbarRecreated;
+    /// <summary>
+    /// The folder icons have to be drawn again, at the size <see cref="IconSize"/> gives now, and handed over with
+    /// <see cref="Sync"/>: Explorer restarted (the icons it had are gone, and the new taskbar may have another
+    /// scale), or the display, its scale or the size of small icons changed.
+    /// </summary>
+    public event Action? RedrawNeeded;
     public IntPtr Handle => _source.Handle;
 
     /// <summary>Show Windows' normal tooltip (the folder name). Off when hovering opens the folder instead.</summary>
@@ -40,7 +49,8 @@ internal sealed class TrayHost : IDisposable
 
     public TrayHost()
     {
-        // A real (hidden) top-level window: message-only windows never receive the "TaskbarCreated" broadcast.
+        // A real (hidden) top-level window: message-only windows never receive Windows' broadcasts ("TaskbarCreated",
+        // and the changes of display and settings the folder icons are drawn again for).
         var p = new HwndSourceParameters("TrayFoldersHost")
         {
             Width = 0, Height = 0, PositionX = -32000, PositionY = -32000,
@@ -52,6 +62,8 @@ internal sealed class TrayHost : IDisposable
         _taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
         _retry = new DispatcherTimer { Interval = RetryDelay(0) };
         _retry.Tick += (_, _) => Retry();
+        _redraw = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(RedrawDelayMs) };
+        _redraw.Tick += (_, _) => Redraw();
     }
 
     /// <summary>Icon size Explorer wants for the tray on the taskbar's monitor.</summary>
@@ -146,7 +158,7 @@ internal sealed class TrayHost : IDisposable
         Notify(Native.NIM_SETVERSION, ref v);
         _inTray.Add(uid);
         if (_missing.Remove(uid, out long since) && Log.On)
-            Log.Write($"folder icon '{Name(uid)}': in the tray now, {(Environment.TickCount64 - since) / 1000} s after Explorer first refused it");
+            Log.Write($"folder icon '{Name(uid)}': in the tray now, {(Environment.TickCount64 - since + 500) / 1000} s after Explorer first refused it");
         if (_promotionChecked.Add(uid)) EnsurePromoted(uid);
         return true;
     }
@@ -170,6 +182,29 @@ internal sealed class TrayHost : IDisposable
             return;
         }
         _retry.Interval = RetryDelay(Environment.TickCount64 - _missing.Values.Min());
+    }
+
+    /// <summary>Draw the folder icons again in a moment; more reasons that come meanwhile make it the same redraw.</summary>
+    private void RedrawSoon(string why)
+    {
+        if (_disposed) return;
+        if (!_redrawWhy.Contains(why)) _redrawWhy.Add(why);
+        _redraw.Stop();
+        _redraw.Start();
+    }
+
+    private void Redraw()
+    {
+        _redraw.Stop();
+        if (_disposed) return;
+        if (Log.On) Log.Write($"folder icons drawn again: {string.Join(", ", _redrawWhy)}");
+        _redrawWhy.Clear();
+        // the app draws them and hands them over (Sync): what is not in the tray is added there
+        RedrawNeeded?.Invoke();
+        // Nobody drew them: after an Explorer restart they still have to go back, with the pictures there are.
+        // The ones Explorer refused are already being tried again (Retry).
+        foreach (uint uid in _folders.Keys.Where(k => !_inTray.Contains(k) && !_missing.ContainsKey(k)).ToList())
+            Put(uid);
     }
 
     private void Remove(uint uid)
@@ -256,11 +291,25 @@ internal sealed class TrayHost : IDisposable
         }
         else if (_taskbarCreated != 0 && msg == (int)_taskbarCreated)
         {
-            // Explorer restarted: every icon is gone, put ours back.
+            // Explorer restarted: every icon is gone. Ours go back once they are drawn again, at the size the new
+            // taskbar wants (an old picture was drawn for the old one). The restart brings a burst of settings
+            // messages along (the new taskbar takes its place on the screen), and that is the same redraw.
             _inTray.Clear();
-            foreach (uint uid in _folders.Keys.ToList()) Put(uid);
+            RedrawSoon("Explorer restarted");
             TaskbarRecreated?.Invoke();
         }
+        // This window is a hidden top-level window that nothing owns, so Windows' broadcasts of these reach it.
+        else if (msg == Native.WM_DISPLAYCHANGE) RedrawSoon("the display changed");
+        else if (msg == Native.WM_DPICHANGED) RedrawSoon("the scale changed");
+        else if (msg == Native.WM_SETTINGCHANGE &&
+                 wParam.ToInt64() is Native.SPI_SETICONMETRICS or Native.SPI_SETNONCLIENTMETRICS)
+            RedrawSoon("icon sizes changed");
+        // WM_DPICHANGED comes only when the monitor this window counts as on (the one nearest to its place far
+        // outside the screen) gets another scale, and that need not be the taskbar's. A new scale on the
+        // taskbar's monitor gives the taskbar another height in pixels, and so the screen's work area changes:
+        // that Windows tells every top-level window.
+        else if (msg == Native.WM_SETTINGCHANGE && wParam.ToInt64() == Native.SPI_SETWORKAREA)
+            RedrawSoon("the work area changed");
         return IntPtr.Zero;
     }
 
@@ -290,6 +339,7 @@ internal sealed class TrayHost : IDisposable
     {
         _disposed = true;
         _retry.Stop();
+        _redraw.Stop();
         foreach (uint uid in _folders.Keys.ToList()) Remove(uid);
         _source.RemoveHook(WndProc);
         _source.Dispose();
