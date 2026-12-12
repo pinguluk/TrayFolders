@@ -2264,6 +2264,15 @@ Check ("each of them has the ring as its focus mark ({0} without{1}), and none m
   ($script:ringless.Count -eq 0 -and $script:clickMarks.Count -eq 0)
 Check ("the ring, drawn as Windows draws it after a Tab on every control in view, stands out from what is there without it: {0} rings in 4 looks, {1} below 3 to 1; lowest {2:N2}: {3}" -f `
     $script:ringsMeasured, $script:ringFails, $script:ringWorst[0], $script:ringWorst[1]) ($script:ringFails -eq 0 -and $script:ringsMeasured -gt 200)
+# which theme, highlight colour and pop-up theme are in use is told to a screen reader too (the item's status), not
+# only drawn as a frame or a ring: exactly one of each
+function In-Use($panel) { @(Find-Buttons $win.FindName($panel) | ForEach-Object { $p = $peerT::CreatePeerForElement($_); if ("$($p.GetItemStatus())") { "$($p.GetName()) ($($p.GetItemStatus()))" } }) -join ', ' }
+$inUse1 = "$(In-Use 'ThemeChoices') | $(In-Use 'AccentChoices') | $(In-Use 'FlyThemeChoices')"
+$cfg.Theme = 'rose'; $cfg.ThemeColor = ''; $cfg.Accent = '#E0632B'; $cfg.FlyoutTheme = 'forest'; Call $apply $null @($cfg) | Out-Null; Call $look $win @() | Out-Null; Pump 300
+$inUse2 = "$(In-Use 'ThemeChoices') | $(In-Use 'AccentChoices') | $(In-Use 'FlyThemeChoices')"
+$cfg.Theme = 'custom'; $cfg.ThemeColor = '#808080'; $cfg.Accent = ''; $cfg.FlyoutTheme = ''; Call $apply $null @($cfg) | Out-Null; Call $look $win @() | Out-Null
+Check "a screen reader is told which theme, highlight colour and pop-up theme are in use: [$inUse1], after choosing others [$inUse2]" `
+  ($inUse1 -eq 'Your own (in use) | The theme''s own (in use) | Same as window (in use)' -and $inUse2 -eq 'Rose (in use) | Orange (in use) | Forest (in use)')
 $flyQ.Close(); foreach ($d in $iconDeco, $colorDeco) { [System.Windows.Window]::GetWindow($d).Close() }; $win.Close()
 
 # ---------- R. Windows' animation setting ----------
@@ -2298,7 +2307,7 @@ $flyR.Close(); $win.Close()
 # place of the app's name; finding the icon and Auto-group still go by the app's own name. The folders hold made-up
 # programs (their pictures are borrowed from real records, which are only read), and the settings go to the test
 # folder. The box is typed in by setting its text, and Enter, Esc and the presses are raised on the controls: no key
-# or click reaches Windows, and nothing takes the focus.
+# or click reaches Windows, and nothing takes the focus but in the last check of the window (Tab, see there).
 Put-Files $null $null
 $it = [Activator]::CreateInstance($itemT); $it.RegKey = 'k1'; $it.ExePath = 'C:\Apps\Example Chat\chat.exe'; $it.Title = 'Example Chat'
 $plain = [System.Text.Json.JsonSerializer]::Serialize($it, $itemT)
@@ -2415,6 +2424,17 @@ Check "the same icon added to 'Third' from the list, where its app now calls it 
   (@($cfg.AllItems | Where-Object RegKey -eq $s1.RegKey).Count -eq 1 -and $sC.Items.Contains($s1) -and $s1.Title -eq 'Example Chat 2' -and $s1.Name -eq 'My own name' -and
    $p1.Name.Text -eq 'My own name' -and $p1.Pencil.ToolTip -eq 'Rename. The app calls it: Example Chat 2' -and $sv.Count -eq 1 -and $sv[0].Folder -eq 'Third' -and $sv[0].Name -eq 'My own name')
 Render $win $win.ActualWidth 700 1.25 (Join-Path $OutDir 'window-own-name-moved.png')
+# Tab from the open box to the pencil saves the name and draws the cards anew: the keyboard stays on that pencil, so
+# the next Tab goes on from there. This check alone gives the window the keyboard (Focus(), as Tab does). The window
+# is far off the screen and this process is in the background, so Windows does not bring it to the front.
+$p3 = Parts $s3; Raise0 $p3.Pencil; $p3.Box.Text = 'Tabbed away'
+$inBox = $p3.Box.Focus(); [void]$p3.Pencil.Focus()
+$left = "box $($p3.Box.Visibility), name '$($s3.Name)'"
+Pump 1500
+$q3 = Parts $s3; $kb = [System.Windows.Input.Keyboard]::FocusedElement
+Check "Tab from the open name box (it had the keyboard: $inBox) to the pencil: $left, saved '$((Saved-Item $s3)[0].Name)'; the card drawn anew ($(-not [object]::ReferenceEquals($q3.Pencil, $p3.Pencil))) has the keyboard on its pencil: $([object]::ReferenceEquals($kb, $q3.Pencil)) (on: $(if ($kb) { "$($kb.GetType().Name) $($kb.Tag)" } else { 'nothing' }))" `
+  ($inBox -and $left -eq "box Collapsed, name 'Tabbed away'" -and (Saved-Item $s3)[0].Name -eq 'Tabbed away' -and
+   -not [object]::ReferenceEquals($q3.Pencil, $p3.Pencil) -and [object]::ReferenceEquals($kb, $q3.Pencil))
 $win.Close()
 
 # the pop-up: the name under the icon, at the top while the pointer is on it, its tooltip, and what a screen reader says

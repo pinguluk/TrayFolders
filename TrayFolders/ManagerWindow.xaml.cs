@@ -94,6 +94,8 @@ internal sealed class ThemeChoice
     public Brush Accent { get; init; } = Brushes.Transparent;
     /// <summary>The frame round the picture: the highlight colour for the theme in use.</summary>
     public Brush Ring { get; init; } = Brushes.Transparent;
+    /// <summary>What a screen reader says after the name: "in use" for the theme in use, as the frame shows it.</summary>
+    public string Status { get; init; } = "";
     /// <summary>Only on "Your own": the sign that a click opens the colour picker.</summary>
     public string Glyph { get; init; } = "";
     public Brush GlyphInk { get; init; } = Brushes.White;
@@ -106,6 +108,8 @@ internal sealed class AccentChoice
     public string Name { get; init; } = "";
     public Brush Fill { get; init; } = Brushes.Transparent;
     public Brush Ring { get; init; } = Brushes.Transparent;
+    /// <summary>What a screen reader says after the name: "in use" for the colour in use, as the ring shows it.</summary>
+    public string Status { get; init; } = "";
     public string Mark { get; init; } = "";
     public Brush MarkInk { get; init; } = Brushes.White;
 }
@@ -131,7 +135,6 @@ internal partial class ManagerWindow : Window
     private bool _cardsForce = true;      // a change made in this window: draw the cards anew at the next reload
     private bool _cardsPending;           // the cards are behind, held back while a name was typed
     private TextBox? _editingName;        // the folder name box that has the focus, or an icon's name box while it is open
-    private FolderItem? _refocus;         // a name typed with the keyboard was saved: its pencil gets the keyboard back
     private int _version;
     private readonly bool _loading = true;
     private Point _dragStart;
@@ -340,9 +343,9 @@ internal partial class ManagerWindow : Window
             _cardsSignature = cardsSignature;
             _cardsForce = _cardsPending = false;
             _editingName = null;
+            var keyboard = IsActive ? CardPlace(Keyboard.FocusedElement as DependencyObject) : null;
             FolderList.ItemsSource = cards;
-            if (_refocus is { } renamed) FocusPencil(renamed);
-            _refocus = null;
+            if (keyboard is { } place) KeyboardBack(place);   // it stays on the same control of the new card
         }
         else _cardsPending = cardsChanged;
         NoFoldersHint.Visibility = cfg.Folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -867,22 +870,52 @@ internal partial class ManagerWindow : Window
         }
         chip.Item.Name = name;
         if (shown != null) BindingOperations.GetBindingExpression(shown, TextBlock.TextProperty)?.UpdateTarget();
-        _refocus = keyboard ? chip.Item : null;
         // Not drawn anew by force: the name box of a folder that was clicked to get here keeps what is typed
-        // into it. The cards follow as soon as no name is typed.
+        // into it. The cards follow as soon as no name is typed, and the keyboard stays where it is (on the
+        // pencil after Enter, or wherever Tab took it).
         SaveAndShow();
     }
 
     /// <summary>
-    /// The cards were drawn anew after a name was saved with the keyboard: the keyboard goes to that icon's pencil
-    /// again, so that Tab goes on from there. Not if it went into a box meanwhile.
+    /// Where <paramref name="on"/> is in the folder cards: the folder or the icon whose control it is, and which of
+    /// its controls (see <see cref="ControlsOf"/>). Null when it is not on a card.
     /// </summary>
-    private void FocusPencil(FolderItem item)
+    private (object Of, int Index)? CardPlace(DependencyObject? on)
+    {
+        if (on is not Control control || !FolderList.IsAncestorOf(control) || OwnerOf(control) is not { } of) return null;
+        int index = ControlsOf(of).IndexOf(control);
+        return index < 0 ? null : (of, index);
+    }
+
+    /// <summary>The folder or the icon a control on a card belongs to; the cards are drawn anew, these stay.</summary>
+    private static object? OwnerOf(FrameworkElement el) => el.DataContext switch
+    {
+        Chip chip => chip.Item,
+        FolderCard card => card.Folder,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The controls of one folder's card (its name box, its buttons) or of one icon's chip, in their order. Only
+    /// those of the card itself: not the parts a control is drawn with, which are made only once it is shown.
+    /// </summary>
+    private List<Control> ControlsOf(object of) =>
+        FindAll<Control>(FolderList).Where(c => c.TemplatedParent is not Control && ReferenceEquals(OwnerOf(c), of)).ToList();
+
+    /// <summary>
+    /// The cards were drawn anew while the keyboard was on one of them: it goes to the same control of the new
+    /// card, so that Tab goes on from there. Not if it went on to another control meanwhile, or the window is
+    /// no longer in front.
+    /// </summary>
+    private void KeyboardBack((object Of, int Index) place)
     {
         _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
         {
-            if (!IsActive || Keyboard.FocusedElement is TextBox) return;
-            FindAll<Button>(FolderList).FirstOrDefault(b => Equals(b.Tag, "rename") && (b.DataContext as Chip)?.Item == item)?.Focus();
+            if (!IsActive) return;
+            // on the old card's control (gone now) or on none, it comes back; on any other, it was put there meanwhile
+            if (Keyboard.FocusedElement is DependencyObject now && now != this && PresentationSource.FromDependencyObject(now) != null) return;
+            var controls = ControlsOf(place.Of);
+            if (place.Index < controls.Count && controls[place.Index] is { IsVisible: true, IsEnabled: true } control) control.Focus();
         });
     }
 
@@ -1317,6 +1350,8 @@ internal partial class ManagerWindow : Window
     /// <summary>The key of the last highlight colour: not a colour, it opens the picker.</summary>
     private const string PickColor = "pick";
     private const string PickGlyph = "\uE790";
+    /// <summary>What a screen reader says of the theme card or the colour that is in use.</summary>
+    private const string InUse = "in use";
 
     private static Brush Opaque(Color c) => Frozen(Color.FromRgb(c.R, c.G, c.B));
 
@@ -1338,6 +1373,7 @@ internal partial class ManagerWindow : Window
             Ink = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.Transparent,
             Accent = look != null ? Frozen(Themes.OwnAccent(look)) : Brushes.Transparent,
             Ring = Themes.Brush(key == chosen ? "Accent" : "Edge"),
+            Status = key == chosen ? InUse : "",
             Glyph = key == Themes.Custom ? PickGlyph : "",
             GlyphInk = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.Black,   // black reads on every colour of the rainbow
         };
@@ -1360,18 +1396,21 @@ internal partial class ManagerWindow : Window
                 Hex = "", Name = "The theme's own", Fill = Frozen(own), Mark = "A",
                 MarkInk = Themes.InkOn(own) == Colors.White ? Brushes.White : Brushes.Black,
                 Ring = custom ? Brushes.Transparent : Themes.Brush("Ink"),
+                Status = custom ? "" : InUse,
             },
         };
         accents.AddRange(Themes.Accents.Select(a => new AccentChoice
         {
             Hex = a.Hex, Name = a.Name, Fill = Frozen(Themes.Parse(a.Hex)),
             Ring = custom && Themes.Parse(a.Hex) == now ? Themes.Brush("Ink") : Brushes.Transparent,
+            Status = custom && Themes.Parse(a.Hex) == now ? InUse : "",
         }));
         accents.Add(new AccentChoice
         {
             Hex = PickColor, Name = picked ? $"Your own colour ({Themes.Hex(now)}). Click to change it." : "A colour of your own: click to pick it",
             Fill = picked ? Frozen(now) : Rainbow, Mark = picked ? "" : "+", MarkInk = Brushes.Black,
             Ring = picked ? Themes.Brush("Ink") : Brushes.Transparent,
+            Status = picked ? InUse : "",
         });
         AccentChoices.ItemsSource = accents;
 
@@ -1393,6 +1432,7 @@ internal partial class ManagerWindow : Window
                 Panel = behind,
                 Ink = colour == null ? Brushes.Transparent : iconInk,
                 Ring = Themes.Brush(key == flyKey ? "Accent" : "Edge"),
+                Status = key == flyKey ? InUse : "",
                 Glyph = key == Themes.Custom ? PickGlyph : "",
                 GlyphInk = colour is Color on && Themes.InkOn(Color.FromRgb(on.R, on.G, on.B)) == Colors.White ? Brushes.White : Brushes.Black,
             };

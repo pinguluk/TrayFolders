@@ -62,10 +62,12 @@ version starts with 0, anything may still change.
 - A ring in the highlight colour shows which control the keyboard is on, after Tab or the arrow keys (not
   after a click). It stands out at least 3 to 1 from what is around it in every theme. The icon picker and
   the colour picker, opened with the keyboard, take the keyboard with them; Tab goes round inside them and
-  Esc closes them
+  Esc closes them. When a change draws the folder cards anew, the keyboard stays on the control it was on,
+  also after Tab out of an icon's name box
 - A screen reader can say the name of every control in the window, also of those that show only a symbol or
   a colour (the eyes, ✕ on a chip, a folder's icon, the theme and highlight colours, the symbols in the icon
-  picker), and of each icon in a folder's pop-up. Lists of choices are no longer stops of their own for Tab
+  picker), and of each icon in a folder's pop-up. It is told which theme, highlight colour and pop-up theme
+  are in use. Lists of choices are no longer stops of their own for Tab
 - For contributors: `tests/offscreen.ps1` checks the windows, the themes, the settings file and more against
   the built app without showing anything on screen, and ends with a count and an exit code;
   `tools/make-screenshots.ps1` draws the pictures in `docs/images`; `pwsh tools/check-categories.ps1` checks

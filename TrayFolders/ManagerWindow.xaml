@@ -759,7 +759,7 @@
                                 <DataTemplate>
                                     <!-- a small picture of the theme: window, a panel in it, a line of text, its accent -->
                                     <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="Theme_Click" ToolTip="{Binding Tip}"
-                                            AutomationProperties.Name="{Binding Name}">
+                                            AutomationProperties.Name="{Binding Name}" AutomationProperties.ItemStatus="{Binding Status}">
                                         <StackPanel Width="84">
                                             <Border Height="50" CornerRadius="7" Background="{Binding Ring}" Padding="2">
                                                 <Border CornerRadius="5" Background="{Binding Window}">
@@ -794,7 +794,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Button Style="{StaticResource Choice}" Padding="3" Margin="0,0,2,0" Click="Accent_Click" ToolTip="{Binding Name}"
-                                                AutomationProperties.Name="{Binding Name}">
+                                                AutomationProperties.Name="{Binding Name}" AutomationProperties.ItemStatus="{Binding Status}">
                                             <Grid Width="24" Height="24">
                                                 <Ellipse Stroke="{Binding Ring}" StrokeThickness="2"/>
                                                 <Ellipse Margin="4" Fill="{Binding Fill}"/>
@@ -825,7 +825,7 @@
                                 <DataTemplate>
                                     <!-- a small picture of the pop-up in that theme: its colour, three icons on what is behind them -->
                                     <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="FlyTheme_Click" ToolTip="{Binding Tip}"
-                                            AutomationProperties.Name="{Binding Name}">
+                                            AutomationProperties.Name="{Binding Name}" AutomationProperties.ItemStatus="{Binding Status}">
                                         <StackPanel Width="84">
                                             <Border Height="50" CornerRadius="7" Background="{Binding Ring}" Padding="2">
                                                 <Border CornerRadius="5" Background="{Binding Window}">

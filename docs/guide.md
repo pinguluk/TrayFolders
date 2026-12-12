@@ -193,13 +193,14 @@ colour is drawn a little darker or lighter where text or a sign is drawn in it.
 Tab goes from control to control in the window, and a ring in the highlight colour shows which one the
 keyboard is on. The ring shows after Tab or the arrow keys, not after a click. Enter or Space presses what
 the ring is on. The icon picker and the colour picker, opened with the keyboard, take the keyboard with them:
-Tab goes round inside the picker, and Esc closes it.
+Tab goes round inside the picker, and Esc closes it. When a change draws the folder cards anew (a name saved
+with Tab, an eye pressed), the keyboard stays on the control it was on.
 
 A screen reader says the name of every control, also of those that show only a symbol or a colour: the eyes,
 the pencil and ✕ on a chip, a folder's icon, the theme and highlight colours, the symbols in the icon picker,
 and each icon in a folder's pop-up (by your name for it or else its app's name; with a name of your own, the
-app's name follows as the icon's help text). The pop-up itself never takes the keyboard, so that typing
-elsewhere is not interrupted.
+app's name follows as the icon's help text). The theme, highlight colour and pop-up theme in use are said to
+be "in use". The pop-up itself never takes the keyboard, so that typing elsewhere is not interrupted.
 
 ## Messages in the window
 
