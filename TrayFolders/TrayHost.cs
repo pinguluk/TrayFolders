@@ -9,6 +9,8 @@ internal enum TrayEvent { Hover, HoverEnd, Click, ContextMenu }
 internal sealed class TrayHost : IDisposable
 {
     private const int CallbackMessage = Native.WM_APP + 17;
+    /// <summary>The longest tooltip a folder icon gets: its name is cut there, and that is the name the tray shows.</summary>
+    internal const int TipMax = 120;
     private readonly HwndSource _source;
     private readonly uint _taskbarCreated;
     private readonly Dictionary<uint, Folder> _folders = new();
@@ -63,7 +65,7 @@ internal sealed class TrayHost : IDisposable
             data.uFlags = Flags;
             data.uCallbackMessage = CallbackMessage;
             data.hIcon = icon;
-            data.szTip = Trim(f.Name, 120);
+            data.szTip = Trim(f.Name, TipMax);
             if (exists)
                 Native.Shell_NotifyIcon(Native.NIM_MODIFY, ref data);
             else
@@ -112,7 +114,7 @@ internal sealed class TrayHost : IDisposable
         data.uFlags = Flags;
         data.uCallbackMessage = CallbackMessage;
         data.hIcon = _icons.TryGetValue(uid, out IntPtr icon) ? icon : IntPtr.Zero;
-        data.szTip = Trim(f.Name, 120);
+        data.szTip = Trim(f.Name, TipMax);
         AddIcon(ref data);
     }
 

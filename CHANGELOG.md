@@ -58,6 +58,10 @@ version starts with 0, anything may still change.
 - **Exit Tray Folders** is also a button at the top right of the app's window, so the app can be stopped
   when no folder icon is in the tray. With no folder at all, closing the window closes the app instead of
   leaving it running unseen; with every folder hidden it keeps running, and the window says how to stop it
+- The yellow banner no longer counts a folder you hid as an icon still inside the `^` area, so it no longer
+  stays up for good once a folder is hidden; a folder with a very long name is found in the tray too. It
+  now suggests dragging the icons first and restarting Explorer second, or only the restart when Windows'
+  `^` arrow is off
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

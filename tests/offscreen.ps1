@@ -452,6 +452,22 @@ Check "a drag started with the button up ends at once and leaves nothing: draggi
 Call $end $fly @($false) | Out-Null
 $fly.Close()
 
+# the yellow banner: which folder icons count as still inside the ^ area, and what it says (no window needed)
+$behindM = M $mgrT 'FoldersBehindArrow'; $bannerM = M $mgrT 'BannerMessage'
+$bcfg = [Activator]::CreateInstance($cfgT)
+foreach ($n in 'Shown', 'Behind', 'Hidden') { [void](Call (M $cfgT 'AddFolder') $bcfg @($n)) }; $bcfg.Folders[2].Hidden = $true
+$visible = [System.Collections.Generic.HashSet[string]]::new([string[]]@('Shown'))
+$n1 = Call $behindM $null @($bcfg.Folders, $visible); [void]$visible.Add('Behind'); $n2 = Call $behindM $null @($bcfg.Folders, $visible)
+Check "folder icons still inside the ^ area, with Shown in the tray: $n1; with Behind there too: $n2 (the folder the user hid has no icon on purpose and is not counted)" ($n1 -eq 1 -and $n2 -eq 0)
+$long = [Activator]::CreateInstance($cfgT); [void](Call (M $cfgT 'AddFolder') $long @('x' * 130))
+$n3 = Call $behindM $null @($long.Folders, [System.Collections.Generic.HashSet[string]]::new([string[]]@('x' * 120)))
+Check "a folder named with 130 letters, seen in the tray by the first 120 (where its icon's tooltip is cut): counted $n3" ($n3 -eq 0)
+$m1 = Call $bannerM $null @(1, 0, $false); $m2 = Call $bannerM $null @(0, 2, $true); $m3 = Call $bannerM $null @(2, 1, $false)
+Check "the banner, ^ arrow showing: '$m1'" ($m1 -like '1 folder icon is still inside the ^ hidden-icons area. *' -and $m1.IndexOf('drag') -ge 0 -and $m1.IndexOf('drag') -lt $m1.IndexOf('restarting Explorer'))
+Check "the banner, ^ arrow off: '$m2'; both kinds at once: '$m3'" `
+  ($m2 -like '2 grouped icons are still showing in the tray. *' -and $m2 -like '*cannot be dragged*' -and $m2 -notlike '*You can drag*' -and
+   $m3 -like '2 folder icons are still inside the ^ hidden-icons area and 1 grouped icon is still showing in the tray. *')
+
 # ---------- F. the window: both pages in several themes ----------
 "== F. window"
 $cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false

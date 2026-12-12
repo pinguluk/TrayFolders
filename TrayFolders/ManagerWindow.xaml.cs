@@ -386,7 +386,7 @@ internal partial class ManagerWindow : Window
         catch { return; }
         if (ver != _version) return;
 
-        int foldersHidden = cfg.Folders.Count(f => !visibleNames.Contains(f.Name));
+        int foldersHidden = FoldersBehindArrow(cfg.Folders, visibleNames);
         // icons that show because Windows refused to hide them are the other strip's to explain: no restart helps.
         // Security software shows on purpose: the folder's card says so.
         int itemsShowing = cfg.HideGrouped && App.TrayProblem == null
@@ -399,17 +399,36 @@ internal partial class ManagerWindow : Window
             Banner.Visibility = Visibility.Collapsed;
             return;
         }
+        BannerText.Text = BannerMessage(foldersHidden, itemsShowing, TrayChevron.IsHidden);
+        Banner.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>
+    /// The folders whose icon should be in the tray and is not among the names the tray shows. A folder the user
+    /// hid has no icon on purpose. The tray shows a name cut where the folder icon's tooltip is cut.
+    /// </summary>
+    internal static int FoldersBehindArrow(IEnumerable<Folder> folders, ICollection<string> visibleNames) =>
+        folders.Count(f => !f.Hidden && !visibleNames.Contains(f.Name.Length <= TrayHost.TipMax ? f.Name : f.Name[..TrayHost.TipMax]));
+
+    /// <summary>
+    /// What the yellow banner says. Dragging the icons is the gentle way and comes first; restarting Explorer
+    /// is offered after it. With Windows' ^ arrow off there is nowhere to drag them, so only the restart helps.
+    /// </summary>
+    internal static string BannerMessage(int foldersBehind, int itemsShowing, bool arrowOff)
+    {
         var parts = new List<string>();
-        if (foldersHidden > 0)
-            parts.Add(foldersHidden == 1 ? "1 folder icon is still inside the ^ hidden-icons area"
-                                         : $"{foldersHidden} folder icons are still inside the ^ hidden-icons area");
+        if (foldersBehind > 0)
+            parts.Add(foldersBehind == 1 ? "1 folder icon is still inside the ^ hidden-icons area"
+                                         : $"{foldersBehind} folder icons are still inside the ^ hidden-icons area");
         if (itemsShowing > 0)
             parts.Add(itemsShowing == 1 ? "1 grouped icon is still showing in the tray"
                                         : $"{itemsShowing} grouped icons are still showing in the tray");
-        BannerText.Text = string.Join(" and ", parts) +
-                          ". Windows has not applied the change by itself: restart Explorer (or sign out / reboot) " +
-                          "to apply it. You can also drag icons in or out of the ^ area yourself.";
-        Banner.Visibility = Visibility.Visible;
+        return string.Join(" and ", parts) +
+               (arrowOff
+                   ? ". Windows has not applied the change by itself, and with its ^ arrow off the icons cannot be dragged there: " +
+                     "restart Explorer (the button here), or sign out and in again."
+                   : ". Windows has not applied the change by itself. You can drag icons in or out of the ^ area yourself; " +
+                     "restarting Explorer (the button here) or signing out and in again applies it too.");
     }
 
     private void Changed()
