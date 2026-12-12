@@ -4,7 +4,7 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 299 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 305 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
@@ -57,6 +57,10 @@ buttons and boxes the way a click would, and compares what comes out. It reports
   running, with one that closes when asked, one of an older version, one that ends without letting go of the
   single-instance mark, and one that does not answer. The copies "that run" are other processes with a mark
   and signals of the script's own names; the app itself is not started
+- **V** the buttons that go online, answered in GitHub's place (nothing goes online): what they say with no
+  connection, no answer in time, an error from GitHub, nothing found and an answer that cannot be read
+  (plain words, never the text of the error), the details in the troubleshooting log, the two addresses
+  asked, the tooltips, and that opening the window asks nothing
 
 Build first, then run it from the repository's folder:
 
@@ -239,7 +243,8 @@ choosing an icon in the picker and seeing it in the tray; the file dialog.
 
 Not tested yet with the real app, only by script: the file dialogs of **Save settings to a file…** and **Load
 settings from a file…**, and a file taken to a second PC (part T); `--exit` and `--show` against a copy of the
-app that runs (part U stands in for it with another process).
+app that runs (part U stands in for it with another process); the two buttons that go online against the real
+GitHub, with and without a connection (part V).
 
 Not tested yet in the real tray, only with the stand-in for Explorer (part N) and counted starts (part O): a
 folder icon that Explorer refuses at a real sign-in and that comes in later; the folder icons after a real

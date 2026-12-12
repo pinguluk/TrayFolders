@@ -157,6 +157,7 @@ internal partial class ManagerWindow : Window
         SyncOptions();
         ShowIntro();
         VersionText.Text = $"Tray Folders {AppInfo.Version}";
+        ShowOnline();
         ShowCategories();
         _loading = false;
         PreviewNote.Text = PreviewHint;
@@ -1810,6 +1811,23 @@ internal partial class ManagerWindow : Window
 
     // ---- app categories, about ----
 
+    /// <summary>
+    /// The buttons that go online, and those that open a page in the browser, say what they fetch or open and
+    /// from where. Nothing goes online before one of them is pressed.
+    /// </summary>
+    private void ShowOnline()
+    {
+        CategoryUpdateButton.ToolTip = "Downloads one file, the shared list of app categories, from GitHub:\n" + AppInfo.CategoriesUrl +
+                                       "\nNothing about your PC or your apps is sent.";
+        CategoryPageButton.ToolTip = "Opens the shared list in your browser, where apps can be suggested for everybody:\n" + AppInfo.CategoriesPage;
+        UpdateButton.ToolTip = _updateFound
+            ? "Opens the page of the newest release in your browser:\n" + AppInfo.ReleasesUrl
+            : "Asks GitHub for the number of the newest release:\n" + AppInfo.LatestReleaseApi +
+              "\nNothing is downloaded or installed, and nothing about your PC is sent.";
+        ProjectPageButton.ToolTip = "Opens the project's page in your browser:\n" + AppInfo.RepoUrl;
+        ReportButton.ToolTip = "Opens the project's list of problems in your browser:\n" + AppInfo.IssuesUrl;
+    }
+
     private void ShowCategories()
     {
         var table = Categories.Reload();
@@ -1859,6 +1877,7 @@ internal partial class ManagerWindow : Window
             {
                 _updateFound = true;
                 UpdateButton.Content = "Open the download page";
+                ShowOnline();
             }
         }
         finally { UpdateButton.IsEnabled = true; }

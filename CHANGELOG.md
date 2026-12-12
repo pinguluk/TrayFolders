@@ -73,6 +73,11 @@ version starts with 0, anything may still change.
 
 ### Changed
 
+- The two buttons that go online (**Get the latest list from GitHub**, **Check for a newer version**) say in
+  their tooltip what they fetch and from which address, and **See the list on GitHub**, **Project page** and
+  **Report a problem** say which page they open in the browser. When GitHub cannot be reached, the line
+  under the button says so in plain words ("Could not reach GitHub. Check the connection and try again.")
+  instead of the text of the error; with the troubleshooting log on, the error goes to the log
 - Security software (antivirus, endpoint protection) is left alone. Auto-group never puts it in a folder.
   If you put its icon in a folder yourself, you can click it there, but it is never hidden from the tray,
   and the folder's card says so; one that an earlier version hid is put back. The app never asks such a

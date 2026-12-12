@@ -2622,6 +2622,74 @@ Check "a copy that does not answer: exit code $($deaf.Code) after $($deaf.Ms) ms
   ($deaf.Code -eq 1 -and $deaf.Ms -ge 1400 -and $deaf.Ms -lt 4000 -and $deaf.Said -eq 'Tray Folders is running and did not close when asked. / If it does not answer, stop it: in Task Manager, on the Details tab, end TrayFolders.exe.')
 Check "asking to exit read and wrote no settings [$(Files)] and left the settings in use as they were ($($appT.GetProperty('Config', $BF).GetValue($null).Folders.Count) folders)" ((Files) -eq '' -and $appT.GetProperty('Config', $BF).GetValue($null).Folders.Count -eq 0)
 
+# ---------- V. the buttons that go online ----------
+"== V. the buttons that go online"
+# Nothing goes online here: Categories.FetchOverride answers in GitHub's place, with what a request can meet (no
+# connection, no answer in time, an error from GitHub, an answer that cannot be read). The troubleshooting log is a
+# file in the test folder (Log.PathOverride). No newer list is ever answered, so nothing is saved.
+$infoT = T 'AppInfo'; $ver = $infoT.GetProperty('Version', $BF).GetValue($null)
+$listUrl = $infoT.GetField('CategoriesUrl', $BF).GetRawConstantValue(); $releaseApi = $infoT.GetField('LatestReleaseApi', $BF).GetRawConstantValue()
+$fetchF = $catsT.GetField('FetchOverride', $BF); $netLog = Join-Path $dataDir 'online.log'
+$updateM = M $catsT 'UpdateFromGitHub'; $checkM = M $catsT 'CheckForUpdate'
+$script:asked = [System.Collections.ArrayList]::new(); $script:answer = $null
+function Failing($ex) { [System.Threading.Tasks.Task]::FromException[string]($ex) }
+function Answering([string]$text) { [System.Threading.Tasks.Task]::FromResult[string]($text) }
+function Both($answer) { $script:answer = $answer; "$((Call $updateM $null @()).Result) | $((Call $checkM $null @()).Result.Item1)" }
+$win = $null
+try {
+  $fetchF.SetValue($null, [Func[string, System.Threading.Tasks.Task[string]]] { param($url) [void]$script:asked.Add($url); & $script:answer })
+  $logF.SetValue($null, $netLog); Remove-Item -LiteralPath $netLog -ErrorAction SilentlyContinue
+  $unreach = 'Could not reach GitHub. Check the connection and try again.'
+  $said = [ordered]@{
+    'no connection' = Both { Failing ([System.Net.Http.HttpRequestException]::new('No such host is known. (raw.githubusercontent.com:443)', [System.Net.Sockets.SocketException]::new(11001))) }
+    'no answer in time' = Both { Failing ([System.Threading.Tasks.TaskCanceledException]::new('The request was canceled due to the configured HttpClient.Timeout of 12 seconds elapsing.')) }
+    'an error from GitHub' = Both { Failing ([System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: 503 (Service Unavailable).', $null, [System.Net.HttpStatusCode]::ServiceUnavailable)) }
+    'not found' = Both { Failing ([System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: 404 (Not Found).', $null, [System.Net.HttpStatusCode]::NotFound)) }
+    'a page instead of an answer' = Both { Answering '<html>a sign-in page of a hotel network</html>' }
+    'an answer without a number' = Both { Answering '{ "message": "API rate limit exceeded" }' }
+  }
+  $errorText = @($said.Values | Where-Object { $_ -match 'No such host|Timeout|status code|SocketException|<html>|rate limit' })
+  Check "what the two buttons say (the list | a newer version): $(($said.Keys | ForEach-Object { "$_ -> '$($said[$_])'" }) -join '; '); the text of an error in it: $($errorText.Count)" `
+    ($said['no connection'] -eq "$unreach | $unreach" -and $said['no answer in time'] -eq "$unreach | $unreach" -and
+     $said['an error from GitHub'] -eq 'GitHub could not answer right now (error 503). Try again later. | GitHub could not answer right now (error 503). Try again later.' -and
+     $said['not found'] -eq "The list was not found on GitHub, so the one you have stays in use. | No release has been published yet. You have version $ver." -and
+     $said['a page instead of an answer'] -eq "The list on GitHub could not be read, so the one you have stays in use. | GitHub's answer could not be read. Try again later." -and
+     ($said['an answer without a number'] -split ' \| ')[1] -eq "GitHub's answer could not be read. Try again later." -and $errorText.Count -eq 0)
+  $logged = @(Get-Content -LiteralPath $netLog -ErrorAction SilentlyContinue | ForEach-Object { $_.Substring(13) })
+  Check "the details go to the troubleshooting log ($($logged.Count) lines): '$($logged[0])' ... '$($logged[3])'" `
+    ($logged.Count -eq 8 -and $logged[0] -like 'Fetching the category list failed: HttpRequestException: No such host is known. (raw.githubusercontent.com:443) (*)' -and
+     $logged[3] -like 'Asking for the newest release failed: TaskCanceledException: The request was canceled due to the configured HttpClient.Timeout*')
+  $script:answer = { Answering '{ "tag_name": "v9.0.0" }' }; $newer = (Call $checkM $null @()).Result
+  $script:answer = { Answering '{ "tag_name": "v0.0.1" }' }; $older = (Call $checkM $null @()).Result
+  Check "a newer release: '$($newer.Item1)' ($($newer.Item2)); an older one: '$($older.Item1)' ($($older.Item2))" `
+    ($newer.Item1 -eq "Version 9.0.0 is available (you have $ver)." -and $newer.Item2 -and $older.Item1 -eq "You have the newest version ($ver)." -and -not $older.Item2)
+  $where = @($script:asked | Select-Object -Unique)
+  Check "the addresses asked: $($where -join ', ') ($($script:asked.Count) asks), each one an https address at GitHub" `
+    ($where.Count -eq 2 -and $where -contains $listUrl -and $where -contains $releaseApi -and @($where | Where-Object { $_ -notmatch '^https://(raw\.githubusercontent\.com|api\.github\.com)/' }).Count -eq 0)
+  # the window: opening it and its Settings page asks nothing; the buttons say what they fetch and from where
+  $script:asked.Clear()
+  $win = New-Window; Call $select $win @($null, $true) | Out-Null; Pump 600
+  $openedAsked = $script:asked.Count
+  $tips = [ordered]@{}; foreach ($n in 'CategoryUpdateButton', 'UpdateButton', 'CategoryPageButton', 'ProjectPageButton', 'ReportButton') { $tips[$n] = "$($win.FindName($n).ToolTip)" -replace "`n", ' / ' }
+  Check "opening the window asked GitHub $openedAsked times; the tooltips: $(($tips.Keys | ForEach-Object { "$($win.FindName($_).Content): '$($tips[$_])'" }) -join '; ')" `
+    ($openedAsked -eq 0 -and $tips['CategoryUpdateButton'] -eq "Downloads one file, the shared list of app categories, from GitHub: / $listUrl / Nothing about your PC or your apps is sent." -and
+     $tips['UpdateButton'] -eq "Asks GitHub for the number of the newest release: / $releaseApi / Nothing is downloaded or installed, and nothing about your PC is sent." -and
+     $tips['CategoryPageButton'] -like 'Opens the shared list in your browser*https://github.com/*' -and $tips['ProjectPageButton'] -like 'Opens the project''s page in your browser: / https://github.com/*' -and
+     $tips['ReportButton'] -like 'Opens the project''s list of problems in your browser: / https://github.com/*/issues')
+  $script:answer = { Failing ([System.Net.Http.HttpRequestException]::new('No such host is known.')) }
+  Raise $win.FindName('CategoryUpdateButton'); Raise $win.FindName('UpdateButton'); Pump 600
+  $s1 = $win.FindName('CategoryStatus').Text; $s2 = $win.FindName('UpdateStatus').Text
+  $script:answer = { Answering '{ "tag_name": "v9.0.0" }' }; $ub = $win.FindName('UpdateButton'); Raise $ub; Pump 600
+  $win.FindName('UpdateStatus').BringIntoView(); Pump 400
+  Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-settings-online.png')
+  Check "pressed without a connection, under the list: '$s1'; under the version: '$s2'; then with a newer release: '$($win.FindName('UpdateStatus').Text)', the button '$($ub.Content)': '$("$($ub.ToolTip)" -replace "`n", ' / ')' ($($script:asked.Count) asks, one per press)" `
+    ($s1 -eq $unreach -and $s2 -eq $unreach -and $win.FindName('UpdateStatus').Text -eq "Version 9.0.0 is available (you have $ver)." -and $ub.Content -eq 'Open the download page' -and
+     "$($ub.ToolTip)" -like 'Opens the page of the newest release in your browser:*https://github.com/*/releases/latest' -and $script:asked.Count -eq 3)
+}
+finally {
+  if ($win) { $win.Close() }
+  $fetchF.SetValue($null, $null); $logF.SetValue($null, $null)
+}
 Check "writes of a real tray switch tried since part T (all refused by the guard): $($script:realWrites.Count)" ($script:realWrites.Count -eq 0)
 }
 finally {

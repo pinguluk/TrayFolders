@@ -978,17 +978,17 @@
                         <TextBlock x:Name="CategoryInfo" TextWrapping="Wrap"/>
                         <TextBlock x:Name="CategoryNames" Style="{StaticResource Note}" Margin="0,4,0,0"/>
                         <WrapPanel Margin="0,10,0,0">
+                            <!-- the tooltips of the buttons that go online or open a page say where (ShowOnline) -->
                             <Button x:Name="CategoryUpdateButton" Style="{StaticResource Btn}" Content="Get the latest list from GitHub"
-                                    Margin="0,0,8,4" Click="CategoryUpdate_Click"
-                                    ToolTip="Fetches one file from the project's page. Nothing about your PC or your apps is sent."/>
+                                    Margin="0,0,8,4" Click="CategoryUpdate_Click"/>
                             <Button Style="{StaticResource Btn}" Content="Edit my own list…" Margin="0,0,8,4" Click="CategoryEdit_Click"
                                     ToolTip="Opens a file where you can add apps and categories of your own. They are checked first."/>
-                            <Button Style="{StaticResource Btn}" Content="See the list on GitHub" Margin="0,0,8,4" Click="CategoryPage_Click"
-                                    ToolTip="The shared list, where apps can be suggested for everyone"/>
+                            <Button x:Name="CategoryPageButton" Style="{StaticResource Btn}" Content="See the list on GitHub" Margin="0,0,8,4"
+                                    Click="CategoryPage_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="CategoryStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Visibility="Collapsed"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="Auto-group sorts icons by this list of well-known apps. There is one shared list for everybody; it is built into the app and can be refreshed from GitHub when you ask. Matching happens on this PC."/>
+                                   Text="Auto-group sorts icons by this list of well-known apps. There is one shared list for everybody; it is built into the app. “Get the latest list from GitHub” downloads the newest copy of that one file from the project's page on GitHub. Nothing is sent, and matching happens on this PC."/>
                     </StackPanel>
                 </Border>
 
@@ -998,13 +998,13 @@
                         <TextBlock x:Name="VersionText"/>
                         <WrapPanel Margin="0,10,0,0">
                             <Button x:Name="UpdateButton" Style="{StaticResource Btn}" Content="Check for a newer version" Margin="0,0,8,4"
-                                    Click="UpdateCheck_Click" ToolTip="Asks GitHub for the number of the newest release. Nothing is installed."/>
-                            <Button Style="{StaticResource Btn}" Content="Project page" Margin="0,0,8,4" Click="ProjectPage_Click"/>
-                            <Button Style="{StaticResource Btn}" Content="Report a problem" Margin="0,0,8,4" Click="ReportProblem_Click"/>
+                                    Click="UpdateCheck_Click"/>
+                            <Button x:Name="ProjectPageButton" Style="{StaticResource Btn}" Content="Project page" Margin="0,0,8,4" Click="ProjectPage_Click"/>
+                            <Button x:Name="ReportButton" Style="{StaticResource Btn}" Content="Report a problem" Margin="0,0,8,4" Click="ReportProblem_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="UpdateStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Visibility="Collapsed"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="Tray Folders is free and open source (MIT License). It only goes online when you press one of the buttons that say so."/>
+                                   Text="Tray Folders is free and open source (MIT License). It goes online only when you press “Get the latest list from GitHub” or “Check for a newer version”, and only to GitHub. Project page and Report a problem open GitHub in your browser."/>
                     </StackPanel>
                 </Border>
             </StackPanel>

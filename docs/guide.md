@@ -305,9 +305,12 @@ know. It first shows what it would do and changes nothing until you press OK.
   second copy at the next start of the newer version: see
   [Troubleshooting](troubleshooting.md#an-older-version-next-to-a-newer-one).
 - The app goes online only when you press one of two buttons on the Settings page: **Get the latest list from
-  GitHub** downloads one file (the shared category list), and **Check for a newer version** asks GitHub for
-  the number of the newest release. Neither sends anything about your PC or your apps, and nothing is
-  installed or updated by itself.
+  GitHub** downloads one file, the shared category list (`categories.json` in the project's repository, from
+  `raw.githubusercontent.com`), and **Check for a newer version** asks GitHub for the number of the newest
+  release (from `api.github.com`). The tooltip of each button gives the full address. Neither sends anything
+  about your PC or your apps, and nothing is installed or updated by itself. If GitHub cannot be reached, the line under the button says so in plain
+  words ("Could not reach GitHub. Check the connection and try again."); with the
+  [troubleshooting log](troubleshooting.md#troubleshooting-log) on, the error itself is written to the log.
 - To remove it: untick **Start with Windows** if you had ticked it, press **Put all icons back now** on the
   Settings page, and exit the app. Then delete the exe and the `%AppData%\TrayFolders` folder. If the app is
   gone and icons are still hidden, switch them on again under Settings → Personalization → Taskbar → Other
