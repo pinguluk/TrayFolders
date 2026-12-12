@@ -169,7 +169,7 @@ function Over($top, $under) { $a = $top.A / 255.0   # a see-through colour as it
   [System.Windows.Media.Color]::FromRgb([byte]($top.R * $a + $under.R * (1 - $a)), [byte]($top.G * $a + $under.G * (1 - $a)), [byte]($top.B * $a + $under.B * (1 - $a))) }
 function Ratio($a, $b) { $la = Lum $a; $lb = Lum $b; ([Math]::Max($la, $lb) + 0.05) / ([Math]::Min($la, $lb) + 0.05) }
 $keys = 'WinBg', 'PanelBg', 'SunkenBg', 'Edge', 'Ink', 'InkSoft', 'InkFaint', 'Accent', 'AccentInk', 'AccentSoft', 'AccentSoftInk', 'ChosenFill', 'ControlBg', 'ControlEdge',
-        'HoverTint', 'PressTint', 'ScrollThumb', 'IconBackdrop', 'WarnBg', 'WarnEdge', 'WarnInk', 'StatusInk', 'FlyBg', 'FlyEdge', 'FlyInk', 'FlyStatus', 'TileHover', 'TilePressed', 'TileBackdrop'
+        'HoverTint', 'PressTint', 'ScrollThumb', 'IconBackdrop', 'WarnBg', 'WarnEdge', 'WarnInk', 'StatusInk', 'FlyBg', 'FlyEdge', 'FlyInk', 'FlyInkSoft', 'FlyStatus', 'TileHover', 'TilePressed', 'TileBackdrop'
 $apply = M $themesT 'Apply'
 $themeList = $themesT.GetField('List', $BF).GetValue($null)
 $accents = @('') + @($themesT.GetField('Accents', $BF).GetValue($null) | ForEach-Object { $_.Item2 }) + @('#FFFFFF', '#000000', '#FFFF00')
@@ -187,6 +187,7 @@ foreach ($t in $themeList) {
       'badge text' = @((Brush 'AccentSoftInk').Color, (Brush 'AccentSoft').Color, 4.5); 'text on marked card' = @((Brush 'Ink').Color, (Brush 'AccentSoft').Color, 4.5); 'text on chosen row' = @((Brush 'Ink').Color, (Brush 'ChosenFill').Color, 4.5)
       'text on control' = @((Brush 'Ink').Color, (Brush 'ControlBg').Color, 7); 'banner text' = @((Brush 'WarnInk').Color, (Brush 'WarnBg').Color, 7)
       'status text' = @((Brush 'StatusInk').Color, $win, 4.5); 'pop-up text' = @((Brush 'FlyInk').Color, $fly, 7); 'pop-up status' = @((Brush 'FlyStatus').Color, $fly, 4.5)
+      'pop-up soft text' = @((Brush 'FlyInkSoft').Color, $fly, 4.5)
     }
     foreach ($p in $pairs.Keys) {
       $r = Ratio $pairs[$p][0] $pairs[$p][1]
@@ -216,6 +217,23 @@ foreach ($r in 0, 51, 102, 153, 204, 255) { foreach ($g in 0, 51, 102, 153, 204,
   if ($c2 -lt $worstWin) { $worstWin = $c2; $worstWinAt = $t.Window }
 } } }
 Check ("a theme from any of $n colours: text on its panels has contrast {0:N2} at worst (window $worstAt), on the window itself {1:N2} (window $worstWinAt)" -f $worstInk, $worstWin) ($worstInk -ge 4.5 -and $worstWin -ge 4.3)
+# a pop-up colour of one's own: its text, the quieter text and the status line stay readable whatever the colour,
+# over a dark and over a light taskbar (the pop-up is a little see-through)
+$underDark = [System.Windows.Media.Color]::FromRgb(0x20, 0x20, 0x20); $underLight = [System.Windows.Media.Color]::FromRgb(0xF0, 0xF0, 0xF0)
+$flyWorst = [ordered]@{ 'FlyInk' = @(99, ''); 'FlyInkSoft' = @(99, ''); 'FlyStatus' = @(99, '') }
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.FlyoutTheme = 'custom'
+foreach ($r in 0, 51, 102, 153, 204, 255) { foreach ($g in 0, 51, 102, 153, 204, 255) { foreach ($b in 0, 51, 102, 153, 204, 255) {
+  $cfg.FlyoutColor = '#{0:X2}{1:X2}{2:X2}' -f $r, $g, $b; Call $apply $null @($cfg) | Out-Null
+  foreach ($under in $underDark, $underLight) {
+    $bg = Over (Brush 'FlyBg').Color $under
+    foreach ($k in @($flyWorst.Keys)) { $c1 = Ratio (Brush $k).Color $bg; if ($c1 -lt $flyWorst[$k][0]) { $flyWorst[$k] = @($c1, $cfg.FlyoutColor) } }
+  }
+} } }
+Check ("a pop-up colour of one's own, any of 216, over a dark or a light taskbar: text has contrast {0:N2} at worst ({1}), the quieter text {2:N2} ({3}), the status line {4:N2} ({5})" -f `
+    $flyWorst['FlyInk'][0], $flyWorst['FlyInk'][1], $flyWorst['FlyInkSoft'][0], $flyWorst['FlyInkSoft'][1], $flyWorst['FlyStatus'][0], $flyWorst['FlyStatus'][1]) `
+  ($flyWorst['FlyInk'][0] -ge 4.3 -and $flyWorst['FlyInkSoft'][0] -ge 4.0 -and $flyWorst['FlyStatus'][0] -ge 4.0)
+$cfg.FlyoutColor = '#4CAF50'; Call $apply $null @($cfg) | Out-Null
+Check "a mid green pop-up of one's own (#4CAF50): text $((Brush 'FlyInk').Color), quieter text $((Brush 'FlyInkSoft').Color), status $((Brush 'FlyStatus').Color)" ("$((Brush 'FlyInk').Color)" -eq '#FF000000')
 $cfg = [Activator]::CreateInstance($cfgT); $cfg.Theme = 'custom'; $cfg.ThemeColor = '#16324F'; $cfg.FlyoutTheme = 'custom'; $cfg.FlyoutColor = '#FFE9D6'; $cfg.IconBackground = '#C0FFEE'
 Call $apply $null @($cfg) | Out-Null
 $cur = $themesT.GetProperty('Current', $BF).GetValue($null)
@@ -311,6 +329,18 @@ foreach ($l in $looks) {
     ([Math]::Abs($tiles.ActualWidth - $cols * $tw) -lt 1 -and [Math]::Abs($tiles.ActualHeight - $rows * $th) -lt 1)
   $fly.Close()
 }
+# a mid green pop-up of one's own, with names: the header and the names are drawn in the quieter text colour, at full strength
+$cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false; $cfg.IconSize = 20; $cfg.ShowNames = $true; $cfg.FlyoutTheme = 'custom'; $cfg.FlyoutColor = '#4CAF50'
+$fo = New-Folder $cfg 'Desktop tools' '' 0 5
+Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
+$fly = [Activator]::CreateInstance($flyT); Call $fill $fly @($fo, $entries, $null) | Out-Null
+$card = $fly.Content; $card.Measure([System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity)); $card.Arrange([System.Windows.Rect]::new($card.DesiredSize)); $card.UpdateLayout()
+Render $card $card.DesiredSize.Width $card.DesiredSize.Height 2 (Join-Path $OutDir 'popup-names-own-green.png') $taskbar
+$soft = "$((Brush 'FlyInkSoft').Color)"; $header = $fly.FindName('Header')
+$nameBlocks = @(Find-All $fly.FindName('Tiles') ([System.Windows.Controls.TextBlock]))
+Check "pop-up in #4CAF50 with names: header in $($header.Foreground.Color) at $($header.Opacity); $($nameBlocks.Count) names, in that colour at full strength: $(@($nameBlocks | Where-Object { "$($_.Foreground.Color)" -eq $soft -and $_.Opacity -eq 1 }).Count); the quieter text colour is $soft" `
+  ("$($header.Foreground.Color)" -eq $soft -and $header.Opacity -eq 1 -and $nameBlocks.Count -gt 0 -and @($nameBlocks | Where-Object { "$($_.Foreground.Color)" -ne $soft -or $_.Opacity -ne 1 }).Count -eq 0)
+$fly.Close()
 
 # dragging: 7 icons, 3 per row. Like in Windows' tray: the icon stays (faded), a copy is carried, a bar shows the place
 $cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false; $cfg.Columns = 3

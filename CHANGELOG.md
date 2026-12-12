@@ -69,6 +69,9 @@ version starts with 0, anything may still change.
 - Auto-group: a category of your own list is the same as a built-in one whatever its upper and lower case.
   `games` in your list and the built-in `Games` make one folder, named as in your list, instead of two
   categories of one icon each that were both left out
+- On a pop-up colour of your own, the text is black or white by which reads better on that colour. Before,
+  many medium blues, greens, reds and greys got white text that was hard to read. The folder's name and
+  the names under the icons are drawn in a quieter colour that is kept readable, instead of see-through
 - The README is short and has screenshots; the details moved to `docs/guide.md` and
   `docs/troubleshooting.md`
 

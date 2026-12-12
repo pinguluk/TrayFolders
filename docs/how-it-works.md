@@ -127,7 +127,8 @@ fallback.
 - `Themes.cs`: the themes. The chosen one becomes a set of named brushes in the application's resources;
   both windows refer to them dynamically, so a change shows at once. Text colours are derived so that they
   stay readable on whatever highlight colour was picked. A theme of the user's own is derived whole from
-  one colour (`FromColor`); the pop-up's colours come from its own theme setting (`FlyColor`).
+  one colour (`FromColor`); the pop-up's colours come from its own theme setting (`FlyColor`). The pop-up's
+  text is black or white, whichever reads better on its colour, and its quieter text is kept readable too.
 - `IconLocator` (in `TrayRegistry.cs`): whether an icon exists right now. `Locate` asks Explorer for each
   recorded icon by window and id; `PresentKeys` adds the icons whose current window and id the app itself
   told us (`TrayChannels.IconIds`), because some apps use a new id at every start. The manager window also
