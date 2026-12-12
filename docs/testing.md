@@ -1,7 +1,11 @@
 # What is tested
 
-There are no automated tests: nearly everything the app does happens between Explorer, other programs'
-tray icons and the mouse. This is the record of what was tried by hand, and of what was not.
+Most of what the app does happens between Explorer, other programs' tray icons and the mouse, and a script
+cannot check that. What a script can check (colours, the windows drawn outside the screen, reordering, the
+category list, settings files) is in `tests/offscreen.ps1`; its first lines say how to run it. It keeps its
+settings in a folder of its own, writes made-up icon records and Windows' `^` arrow switch under
+`HKCU\Software\TrayFoldersTest\<process id>`, and removes both at the end; the real icon records are only
+read. The rest of this page is the record of what was tried by hand, and of what was not.
 
 All of it on one machine: Windows 11 23H2 (build 22631), one 3840×2160 display at 150 %, taskbar at the
 bottom, with the published `TrayFolders.exe` started from File Explorer and checked against the registry.

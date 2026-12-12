@@ -1,6 +1,7 @@
 # Off-screen checks of themes, the settings page, reordering and the categories file.
 # Build first (from TrayFolders\): dotnet build -c Release -r win-x64 --self-contained false
-# Then: pwsh -NoProfile -File tests\offscreen.ps1    (about a minute; the last line says how many checks failed)
+# Then: pwsh -NoProfile -File tests\offscreen.ps1    (about a minute; the last line says how many checks ran and how many
+# failed, and the exit code is 0 only when none failed)
 # No click is sent and nothing is shown on screen: windows sit far outside it, or are only laid out in memory.
 # The app saves its settings while this runs: into a test folder of its own (AppConfig.DirOverride), and the
 # registry values it writes go to a test key: Windows' ^ arrow (TrayChevron.KeyPath) and, in parts H, J and K, made-up
@@ -53,8 +54,9 @@ function Opaque-Pixels($bmp) {
   $n = 0; for ($i = 3; $i -lt $buf.Length; $i += 4) { if ($buf[$i] -gt 40) { $n++ } }; $n
 }
 function Win-Rect($hwnd) { $a = [object[]]@($hwnd, $null); [void](T 'Native').GetMethod('GetWindowRect', $BF).Invoke($null, $a); $a[1] }
-function Check($what, $ok) { "{0}  {1}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $what; if (-not $ok) { $script:fails++ } }
+function Check($what, $ok) { $script:checks++; "{0}  {1}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $what; if (-not $ok) { $script:fails++ } }
 $script:fails = 0
+$script:checks = 0
 $dataDir = Join-Path $OutDir "testdata-$PID"
 $testKey = "Software\TrayFoldersTest\$PID"
 New-Item -ItemType Directory -Force $dataDir | Out-Null
@@ -85,6 +87,10 @@ if ($aborted.Count -ne 1 -or -not $aborted[0]) { throw "the app's queued start-u
 $app.ShutdownMode = 'OnExplicitShutdown'
 function Set-Config($cfg) { Call $appT.GetProperty('Config', $BF).GetSetMethod($true) $null @($cfg) | Out-Null }
 function Brush($key) { $app.Resources[$key] }
+# a DLL older than the code is the likeliest reason a new check fails: it is not what the checks were written for
+$newest = Get-ChildItem (Join-Path $PSScriptRoot '..\TrayFolders') -Recurse -File -Include '*.cs', '*.xaml' |
+  Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($newest -and $newest.LastWriteTime -gt (Get-Item $Dll).LastWriteTime) { "WARNING  $($newest.Name) is newer than the DLL: build again before trusting what follows" }
 
 try {
 # ---------- A. categories ----------
@@ -1494,4 +1500,5 @@ finally {
   if ((Test-Path 'HKCU:\Software\TrayFoldersTest') -and -not (Get-ChildItem 'HKCU:\Software\TrayFoldersTest')) { Remove-Item 'HKCU:\Software\TrayFoldersTest' -Force }
   "removed the test settings folder and the test registry key"
 }
-"== $script:fails check(s) failed"
+"== $script:checks checks, $script:fails failed"
+exit ([int]($script:fails -gt 0))

@@ -31,8 +31,14 @@ A pull request that adds a well-known app to a category is welcome:
 
 ## Code changes
 
-- Build: `dotnet build TrayFolders -c Release -r win-x64 --self-contained false`. There are no automated
-  tests; say in the pull request what you tried by hand, and on which Windows build.
+- Build: `dotnet build TrayFolders -c Release -r win-x64 --self-contained false`. Then run the off-screen
+  checks: `pwsh -NoProfile -File tests/offscreen.ps1` (about a minute; the last line says how many checks
+  ran and how many failed). Windows are drawn outside the screen and no click is sent. The settings go to a
+  folder of the script's own; the made-up icon records and Windows' `^` arrow switch it writes go under
+  `HKCU\Software\TrayFoldersTest\<process id>`. Both are removed at the end, and the real icon records are
+  only read. The checks cover the themes, the windows, reordering, the category list and the settings file,
+  not the tray itself, so also say in the pull request what you tried by hand in the real tray, and on which
+  Windows build.
 - Read [docs/how-it-works.md](docs/how-it-works.md) first: most of the code exists because of something
   Explorer or a particular tray app does, and the comments say what.
 - Keep comments about why, in plain words. Files use LF line endings and four spaces.
