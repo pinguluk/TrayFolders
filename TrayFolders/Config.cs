@@ -107,7 +107,10 @@ internal sealed class AppConfig
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
     private static readonly object IoLock = new();
 
-    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrayFolders");
+    /// <summary>The off-screen tests point this at a folder of their own, so they never read or write the user's settings.</summary>
+    internal static string? DirOverride = null;
+
+    public static string Dir => DirOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TrayFolders");
     public static string FilePath => Path.Combine(Dir, "settings.json");
 
     /// <summary>Why the last save failed, or null when it worked. Shown in the manager window.</summary>

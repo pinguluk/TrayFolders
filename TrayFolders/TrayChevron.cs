@@ -9,7 +9,8 @@ namespace TrayFolders;
 /// </summary>
 internal static class TrayChevron
 {
-    private const string KeyPath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify";
+    /// <summary>Under HKEY_CURRENT_USER. Not a constant: the off-screen tests point it at a key of their own.</summary>
+    internal static string KeyPath = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify";
     private const string ValueName = "SystemTrayChevronVisibility";
 
     /// <summary>True when Windows' ^ arrow is switched off. A missing value means it shows.</summary>
