@@ -233,7 +233,7 @@ the icon on the folder's card in the app's window and choose:
 - One of 48 built-in symbols (games, music, cloud, chat, tools and so on). They come from Windows' own symbol
   font and are drawn in the taskbar's text colour, like Windows' own tray icons.
 - **Choose a file…**: a picture (`.png`, `.jpg`, `.bmp`, `.gif` and what else Windows can read), an `.ico`
-  (the size that fits the tray best is used) or a program, whose icon is used.
+  (the size that fits the tray best is used) or a program or DLL, whose first stored icon is used.
 
 The settings file keeps the file's path, not a copy. If the file is moved or deleted the folder shows the
 icons inside again, and the tooltip of the icon on its card says so.

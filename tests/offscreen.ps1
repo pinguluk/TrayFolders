@@ -2749,6 +2749,67 @@ finally {
   $fetchF.SetValue($null, $null); $logF.SetValue($null, $null)
 }
 Check "writes of a real tray switch tried since part T (all refused by the guard): $($script:realWrites.Count)" ($script:realWrites.Count -eq 0)
+
+# ---------- W. a program's own icon, whatever its file is called ----------
+"== W. a program's own icon, whatever its file is called"
+# A tray program's file need not end in .exe. Windows' icon for such a file is the one of its type (a blank page for a
+# .bin), which shows nothing of the app; the app takes the icon stored in the file. A Windows DLL, read where it is,
+# stands in: it stores icons of its own, and Windows shows the plain icon of DLLs for it. Nothing is copied or written.
+function Raw-Pixels($img) {
+  $b = [System.Windows.Media.Imaging.FormatConvertedBitmap]::new($img, [System.Windows.Media.PixelFormats]::Bgra32, $null, 0)
+  $buf = [byte[]]::new($b.PixelWidth * $b.PixelHeight * 4); $b.CopyPixels($buf, $b.PixelWidth * 4, 0); , $buf
+}
+function Pixels($img) {
+  if (-not $img) { return $null }
+  "$($img.PixelWidth)x$($img.PixelHeight) " + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]](Raw-Pixels $img))).Substring(0, 12)
+}
+function Png-Bytes([int]$size) {
+  $wb = [System.Windows.Media.Imaging.WriteableBitmap]::new($size, $size, 96, 96, [System.Windows.Media.PixelFormats]::Bgra32, $null)
+  $px = [byte[]]::new($size * $size * 4); for ($i = 0; $i -lt $px.Length; $i += 4) { $px[$i] = 0x30; $px[$i + 1] = 0x90; $px[$i + 2] = 0xE0; $px[$i + 3] = 255 }
+  $wb.WritePixels([System.Windows.Int32Rect]::new(0, 0, $size, $size), $px, $size * 4, 0)
+  $enc = [System.Windows.Media.Imaging.PngBitmapEncoder]::new(); $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($wb))
+  $ms = [IO.MemoryStream]::new(); $enc.Save($ms); , $ms.ToArray()
+}
+$exeIconM = M $gfx 'ExeIcon'; $ownIconM = M $gfx 'OwnIcon'; $typeIconM = M $gfx 'TypeIcon'; $pictureM = M $gfx 'Picture'; $pictureForM = M $gfx 'PictureFor'
+$dll = Join-Path ([Environment]::SystemDirectory) 'shell32.dll'
+$prog = Join-Path ([Environment]::GetFolderPath('Windows')) 'regedit.exe'
+$plain = Join-Path $dataDir 'notes.bin'; Set-Content -LiteralPath $plain 'not a program'
+$missing = Join-Path $dataDir 'gone.bin'
+$own = Pixels (Call $ownIconM $null @($dll)); $type = Pixels (Call $typeIconM $null @($dll)); $shown = Pixels (Call $exeIconM $null @($dll))
+Check "a file that is not an .exe and stores icons (shell32.dll) shows the first icon stored in it ($shown), not Windows' icon for its type ($type)" `
+  ($own -and $type -and $shown -eq $own -and $own -ne $type)
+# for a program named .exe nothing may change: the icon stored in it is the one Windows showed for it before (Windows
+# hands that one over through its list of icons, which rounds a few colours: a shade of difference is allowed)
+$progOwn = Call $ownIconM $null @($prog); $progType = Call $typeIconM $null @($prog); $large = (T 'Native').GetMethod('GetSystemMetrics', $BF).Invoke($null, @(11))
+$far = -1; $alphaOff = -1
+if ($progOwn -and $progType -and $progOwn.PixelWidth -eq $progType.PixelWidth -and $progOwn.PixelHeight -eq $progType.PixelHeight) {
+  $a = [byte[]](Raw-Pixels $progOwn); $b = [byte[]](Raw-Pixels $progType); $far = 0; $alphaOff = 0
+  for ($i = 0; $i -lt $a.Length; $i++) { $d = [Math]::Abs([int]$a[$i] - [int]$b[$i]); if ($i % 4 -eq 3) { if ($d -gt 8) { $alphaOff++ } } elseif ($d -gt 24) { $far++ } }
+}
+Check "a program named .exe shows the icon Windows showed for it before (regedit.exe: $(Pixels $progOwn) against $(Pixels $progType); colours off by more than a shade: $far, transparency off: $alphaOff), at the size of Windows' large icons (Windows says $large px)" `
+  ($progOwn -and (Pixels (Call $exeIconM $null @($prog))) -eq (Pixels $progOwn) -and $progOwn.PixelWidth -eq $large -and $far -ge 0 -and $far -le $a.Length / 100 -and $alphaOff -eq 0)
+$plainOwn = Call $ownIconM $null @($plain); $plainShown = Pixels (Call $exeIconM $null @($plain)); $plainType = Pixels (Call $typeIconM $null @($plain))
+Check "a file that stores no icon has none of its own ($($null -eq $plainOwn)) and shows Windows' icon for its type ($plainShown)" ($null -eq $plainOwn -and $plainShown -and $plainShown -eq $plainType)
+$missOwn = Call $ownIconM $null @($missing); $missShown = Call $exeIconM $null @($missing); $noted = $gfx.GetField('Missing', $BF).GetValue($null).Contains($missing)
+Check "a file that is not there has no icon: own $($null -eq $missOwn), shown $($null -eq $missShown), noted as missing so Windows is asked once: $noted" `
+  ($null -eq $missOwn -and $null -eq $missShown -and $noted)
+# a tray record's picture: Explorer's snapshot when it is 20 px or more, else the program's own icon, else the snapshot
+function Snap-Entry($key, $exe, $size) { $e = Reg-Entry $key $exe 'made up'; if ($size) { $entT.GetProperty('IconPng').SetValue($e, [byte[]](Png-Bytes $size)) }; $e }
+$cases = @(
+  @{ what = 'a 16 px snapshot of a DLL-like program'; e = (Snap-Entry 'w-small-dll' $dll 16); want = $own },
+  @{ what = 'a 16 px snapshot of a file without an icon'; e = (Snap-Entry 'w-small-plain' $plain 16); want = (Pixels (Call (M $gfx 'DecodePng') $null @(, [byte[]](Png-Bytes 16)))) },
+  @{ what = 'a 32 px snapshot of a DLL-like program'; e = (Snap-Entry 'w-big-dll' $dll 32); want = (Pixels (Call (M $gfx 'DecodePng') $null @(, [byte[]](Png-Bytes 32)))) },
+  @{ what = 'no snapshot, a file without an icon'; e = (Snap-Entry 'w-none-plain' $plain 0); want = $plainType }
+)
+foreach ($c in $cases) {
+  $got = Pixels (Call $pictureM $null @($c.e))
+  Check "picture for $($c.what): $got" ($got -and $got -eq $c.want)
+}
+# an icon in a folder whose record Windows no longer has: the program's own icon
+$it = [Activator]::CreateInstance($itemT); $it.RegKey = 'w-gone'; $it.ExePath = $dll; $it.Title = 'made up'
+$noEntries = New-List $entT
+$forItem = Pixels (Call $pictureForM $null @($it, $noEntries))
+Check "an icon in a folder with no record left shows its program's own icon ($forItem)" ($forItem -eq $own)
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)

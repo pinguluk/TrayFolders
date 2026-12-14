@@ -196,8 +196,8 @@ does to `TrayFolders.log` in the same folder. Delete `TrayFolders.debug` and res
   see the reaction and would repeat the click through Explorer.
 - After a left click through Explorer on an icon that is still visible in the tray, Explorer shows that
   icon's tooltip.
-- Pictures in the flyout are Windows' stored snapshot of each icon, so animated or status-changing icons
-  look static.
+- Pictures in the flyout are Windows' stored snapshot of each icon, or the icon stored in the app's program
+  file when the snapshot is small, so animated or status-changing icons look static.
 - After an Explorer restart, the occasional app does not put its tray icon back until that app is restarted.
 - Tools that force "always show all tray icons" will fight the hiding.
 - With Windows' `^` arrow hidden by the app, a click that has to go through Explorer makes the arrow show

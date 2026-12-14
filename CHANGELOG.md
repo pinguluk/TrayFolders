@@ -77,6 +77,8 @@ version starts with 0, anything may still change.
 
 ### Changed
 
+- A DLL (or other file that stores icons) chosen as a folder's icon shows the first icon stored in it, not
+  Windows' plain icon for DLLs. A program chosen as one shows its icon as before
 - The two buttons that go online (**Get the latest list from GitHub**, **Check for a newer version**) say in
   their tooltip what they fetch and from which address, and **See the list on GitHub**, **Project page** and
   **Report a problem** say which page they open in the browser. When GitHub cannot be reached, the line
@@ -117,6 +119,10 @@ version starts with 0, anything may still change.
 
 ### Fixed
 
+- An app whose program file does not end in `.exe` (a `.bin`, say) shows its own icon in the pop-up, on its
+  chip and in the folder's icon. Before, Windows' small snapshot of the tray icon was swapped for the icon of
+  the file's type, a blank page. The icon stored in a program file is now taken whatever the file is called,
+  and a small snapshot is kept rather than a type's icon when the file stores none
 - `--restore` also makes Windows' menu of hidden icons visible again if a killed copy left it invisible
 - The yellow banner no longer counts a folder you hid as an icon still inside the `^` area, so it no longer
   stays up for good once a folder is hidden; a folder with a very long name is found in the tray too

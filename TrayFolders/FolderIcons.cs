@@ -138,7 +138,10 @@ internal static class FolderIcons
         return Render(dv, size);
     }
 
-    /// <summary>The picture in a file: a picture or .ico as it is, anything else (a program) by the icon Windows shows for it.</summary>
+    /// <summary>
+    /// The picture in a file: a picture or .ico as it is; anything else by the first icon stored in it (a program, a
+    /// DLL: <see cref="Gfx.OwnIcon"/>), else by the icon Windows shows for the file's type.
+    /// </summary>
     private static BitmapSource? FromFile(string path, int size)
     {
         FileInfo info;

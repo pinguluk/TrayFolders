@@ -39,7 +39,7 @@ internal static class Native
     public static readonly IntPtr HWND_TOPMOST = new(-1);
 
     public const int VK_LBUTTON = 0x01, VK_RBUTTON = 0x02, VK_MBUTTON = 0x04, VK_APPS = 0x5D, VK_ESCAPE = 0x1B;
-    public const int SM_CXSMICON = 49;
+    public const int SM_CXICON = 11, SM_CXSMICON = 49;
     public const int SPI_SETNONCLIENTMETRICS = 0x002A, SPI_SETICONMETRICS = 0x002E, SPI_SETWORKAREA = 0x002F;
 
     public const uint MF_STRING = 0x0, MF_SEPARATOR = 0x800, MF_GRAYED = 0x1, MF_CHECKED = 0x8;
@@ -167,6 +167,13 @@ internal static class Native
 
     public const uint SHGFI_ICON = 0x100, SHGFI_LARGEICON = 0x0, SHGFI_SMALLICON = 0x1;
 
+    /// <summary>
+    /// An icon stored in a file (a program, a DLL, an .ico), whatever the file is called. S_OK with the icon, S_FALSE
+    /// when the file stores none, an error when it cannot be read. <paramref name="phiconSmall"/> may be zero.
+    /// </summary>
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SHDefExtractIcon(string pszIconFile, int iIndex, uint uFlags, out IntPtr phiconLarge, IntPtr phiconSmall, uint nIconSize);
+
     // ---- user32 ----------------------------------------------------------------
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -224,6 +231,7 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr hMon, ref MONITORINFO info);
     [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern int GetSystemMetricsForDpi(int index, uint dpi);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
     [DllImport("user32.dll")] public static extern IntPtr CreateIconIndirect(ref ICONINFO info);
     [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
