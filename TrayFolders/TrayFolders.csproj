@@ -13,7 +13,10 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <Version>0.2.0</Version>
     <Product>Tray Folders</Product>
+    <!-- the file description Windows shows for the exe (Task Manager, the file's Properties) -->
+    <AssemblyTitle>Tray Folders</AssemblyTitle>
     <Description>Group Windows 11 system tray icons into folders</Description>
+    <RepositoryUrl>https://github.com/pinguluk/TrayFolders</RepositoryUrl>
     <Company>Tray Folders</Company>
     <Copyright>MIT License</Copyright>
     <ApplicationIcon>app.ico</ApplicationIcon>

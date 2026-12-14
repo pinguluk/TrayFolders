@@ -333,12 +333,18 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+        <DockPanel Margin="0,0,0,12" LastChildFill="False">
+            <!-- the same as Exit in a folder icon's menu, for when no folder icon is in the tray -->
+            <Button x:Name="ExitButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" VerticalAlignment="Center"
+                    Content="Exit Tray Folders" Click="Exit_Click"
+                    ToolTip="Closes Tray Folders and takes its folder icons out of the tray. Your folders are kept. Whether the grouped icons return to the tray is the setting “Put the icons back in the tray when Tray Folders exits”."/>
             <RadioButton x:Name="FoldersTab" Style="{StaticResource Tab}" Content="Folders" IsChecked="True" Checked="Tab_Checked"/>
             <RadioButton x:Name="SettingsTab" Style="{StaticResource Tab}" Content="Settings" Checked="Tab_Checked"/>
-        </StackPanel>
+        </DockPanel>
 
         <!-- ============================== page 1: folders ============================== -->
         <Grid x:Name="FoldersPage" Grid.Row="1">
@@ -347,9 +353,30 @@
                 <ColumnDefinition Width="16"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- At a first start, before anything is grouped: what the app changes in Windows and how that is
+                 undone. "Got it" puts the card away for good (SeenIntro in the settings). -->
+            <Border x:Name="IntroCard" Grid.ColumnSpan="3" Margin="0,0,0,12" Background="{DynamicResource PanelBg}"
+                    BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="8" Padding="16,12,16,12" Visibility="Collapsed">
+                <DockPanel>
+                    <Button x:Name="IntroOk" DockPanel.Dock="Right" Style="{StaticResource AccentBtn}" Content="Got it"
+                            Margin="16,0,0,0" VerticalAlignment="Center" Click="IntroOk_Click" ToolTip="Puts this card away"/>
+                    <StackPanel>
+                        <TextBlock Text="What Tray Folders changes in Windows" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <TextBlock x:Name="IntroText" TextWrapping="Wrap"
+                                   Text="•  In Windows' own tray settings, icons you put in a folder are switched to hidden and each folder's own icon is switched to shown.&#10;•  If you tick it on the Settings page, Windows' ^ arrow is switched off while the app runs.&#10;•  If you tick it on the Settings page, the app is added to the programs that start with Windows."/>
+                        <TextBlock x:Name="IntroUndo" Style="{StaticResource Note}" Margin="0,6,0,0"
+                                   Text="To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon's menu). That switches the arrow back on, and puts the icons back too unless you unticked “Put the icons back in the tray when Tray Folders exits” on the Settings page. “Put all icons back now” on the Settings page puts both back without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings → Personalization → Taskbar → Other system tray icons."/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
             <!-- left: every tray icon Windows knows about -->
-            <DockPanel Grid.Column="0">
+            <DockPanel Grid.Row="1" Grid.Column="0">
                 <TextBlock DockPanel.Dock="Top" Text="Tray icons" FontSize="15" FontWeight="SemiBold"/>
                 <TextBlock DockPanel.Dock="Top" Margin="0,2,0,8" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap"
                            Text="Click icons to select them (Ctrl or Shift for several), then press “Add selected icons” on a folder, or drag them onto it."/>
@@ -423,7 +450,7 @@
             </DockPanel>
 
             <!-- right: the folders -->
-            <DockPanel Grid.Column="2">
+            <DockPanel Grid.Row="1" Grid.Column="2">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <Button DockPanel.Dock="Right" Style="{StaticResource AccentBtn}" Content="+  New folder" Click="NewFolder_Click"
                             VerticalAlignment="Top"/>
@@ -441,7 +468,7 @@
                 <Grid>
                     <TextBlock x:Name="NoFoldersHint" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap" Margin="4,24,4,0"
                                TextAlignment="Center" FontSize="14"
-                               Text="No folders yet. Press “New folder” to create your first one, or “Auto-group” to have the tray sorted for you."/>
+                               Text="No folders yet. Press “New folder” to create your first one, or “Auto-group” to have the tray sorted for you. Without a folder nothing of Tray Folders is in the tray, so closing this window also closes the app."/>
                     <ScrollViewer x:Name="FolderScroll" VerticalScrollBarVisibility="Auto" PreviewDragOver="FolderScroll_DragOver">
                         <ItemsControl x:Name="FolderList">
                             <ItemsControl.ItemTemplate>
@@ -492,7 +519,7 @@
                                                         </StackPanel>
                                                     </Button>
                                                     <TextBox Text="{Binding Name, Mode=OneTime}" FontSize="14" FontWeight="SemiBold" Padding="4,3"
-                                                             LostFocus="FolderName_LostFocus" KeyDown="FolderName_KeyDown" AllowDrop="False"
+                                                             GotFocus="FolderName_GotFocus" LostFocus="FolderName_LostFocus" KeyDown="FolderName_KeyDown" AllowDrop="False"
                                                              ToolTip="Folder name (shown in the pop-up)"/>
                                                 </DockPanel>
                                                 <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="{Binding HiddenNote}"
@@ -561,6 +588,9 @@
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
+                                                <!-- security software in this folder, by name: it can be clicked here and is never hidden -->
+                                                <TextBlock Style="{StaticResource Note}" Margin="2,8,0,0" Text="{Binding SecurityNote}"
+                                                           Visibility="{Binding SecurityVisibility}"/>
                                                 <TextBlock Text="Empty. Add icons from the list on the left." Foreground="{DynamicResource InkSoft}"
                                                            Margin="2,10,0,2" Visibility="{Binding EmptyVisibility}"/>
                                             </StackPanel>
@@ -799,6 +829,14 @@
                         <CheckBox x:Name="RestoreBox" Content="Put the icons back in the tray when Tray Folders exits" Margin="0,0,0,8"
                                   Click="Option_Click"
                                   ToolTip="They return to the places they had, and are grouped again at the next start"/>
+                        <!-- the way back: what the app changed in the tray is undone, without leaving the app -->
+                        <Button x:Name="PutBackButton" Style="{StaticResource Btn}" Content="Put all icons back now" HorizontalAlignment="Left"
+                                Margin="0,2,0,6" Click="PutBack_Click"
+                                ToolTip="The same as starting the app with --restore, without leaving it"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,0,0,10"
+                                   Text="Puts every icon Tray Folders has hidden back in the tray, switches Windows' ^ arrow on again if Tray Folders switched it off, and unticks “Hide grouped icons from the tray”. Your folders stay as they are."/>
+                        <TextBlock x:Name="PutBackStatus" Style="{StaticResource Note}" Margin="0,-4,0,10" Foreground="{DynamicResource Ink}"
+                                   Visibility="Collapsed"/>
                         <CheckBox x:Name="AutostartBox" Content="Start with Windows" Click="Option_Click"/>
                     </StackPanel>
                 </Border>
@@ -1037,13 +1075,39 @@
             </Border>
         </Popup>
 
+        <!-- What Windows refused: changes to the tray icons, the switch of its ^ arrow, or saving the settings.
+             Shown under both pages, and gone by itself once a later try works. -->
+        <Border x:Name="ProblemStrip" Grid.Row="2" Margin="0,12,0,0" Background="{DynamicResource WarnBg}"
+                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <Button x:Name="ProblemRetry" Style="{StaticResource Btn}" Content="Try again" Margin="0,0,8,0"
+                            Click="ProblemRetry_Click" ToolTip="Makes the same changes once more"/>
+                    <Button x:Name="ProblemPage" Style="{StaticResource Btn}" Content="Troubleshooting page"
+                            Click="ProblemPage_Click" ToolTip="Opens the “Antivirus” part of the project's Troubleshooting page in your browser"/>
+                </StackPanel>
+                <TextBlock x:Name="ProblemText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
+            </DockPanel>
+        </Border>
+
         <!-- pending change banner -->
-        <Border x:Name="Banner" Grid.Row="2" Margin="0,12,0,0" Background="{DynamicResource WarnBg}"
+        <Border x:Name="Banner" Grid.Row="3" Margin="0,12,0,0" Background="{DynamicResource WarnBg}"
                 BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
             <DockPanel>
                 <Button x:Name="RestartButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Restart Explorer…"
                         Margin="12,0,0,0" VerticalAlignment="Center" Click="RestartExplorer_Click"/>
                 <TextBlock x:Name="BannerText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- What happened to the settings file when it was read: an older version of the app had rewritten it,
+             or it was damaged or missing. Shown under both pages until "OK" puts it away. -->
+        <Border x:Name="NoticeStrip" Grid.Row="4" Margin="0,12,0,0" Background="{DynamicResource WarnBg}"
+                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="NoticeOk" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="OK"
+                        Margin="12,0,0,0" VerticalAlignment="Center" Click="NoticeOk_Click" ToolTip="Puts this message away"/>
+                <TextBlock x:Name="NoticeText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
             </DockPanel>
         </Border>
     </Grid>

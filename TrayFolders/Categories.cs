@@ -220,6 +220,7 @@ internal static class AppInfo
     public const string RepoUrl = "https://github.com/" + Repo;
     public const string ReleasesUrl = RepoUrl + "/releases/latest";
     public const string IssuesUrl = RepoUrl + "/issues";
+    public const string TroubleshootingUrl = RepoUrl + "/blob/main/docs/troubleshooting.md#antivirus";
     public const string CategoriesPage = RepoUrl + "/blob/main/TrayFolders/categories.json";
     public const string CategoriesUrl = "https://raw.githubusercontent.com/" + Repo + "/main/TrayFolders/categories.json";
     public const string LatestReleaseApi = "https://api.github.com/repos/" + Repo + "/releases/latest";

@@ -58,7 +58,6 @@ internal static class TrayChannels
     /// within a second; but some that never answer refresh their icon every few seconds, message number
     /// included (DesktopOK: every five), and that is as good.</summary>
     private const int PatientMs = 7000;
-    private const int ERROR_ACCESS_DENIED = 5;
 
     private static readonly object Sync = new();
     private static readonly List<IconChannel> Channels = new();
@@ -96,6 +95,8 @@ internal static class TrayChannels
     /// <summary>The live channel for a folder item, or null when its app has not told us yet.</summary>
     public static IconChannel? For(FolderItem item)
     {
+        // security software is never sent a click: nothing heard about its icon is put to use (see Askable)
+        if (Categorizer.IsSecuritySoftware(item)) return null;
         var mine = Live(item.ExePath);
         if (mine.Count <= 1) return mine.FirstOrDefault();
         // a program with several icons: take the one the item's record names
@@ -322,18 +323,34 @@ internal static class TrayChannels
     // ---- learning channels -----------------------------------------------------------------------------------
 
     /// <summary>
-    /// Ask the running programs behind these paths how their icons want to be called. Returns at once.
+    /// Ask the running programs behind these icons how their icons want to be called. Returns at once.
     /// A process that was asked less than <paramref name="againAfterMs"/> ago is left alone.
     /// </summary>
-    public static void LearnAsync(IEnumerable<string> exePaths, long againAfterMs = long.MaxValue)
+    public static void LearnAsync(IEnumerable<FolderItem> items, long againAfterMs = long.MaxValue)
     {
-        var wanted = new HashSet<string>(exePaths.Where(p => !string.IsNullOrEmpty(p)), StringComparer.OrdinalIgnoreCase);
+        var wanted = Askable(items);
         if (wanted.Count == 0) return;
         new Thread(() =>
         {
             try { Learn(wanted, againAfterMs); }
             catch (Exception ex) { Log.Write($"channels: learning failed: {ex.GetType().Name}: {ex.Message}"); }
         }) { IsBackground = true, Name = "tray channels" }.Start();
+    }
+
+    /// <summary>
+    /// The programs behind these icons that may be asked. Security software is left out
+    /// (<see cref="Categorizer.IsSecuritySoftware(FolderItem)"/>): its programs are never asked to register
+    /// their icons again and never sent a click (<see cref="For"/>), so a click on such an icon in a folder
+    /// goes through Explorer, like a click on it in the tray. An icon's title can say what its file does not,
+    /// so one such icon leaves its whole program out. This goes by the icons alone, never by what else is
+    /// installed or running.
+    /// </summary>
+    internal static HashSet<string> Askable(IEnumerable<FolderItem> items)
+    {
+        var list = items.Where(i => !string.IsNullOrEmpty(i.ExePath)).ToList();
+        var paths = new HashSet<string>(list.Select(i => i.ExePath), StringComparer.OrdinalIgnoreCase);
+        paths.ExceptWith(list.Where(i => Categorizer.IsSecuritySoftware(i)).Select(i => i.ExePath).ToList());
+        return paths;
     }
 
     private static void Learn(HashSet<string> exePaths, long againAfterMs)
@@ -426,7 +443,7 @@ internal static class TrayChannels
     private static readonly System.Text.RegularExpressions.Regex WpfUiTrayWindow = new(@"^wpfui_th_\d+_(\d+)$");
 
     /// <summary>
-    /// Message numbers that can be had without the program's answer. Three cases:
+    /// Message numbers that can be had without the program's answer. Two cases:
     ///
     /// The WPF-UI library (CompactGUI uses it) does not put its icon back after an Explorer restart, so it does
     /// not answer either. But it always uses message 0x800 with the classic layout, and names its hidden icon
@@ -437,17 +454,14 @@ internal static class TrayChannels
     /// its icon afresh once a minute, far too rarely to wait for. It always uses message 0x8001 and version 4,
     /// one window of class "NotifyIconListenerWindowClass" per icon, and identifies the icon by GUID.
     ///
-    /// A program that runs with higher rights than we do (NVIDIA's settings icon belongs to a system process)
-    /// may never get our question: Windows does not deliver messages upwards. The one exception Windows makes
-    /// for a tray icon's window is the icon's own message number, or Explorer could not report clicks either.
-    /// So for such a window, the single number between WM_USER and 0xBFFF that is let through is the one. Each
-    /// number is tried with an empty message, which for an icon means "no event".
+    /// A program that runs with higher rights than we do may never get our question: Windows does not deliver
+    /// messages upwards. Nothing is tried to find its number another way: unless the program happens to
+    /// refresh its icon while we listen, clicks on it go through Explorer.
     /// </summary>
     private static List<IconChannel> Guesses(Dictionary<uint, string> targets, Dictionary<uint, List<IntPtr>> windows)
     {
         var found = new List<IconChannel>();
         List<TrayRegEntry>? records = null;
-        uint nobodyListens = Native.RegisterWindowMessage("TrayFolders.NobodyListens");
         foreach (var (pid, path) in targets)
         {
             if (!windows.TryGetValue(pid, out var list) || list.Count == 0) continue;
@@ -476,26 +490,6 @@ internal static class TrayChannels
                 if (live.Count == 1)
                     found.Add(new IconChannel { Hwnd = intel[0], Uid = 0, Guid = live[0], Callback = 0x8001, Version = 4, Hits = 1, Pid = pid, ExePath = path, Seen = now,
                                                 Source = "Intel's tray library's fixed number" });
-            }
-
-            // shielded from us? Then a message nobody can have asked for must bounce.
-            if (PostMessage(list[0], nobodyListens, IntPtr.Zero, IntPtr.Zero) || Marshal.GetLastWin32Error() != ERROR_ACCESS_DENIED) continue;
-            records ??= TrayRegistry.ReadAll();
-            foreach (uint uid in records.Where(r => r.Uid != null && string.Equals(r.ExePath, path, StringComparison.OrdinalIgnoreCase))
-                                        .Select(r => r.Uid!.Value).Distinct())
-            {
-                IntPtr h = list.FirstOrDefault(w => Native.IconRect(w, uid, Guid.Empty, out _));
-                if (h == IntPtr.Zero) continue;
-                uint only = 0;
-                int passed = 0;
-                for (uint msg = WM_USER; msg <= 0xBFFF && passed < 2; msg++)
-                    if (PostMessage(h, msg, IntPtr.Zero, IntPtr.Zero)) { passed++; only = msg; }
-                if (Log.On) Log.Write($"channels: {Path.GetFileName(path)} ({pid}) runs with higher rights; of the private message numbers, Windows lets " +
-                                      (passed == 1 ? $"only 0x{only:X} through to its icon window 0x{h.ToInt64():X} (icon {uid})" : passed == 0 ? "none through" : "several through, so it is not clear which is the icon's"));
-                // version 4 first: an app with the classic layout ignores it, the other way round a menu can open in the wrong place
-                if (passed == 1)
-                    found.Add(new IconChannel { Hwnd = h, Uid = uid, Callback = only, Version = 4, Pid = pid, ExePath = path, Seen = now,
-                                                Source = "the one number Windows lets through to it" });
             }
         }
         return found;
@@ -742,7 +736,6 @@ internal static class TrayChannels
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeoutMs, out IntPtr result);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool SendNotifyMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
     /// <summary>The title as the window manager has it: unlike GetWindowText this never calls into the other program.</summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int InternalGetWindowText(IntPtr h, System.Text.StringBuilder text, int max);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);

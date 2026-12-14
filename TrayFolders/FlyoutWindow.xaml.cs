@@ -269,7 +269,6 @@ internal partial class FlyoutWindow : Window
     private void Place()
     {
         if (_hwnd == IntPtr.Zero || !Native.GetWindowRect(_hwnd, out var wr)) return;
-        int w = wr.Width, h = wr.Height;
         Native.RECT anchor;
         if (_hasIconRect) anchor = _iconRect;
         else
@@ -277,35 +276,68 @@ internal partial class FlyoutWindow : Window
             var p = Native.CursorPos();
             anchor = new Native.RECT { Left = p.X - 8, Top = p.Y - 8, Right = p.X + 8, Bottom = p.Y + 8 };
         }
-        int ax = anchor.Left + anchor.Width / 2, ay = anchor.Top + anchor.Height / 2;
-        var (mon, work, scale) = Native.MonitorAt(ax, ay);
+        var (mon, work, scale) = Native.MonitorAt(anchor.Left + anchor.Width / 2, anchor.Top + anchor.Height / 2);
         int m = (int)Math.Round(ShadowMargin * scale), gap = (int)Math.Round(Gap * scale);
+        var (x, y) = PlaceCard(Rect(anchor), Rect(work), Rect(mon), wr.Width, wr.Height, m, gap, _hasIconRect);
+        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+
+        static Int32Rect Rect(Native.RECT r) => new(r.Left, r.Top, r.Width, r.Height);
+    }
+
+    private enum Side { Bottom, Top, Right, Left }
+
+    /// <summary>
+    /// Where the pop-up's window goes (its top left corner), all in physical pixels: on the side of the folder
+    /// icon away from the taskbar, then kept on the monitor. <paramref name="anchor"/> is the icon, or a small
+    /// square around the pointer when <paramref name="hasIconRect"/> is false; <paramref name="w"/> and
+    /// <paramref name="h"/> are the window's size with its shadow margin <paramref name="m"/>.
+    /// The taskbar is on the side where the icon lies outside the work area. A taskbar that hides itself leaves
+    /// the work area the whole monitor: then it is on the monitor's edge nearest to the icon.
+    /// </summary>
+    internal static (int X, int Y) PlaceCard(Int32Rect anchor, Int32Rect work, Int32Rect mon, int w, int h, int m, int gap, bool hasIconRect)
+    {
+        int aLeft = anchor.X, aTop = anchor.Y, aRight = anchor.X + anchor.Width, aBottom = anchor.Y + anchor.Height;
+        int workLeft = work.X, workTop = work.Y, workRight = work.X + work.Width, workBottom = work.Y + work.Height;
+        int monLeft = mon.X, monTop = mon.Y, monRight = mon.X + mon.Width, monBottom = mon.Y + mon.Height;
+        int ax = aLeft + anchor.Width / 2, ay = aTop + anchor.Height / 2;
+
+        Side side;
+        if (!hasIconRect || aTop >= workBottom - 2) side = Side.Bottom;   // or unknown: open upwards
+        else if (aBottom <= workTop + 2) side = Side.Top;
+        else if (aLeft >= workRight - 2) side = Side.Right;
+        else if (aRight <= workLeft + 2) side = Side.Left;
+        else
+        {
+            // the icon is inside the work area: the taskbar hides itself. Ties go to the bottom, then top, right, left.
+            int toBottom = monBottom - ay, toTop = ay - monTop, toRight = monRight - ax, toLeft = ax - monLeft;
+            int least = Math.Min(Math.Min(toBottom, toTop), Math.Min(toRight, toLeft));
+            side = toBottom == least ? Side.Bottom : toTop == least ? Side.Top : toRight == least ? Side.Right : Side.Left;
+        }
 
         int x, y;
-        if (anchor.Top >= work.Bottom - 2 || !_hasIconRect)      // taskbar at the bottom (or unknown): open upwards
+        switch (side)
         {
-            x = ax - w / 2;
-            y = Math.Min(anchor.Top, work.Bottom) - gap - (h - m);
-        }
-        else if (anchor.Bottom <= work.Top + 2)                  // taskbar at the top
-        {
-            x = ax - w / 2;
-            y = Math.Max(anchor.Bottom, work.Top) + gap - m;
-        }
-        else if (anchor.Left >= work.Right - 2)                  // taskbar on the right
-        {
-            x = Math.Min(anchor.Left, work.Right) - gap - (w - m);
-            y = ay - h / 2;
-        }
-        else                                                     // taskbar on the left
-        {
-            x = Math.Max(anchor.Right, work.Left) + gap - m;
-            y = ay - h / 2;
+            case Side.Bottom:
+                x = ax - w / 2;
+                y = Math.Min(aTop, workBottom) - gap - (h - m);
+                break;
+            case Side.Top:
+                x = ax - w / 2;
+                y = Math.Max(aBottom, workTop) + gap - m;
+                break;
+            case Side.Right:
+                x = Math.Min(aLeft, workRight) - gap - (w - m);
+                y = ay - h / 2;
+                break;
+            default:
+                x = Math.Max(aRight, workLeft) + gap - m;
+                y = ay - h / 2;
+                break;
         }
         // keep the visible card (window minus shadow margin) on this monitor
-        x = Math.Clamp(x, mon.Left + 4 - m, Math.Max(mon.Left + 4 - m, mon.Right - 4 + m - w));
-        y = Math.Clamp(y, mon.Top + 4 - m, Math.Max(mon.Top + 4 - m, mon.Bottom - 4 + m - h));
-        Native.SetWindowPos(_hwnd, Native.HWND_TOPMOST, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        x = Math.Clamp(x, monLeft + 4 - m, Math.Max(monLeft + 4 - m, monRight - 4 + m - w));
+        y = Math.Clamp(y, monTop + 4 - m, Math.Max(monTop + 4 - m, monBottom - 4 + m - h));
+        return (x, y);
     }
 
     private Native.RECT CardRect()

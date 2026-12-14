@@ -180,7 +180,11 @@ internal static class Themes
 
         Color fly = FlyColor(cfg.Theme, cfg.FlyoutTheme, cfg.ThemeColor, cfg.FlyoutColor);
         bool flyLight = Luma(fly) > 0.4;
-        Color flyInk = flyLight ? Colors.Black : Colors.White;
+        // The pop-up's text is black or white, whichever reads better on its colour. On a mid-tone colour of
+        // one's own that can be black while flyLight (it decides the square behind the icons) says dark.
+        Color flySolid = Color.FromRgb(fly.R, fly.G, fly.B);
+        Color flyInk = InkOn(flySolid);
+        bool flyDark = flyInk == Colors.White;
         // Behind each icon in the pop-up. Left to the app: tray icons are drawn for the taskbar, so a light
         // pop-up over a dark taskbar's white icons (or the other way round) gets a soft square behind them.
         Color backdrop = cfg.IconBackground == "none" ? Colors.Transparent
@@ -219,7 +223,10 @@ internal static class Themes
             ["FlyBg"] = fly,
             ["FlyEdge"] = Alpha(flyInk, 0x33),
             ["FlyInk"] = flyInk,
-            ["FlyStatus"] = Parse(flyLight ? "#A14A00" : "#FFB36B"),
+            // the quieter text (the header, the names under the icons): a quarter of the way towards the
+            // pop-up's colour, pulled back as far as it takes to stay readable
+            ["FlyInkSoft"] = Legible(Mix(flyInk, flySolid, 0.25), flySolid, flyDark, 4.5),
+            ["FlyStatus"] = Legible(Parse(flyDark ? "#FFB36B" : "#A14A00"), flySolid, flyDark, 4.5),
             ["TileHover"] = Alpha(flyInk, 0x26),
             ["TilePressed"] = Alpha(flyInk, 0x14),
             ["TileBackdrop"] = backdrop,

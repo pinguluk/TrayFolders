@@ -14,11 +14,35 @@ a grouped icon is moved into the `^` hidden-icons area, where the app still reac
 - Only icons that were showing in the tray are touched, and the app remembers which ones it hid. Removing an
   icon from a folder, deleting a folder, unticking the option or `--restore` puts exactly those back; an icon
   that already lived in `^` stays there.
+- Icons of security software (antivirus, endpoint protection) are never hidden, also when the user put one
+  in a folder, so that its warnings stay in view. Which programs count is a fixed list of product names in
+  `Categorizer.cs`, matched against what the program says about itself and the icon's title; no category
+  list can change it. It is a rule about which icons the app acts on: the app does not check whether such a
+  program is installed, and does nothing differently when one is. An icon of theirs that an earlier version
+  hid is put back.
 - Leaving the app (Exit in a folder icon's menu) puts them back as well, and the next start hides them
   again. Windows keeps its own list of where each tray icon sits (`UIOrderList` in the same registry key),
-  and hiding does not change that list, so an icon returns to the place it had.
-- If the app is ended some other way (killed, or Windows shuts down while it starts with Windows), nothing is
-  lost: the grouped icons are simply in `^`, and `TrayFolders.exe --restore` puts them back.
+  and hiding does not change that list, so an icon returns to the place it had. If Windows refuses to put
+  one back, a message says so before the app goes, since nothing tries again after that.
+- When Windows shuts down or you sign out and the app starts with Windows, the icons are left hidden on
+  purpose: the app is back before anyone looks at the tray.
+- If the app is ended some other way (killed, a crash, the power goes), nothing puts the icons back. They
+  stay in `^`, and out of reach if the app had switched the `^` arrow off, until the app runs again or
+  they are switched on by hand. Two things make that recoverable:
+  - The list of icons the app hid is written to `settings.json` before the first switch is flipped, so a
+    kill half-way through leaves no hidden icon unrecorded. If the list cannot be saved, the icons are not
+    hidden.
+  - The settings carry a mark (`CleanExit`) that is off while the app runs and on after Exit or the end of
+    the Windows session. A start that finds it off logs it, and the window says once that the icons stayed
+    hidden.
+- To put everything back: **Put all icons back now** on the Settings page, or `TrayFolders.exe --restore`
+  (it also works with no folder icon in the tray). Both set every icon on the list to show again, untick
+  "Hide grouped icons" so that they stay, and switch the `^` arrow on if the app had it off. If the app is
+  running, `--restore` closes it first. If it does not close, `--restore` changes nothing, since the running
+  copy would later save its own settings over what `--restore` saved. `--restore`
+  also undoes a hidden-icons menu that was left invisible by a kill in the middle of a click, as every
+  normal start does. By hand: Settings → Personalization → Taskbar → Other system tray icons, where
+  **Hidden icon menu** is the arrow.
 - If the tray still looks wrong a few seconds after a change, the manager shows a yellow banner with a
   **Restart Explorer…** button. That has not been needed since the app is started the normal way.
 
@@ -50,10 +74,11 @@ gets a program it does not know yet:
   Support Assistant): window class `NotifyIconListenerWindowClass`, message 0x8001, version 4; it ignores
   the question and instead registers its icon afresh once a minute, too rarely to wait for.
 - **Programs with higher rights.** Windows does not deliver messages from a normal program to one that runs
-  elevated or as a system service (NVIDIA's settings icon), so the question may never arrive. The exception
-  Windows makes for a tray icon's window is the icon's own message number, or Explorer could not report
-  clicks either. The app therefore tries which single private number gets through, using empty messages that
-  mean "no event".
+  elevated or as a system service, so the question may never arrive. The app does not try to find the
+  number another way. Unless such a program refreshes its icon while the app is listening, clicks on its
+  icon go through Explorer.
+- **Security software** (antivirus, endpoint protection) is never asked, and a click on its icon in a folder
+  always goes through Explorer, even when the app heard its number by reading along.
 
 Where the number was not learned from the program's own registration, the layout of the message (classic or
 "version 4") is only assumed. The first right click on such an icon settles it: the app sends the assumed
@@ -98,13 +123,15 @@ fallback.
 - `Categorizer.cs`: the rules behind Auto-group. The table of app names it uses is `categories.json`, read
   by `Categories.cs`: the copy built into the exe, a newer one fetched from this repository if the user asked
   for it (`%AppData%\TrayFolders\categories.json`, used only when its `updated` date is later), and the
-  user's own `my-categories.json`, which is asked first.
+  user's own `my-categories.json`, which is asked first. The list of security software the app leaves alone
+  (`SecuritySoftware`) is in the code, not in these files.
 - `DragGhost.cs`: the copy that follows the pointer while an icon or a folder is dragged to another place. A
   small window of its own that lets the mouse through, so drops reach what is under it.
 - `Themes.cs`: the themes. The chosen one becomes a set of named brushes in the application's resources;
   both windows refer to them dynamically, so a change shows at once. Text colours are derived so that they
   stay readable on whatever highlight colour was picked. A theme of the user's own is derived whole from
-  one colour (`FromColor`); the pop-up's colours come from its own theme setting (`FlyColor`).
+  one colour (`FromColor`); the pop-up's colours come from its own theme setting (`FlyColor`). The pop-up's
+  text is black or white, whichever reads better on its colour, and its quieter text is kept readable too.
 - `IconLocator` (in `TrayRegistry.cs`): whether an icon exists right now. `Locate` asks Explorer for each
   recorded icon by window and id; `PresentKeys` adds the icons whose current window and id the app itself
   told us (`TrayChannels.IconIds`), because some apps use a new id at every start. The manager window also
@@ -113,6 +140,11 @@ fallback.
   follows at once. The app switches it off at its start and on at its exit when asked to. `OverflowSession`
   (in `TrayAutomation.cs`) switches it on for the length of a click that has to go through the flyout.
 - `Config.cs`: the settings file and its defaults; values edited by hand are brought back into range.
+  Properties it does not know (a newer version wrote them) are kept and written back. Every save also writes
+  a copy, `settings.backup.json`. Reading compares the two as written: a `settings.json` whose
+  `SchemaVersion` is lower than the copy's (version 0.1.0 writes none, which counts as 1) was rewritten by an
+  older version, and what is missing in it is taken from the copy. A file that cannot be read is moved aside
+  and the copy is used.
 - `TrayHost.cs`, `FlyoutWindow`, `ManagerWindow`, `App`: the folder icons and the UI. While a flyout is open it
   receives raw mouse input (button presses only are looked at) so that a click anywhere else closes it; this
   is switched off again when the flyout closes. After a right click it watches for the clicked app's menu.

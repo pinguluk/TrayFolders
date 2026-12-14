@@ -11,12 +11,20 @@ Get the latest version from the [Releases page](https://github.com/pinguluk/Tray
 | `TrayFolders-x.y.z-win-x64.zip` | small | the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) (x64) |
 | `TrayFolders-x.y.z-win-x64-self-contained.zip` | about 70 MB | nothing |
 
-1. Unzip `TrayFolders.exe` to a folder where it can stay, for example `%LocalAppData%\Programs\TrayFolders`.
+1. To make sure the zip is the one that was published, compare it with `SHA256SUMS.txt` on the release page
+   (see [Check the download](troubleshooting.md#check-the-download)).
+2. Unzip it to a folder where it can stay, for example `%LocalAppData%\Programs\TrayFolders`. The small zip
+   holds `TrayFolders.exe`; the self-contained one also has a few DLLs of .NET that stay next to it.
    Windows remembers tray icon settings per program path, so moving the exe later means Windows treats its
-   folder icons as new ones.
-2. Start it. The files are not code-signed: Windows SmartScreen may show "Windows protected your PC" the
-   first time (More info → Run anyway).
-3. Tick **Start with Windows** on the Settings page if you want it to.
+   folder icons as new ones. An antivirus exception for the app is per path too.
+3. Start it. The files are not code-signed: Windows SmartScreen may show "Windows protected your PC" the
+   first time (More info → Run anyway). Some antivirus products stop the app:
+   [Antivirus](troubleshooting.md#antivirus) says why, and how to allow it without switching any protection
+   off.
+4. At the first start the window opens on the Folders page with a card, **What Tray Folders changes in
+   Windows**: what the app changes in Windows' own settings and how each change is undone. **Got it** puts
+   the card away for good.
+5. Tick **Start with Windows** on the Settings page if you want it to.
 
 Requirements: Windows 11, 64-bit. It was developed on 23H2 (build 22631) with the taskbar at the bottom.
 Windows 10 is not supported: its tray works differently.
@@ -31,7 +39,8 @@ Windows 10 is not supported: its tray works differently.
    open: the app's menu counts as part of the folder while it shows, so you can choose from it or right-click
    the next icon straight away. A click anywhere else closes the folder.
 3. Right-click a folder icon for **Folder settings…** (the app's window, at that folder: name, icon,
-   contents), **App settings…** and **Exit Tray Folders**.
+   contents), **App settings…** and **Exit Tray Folders**. The same **Exit Tray Folders** is a button at the
+   top right of the app's window. With no folder at all, closing the window closes the app.
 4. Put things in the order you like. In the app's window, drag a folder by the handle at its left to move it
    up or down, and drag an icon to another place in its folder or onto another folder. In an open folder in
    the tray you can drag an icon to another place as well. Dragging works as it does in Windows' own tray:
@@ -39,11 +48,34 @@ Windows 10 is not supported: its tray works differently.
    the others move when you let go. (The order of the folder icons in the tray itself is kept by Windows:
    drag them there, like any tray icon.)
 
-Exiting the app puts the grouped icons back in the tray, in the places they had; the next start groups them
-again.
+Exiting the app puts the grouped icons back in the tray, in the places they had, unless you unticked **Put
+the icons back in the tray when Tray Folders exits** on the Settings page; the next start groups them
+again. Your folders are kept either way. If Windows refuses to put an icon back or to switch the `^` arrow
+on, a message says so before the app closes. If the app is ended some other way (killed, a crash, the power
+goes), they stay hidden until it runs again. Its next start says so in the window, and **Put all icons back
+now** on the Settings page puts them back.
+
+### A folder's card
+
+Each folder has a card on the Folders page, with from left to right:
+
+- the handle (six dots): drag it to move the folder up or down in the list
+- the folder's icon: a click opens the icon picker (see [Folder icons](#folder-icons))
+- its name: click it and type. The name is shown at the top of the pop-up and as the tooltip of the folder
+  icon in the tray
+- the eye: takes the folder's icon out of the tray (see [Hiding a folder](#hiding-a-folder))
+- **Add selected icons**: puts the icons selected in the list on the left into this folder. It says how many
+  are selected, and is greyed out when none are
+- **Delete**: deletes the folder, after asking if it holds icons. Its icons go back to where Windows had
+  them before
+
+Under them, one chip for each icon in the folder: drag it to another place or onto another folder; its eye
+leaves it out while its app is not running (see [Apps that are not running](#apps-that-are-not-running)), and
+✕ takes it out of the folder and back into the tray.
 
 ### The list of tray icons
 
+The box at the top filters the list by name. An icon that is in a folder has the folder's name beside it.
 Windows keeps a record of every app that ever showed a tray icon, so the list has two parts:
 
 - **In the tray now**: the icon exists at this moment, in the tray or behind Windows' `^` arrow.
@@ -64,7 +96,15 @@ If you would rather not see it:
 The eye on a folder's card takes the folder's icon out of the tray. The icons in it stay grouped, so with
 **Hide grouped icons from the tray** on they stay out of the tray too: a place for icons you never want to
 see. Windows still shows them behind its `^` arrow, unless that is switched off too (below). If every folder
-is hidden, nothing of Tray Folders is in the tray: start it again to get its window.
+is hidden, nothing of Tray Folders is in the tray: start it again to get its window. It keeps running until
+you press **Exit Tray Folders** there.
+
+### Security software
+
+Icons of security software (antivirus, endpoint protection) always stay in the tray, so that their warnings
+stay in view. Auto-group never puts them in a folder. If you put one in a folder yourself, you can click it
+there, but it is not hidden from the tray, and the folder's card says so. Which programs count is a fixed
+list of product names in the app, which no category list can change.
 
 ### Windows' own ^ arrow
 
@@ -86,7 +126,7 @@ is the same switch as Windows' own (Settings → Personalization → Taskbar →
 
 The window's **Settings** page (also reached with **App settings…** in a folder icon's menu). The pane on
 the right is a live preview: it shows a folder with the settings as they are, and acts out a change of
-"open on hover" or "close after a click".
+"open on hover" or "close after a click". Click it to see a folder open. In a narrow window it is left out.
 
 - **Settings window**: the theme of the app's own window (Match Windows, Light, Dark, Black, Midnight,
   Slate, Forest, Grape, Sand, Rose, or **Your own**, made from one colour you pick) and its highlight colour
@@ -100,13 +140,40 @@ the right is a live preview: it shows a folder with the settings as they are, an
   tone behind icons made from the icons inside), none (the icons alone, a little larger), or a tile in a
   colour you pick, which is also put behind a folder's symbol.
 - **Behaviour**: open on hover and how long the pointer has to rest first, hide grouped icons, hide Windows'
-  `^` arrow, put the icons back when the app exits, start with Windows.
-- **App categories** and **About**: see [Auto-group](#auto-group) and
-  [Your data](#your-data-and-removing-the-app).
+  `^` arrow, put the icons back when the app exits, start with Windows. **Put all icons back now** puts
+  every icon the app has hidden back in the tray, switches Windows' `^` arrow on again if the app switched
+  it off, and unticks **Hide grouped icons from the tray**, so they stay. Your folders are kept.
+- **App categories**: the list Auto-group sorts by, with **Get the latest list from GitHub**, **Edit my own
+  list…** and **See the list on GitHub** (see [Auto-group](#auto-group)).
+- **About**: the version, **Check for a newer version** (see [Your data](#your-data-and-removing-the-app)),
+  and **Project page** and **Report a problem**, which open the project's page and its list of issues on
+  GitHub in your browser.
 
 "Your own" and "A colour…" open a colour picker: drag on the square (how strong, how bright) or on the
 strip (which colour), or type a colour as `#RRGGBB` and press Enter. The colour is put to use each time you
 let go of the mouse.
+
+## Messages in the window
+
+Under both pages the window can show up to three strips. Each goes away when it is no longer true or when
+you put it away.
+
+- **Windows refused a change.** Windows did not let the app change a tray icon's switch or its `^` arrow, or
+  the settings could not be saved. The strip says how many changes were refused and what follows from it,
+  for example that grouped icons are not hidden. Security software can cause this. **Try again** makes the
+  same changes once more, and **Troubleshooting page** opens [Antivirus](troubleshooting.md#antivirus) in
+  your browser. The strip goes away by itself once a later try works.
+- **What the app found at its start**, with **OK** to put it away: the settings file was rewritten by an
+  older version, was damaged or was missing (see [Your data](#your-data-and-removing-the-app)), or the last
+  run did not close properly and left icons hidden (see [Folders](#folders)).
+- **Windows has not applied a change by itself**: a few seconds after a change, a folder icon is still
+  inside the `^` area, or a grouped icon still shows in the tray. Drag the icons in or out of the `^` area
+  yourself, or press **Restart Explorer…**, which asks first (the taskbar disappears for a few seconds and
+  open File Explorer windows close; your apps keep running). Signing out and in again does the same. With
+  Windows' `^` arrow off there is nowhere to drag them, so only the restart helps.
+
+Short messages also appear under the folders, for example when every folder is hidden, or when a picture
+chosen for a folder's icon cannot be read.
 
 ## Folder icons
 
@@ -132,33 +199,61 @@ know. It first shows what it would do and changes nothing until you press OK.
   matched on your PC against what each program says about itself (file name, folder, description, product,
   company) and then the icon's title. Nothing about your apps leaves the machine.
 - The list is built into the app. **Settings → App categories → Get the latest list from GitHub** fetches the
-  current one without waiting for a new version of the app.
+  current one without waiting for a new version of the app; **See the list on GitHub** opens it in your
+  browser.
 - **Edit my own list…** opens `%AppData%\TrayFolders\my-categories.json`, where you can add apps to a
   category, make categories of your own, or name icons Auto-group should leave alone. Your list is asked
-  first. If an app is missing that other people have too, a pull request for the shared list helps everybody
-  (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+  first. Upper and lower case do not matter in a category's name: `games` in your list is the built-in
+  `Games`, and the folder is named as you wrote it. If an app is missing that other people have too, a pull
+  request for the shared list helps everybody (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 - A new folder is only made for two or more icons; a single icon of a kind stays in the tray.
 - If you already have a folder for that kind (same name, or one you filled mostly with such apps), the icons
   are added to it instead.
 - Icons that are small controls in their own right (virtual-desktop switchers, speed meters) and Explorer's
   own icons are left in the tray.
+- Security software (antivirus, endpoint protection) is always left in the tray, whatever a category list
+  says (see [Security software](#security-software)). The "Security" folder is for password managers and
+  the like.
 
 ## Command line
 
-- no arguments: start (or bring up the window of the copy that is already running)
+- no arguments: start (or bring up the window of the copy that is already running; a copy that is still
+  starting opens it once it is up, and if it does not answer within a few seconds a message says so)
 - `--background`: start without opening the window (used by "Start with Windows")
-- `--restore`: set every icon the app hid back to "show in tray", then exit (add `--quiet` for no message box)
+- `--restore`: set every icon the app hid back to "show in tray", then exit (add `--quiet` for no message box).
+  It does what **Put all icons back now** on the Settings page does, and works when no folder icon is left
+  in the tray to exit the app from. If Tray Folders is running, `--restore` closes it first; if it does not
+  close within a few seconds, nothing is changed. The exit code is 0 when everything is back, and 1 when
+  Windows refused something (an icon is still hidden, or the `^` arrow is still off), when the settings
+  could not be saved (the next start would hide the icons again), or when the running copy did not close.
+  The message says which. PowerShell and the Command Prompt do not wait for a windowed program like this
+  one, so a script gets the code this way:
+  `(Start-Process TrayFolders.exe '--restore --quiet' -Wait -PassThru).ExitCode`
 
 ## Your data, and removing the app
 
-- Settings (your folders and options) are in `%AppData%\TrayFolders\settings.json`. The same folder holds
-  `my-categories.json` if you made a category list of your own, and `categories.json` if you fetched a newer
-  shared list. Nothing else is stored.
+- Settings (your folders and options) are in `%AppData%\TrayFolders\settings.json`. After every save the app
+  keeps a second copy next to it, `settings.backup.json`. The same folder holds `my-categories.json` if you
+  made a category list of your own, `categories.json` if you fetched a newer shared list, and a damaged
+  settings file if there ever was one (see below). Nothing else is stored.
+- If `settings.json` cannot be read when the app starts (it was cut short, or edited by hand with a mistake
+  in it), the app does not write over it. It moves the file aside as `settings.broken-<date>-<time>.json`,
+  loads the second copy instead, and its window says what happened and where the file is, with the line of
+  the mistake when it found one. Without a usable copy it starts with no folders. To go back to a file you
+  repaired, exit the app and put the file there as `settings.json`.
+- If `settings.json` is missing and the second copy is there, the copy is loaded and the window says so. To
+  start from nothing, delete both files while the app is not running.
+- A second copy that is needed and cannot be read either is not written over: it is moved aside as
+  `settings.backup.broken-<date>-<time>.json`, and the window says so.
+- If an older version of the app saved the settings, the options it does not know are put back from the
+  second copy at the next start of the newer version: see
+  [Troubleshooting](troubleshooting.md#an-older-version-next-to-a-newer-one).
 - The app goes online only when you press one of two buttons on the Settings page: **Get the latest list from
   GitHub** downloads one file (the shared category list), and **Check for a newer version** asks GitHub for
   the number of the newest release. Neither sends anything about your PC or your apps, and nothing is
   installed or updated by itself.
-- To remove it: exit the app (that puts the icons back), untick **Start with Windows** first if you had
-  ticked it, then delete the exe and the `%AppData%\TrayFolders` folder. If the app is gone and icons are
-  still hidden, switch them on again under Settings → Personalization → Taskbar → Other system tray icons.
+- To remove it: untick **Start with Windows** if you had ticked it, press **Put all icons back now** on the
+  Settings page, and exit the app. Then delete the exe and the `%AppData%\TrayFolders` folder. If the app is
+  gone and icons are still hidden, switch them on again under Settings → Personalization → Taskbar → Other
+  system tray icons.
 
