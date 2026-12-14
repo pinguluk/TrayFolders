@@ -162,18 +162,45 @@ internal static class Categories
     }
 
     /// <summary>
-    /// Fetch the list from the project's repository. Only the request for that one file goes out; nothing
-    /// about this PC or its apps is sent. Returns what to tell the user.
+    /// Only the off-screen tests set this: what a request to GitHub answers, without going online. The two
+    /// buttons that go online (<see cref="UpdateFromGitHub"/>, <see cref="CheckForUpdate"/>) ask through it.
+    /// </summary>
+    internal static Func<string, Task<string>>? FetchOverride = null;
+
+    private static Task<string> Fetch(string url) => FetchOverride?.Invoke(url) ?? Http.GetStringAsync(url);
+
+    /// <summary>Said when GitHub could not be reached at all: no connection, or no answer in time.</summary>
+    internal const string Unreachable = "Could not reach GitHub. Check the connection and try again.";
+
+    /// <summary>
+    /// What a request to GitHub that failed is told as: in plain words, not the text of the error. The error
+    /// itself goes to the troubleshooting log, when that is on.
+    /// </summary>
+    internal static string Failed(string what, Exception ex)
+    {
+        if (Log.On) Log.Write($"{what} failed: {ex.GetType().Name}: {ex.Message}" + (ex.InnerException is { } inner ? $" ({inner.Message})" : ""));
+        return ex switch
+        {
+            HttpRequestException { StatusCode: { } code } =>
+                $"GitHub could not answer right now (error {(int)code}). Try again later.",
+            HttpRequestException or TaskCanceledException or TimeoutException or IOException => Unreachable,
+            _ => "GitHub's answer could not be read. Try again later.",
+        };
+    }
+
+    /// <summary>
+    /// Fetch the list from the project's repository (<see cref="AppInfo.CategoriesUrl"/>). Only the request
+    /// for that one file goes out; nothing about this PC or its apps is sent. Returns what to tell the user.
     /// </summary>
     public static async Task<string> UpdateFromGitHub()
     {
         string text;
-        try { text = await Http.GetStringAsync(AppInfo.CategoriesUrl); }
+        try { text = await Fetch(AppInfo.CategoriesUrl); }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
             return "The list was not found on GitHub, so the one you have stays in use.";
         }
-        catch (Exception ex) { return $"Couldn't fetch the list from GitHub: {ex.Message}"; }
+        catch (Exception ex) { return Failed("Fetching the category list", ex); }
         if (text.Length > 1_000_000) return "The list on GitHub is unexpectedly large, so it was not used.";
         var fetched = Parse(text);
         if (!Usable(fetched)) return "The list on GitHub could not be read, so the one you have stays in use.";
@@ -186,17 +213,24 @@ internal static class Categories
             Directory.CreateDirectory(AppConfig.Dir);
             File.WriteAllText(DownloadedPath, text);
         }
-        catch (Exception ex) { return $"The newer list could not be saved: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            if (Log.On) Log.Write($"Saving the category list to {DownloadedPath} failed: {ex.GetType().Name}: {ex.Message}");
+            return $"The newer list could not be saved in {AppConfig.Dir}, so the one you have stays in use.";
+        }
         var table = Reload();
         return $"Updated: the list from {table.Updated} is now in use ({table.Rules.Count} categories, {table.Names} app names).";
     }
 
-    /// <summary>Ask GitHub for the newest release. Returns what to tell the user, and whether there is a newer one.</summary>
+    /// <summary>
+    /// Ask GitHub for the number of the newest release (<see cref="AppInfo.LatestReleaseApi"/>). Nothing is
+    /// downloaded. Returns what to tell the user, and whether there is a newer one.
+    /// </summary>
     public static async Task<(string Text, bool Newer)> CheckForUpdate()
     {
         try
         {
-            using var doc = JsonDocument.Parse(await Http.GetStringAsync(AppInfo.LatestReleaseApi));
+            using var doc = JsonDocument.Parse(await Fetch(AppInfo.LatestReleaseApi));
             string tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
             if (!System.Version.TryParse(tag.TrimStart('v', 'V').Split('-')[0], out var latest))
                 return ($"The newest release is “{tag}”.", false);
@@ -209,7 +243,7 @@ internal static class Categories
         {
             return ($"No release has been published yet. You have version {AppInfo.Version}.", false);
         }
-        catch (Exception ex) { return ($"Couldn't ask GitHub: {ex.Message}", false); }
+        catch (Exception ex) { return (Failed("Asking for the newest release", ex), false); }
     }
 }
 

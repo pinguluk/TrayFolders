@@ -49,6 +49,14 @@ internal static class Themes
     /// <summary>Is the folder pop-up light? (It can differ from the window: "Match Windows" follows the taskbar.)</summary>
     public static bool FlyoutLight { get; private set; }
 
+    /// <summary>
+    /// May things move? Off when Windows is set to show no animations (Settings → Accessibility → Visual effects →
+    /// Animation effects): then the pop-up, the pickers and the preview appear and go at once.
+    /// </summary>
+    public static bool Motion => MotionOverride ?? SystemParameters.ClientAreaAnimation;
+    /// <summary>For the off-screen checks: animations on or off whatever Windows says. Null: as Windows says.</summary>
+    internal static bool? MotionOverride = null;
+
     public static Theme? Find(string? key) => List.FirstOrDefault(t => string.Equals(t.Key, key, StringComparison.OrdinalIgnoreCase));
 
     public static bool IsCustom(string? key) => string.Equals(key, Custom, StringComparison.OrdinalIgnoreCase);
@@ -75,6 +83,17 @@ internal static class Themes
 
     private static Color Alpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
 
+    /// <summary>A see-through colour as it looks on a solid one.</summary>
+    private static Color Over(Color top, Color under)
+    {
+        double a = top.A / 255.0;
+        return Color.FromRgb((byte)Math.Round(top.R * a + under.R * (1 - a)), (byte)Math.Round(top.G * a + under.G * (1 - a)),
+                             (byte)Math.Round(top.B * a + under.B * (1 - a)));
+    }
+
+    /// <summary>A surface as it is, with the pointer on it and pressed: the hover and the pressed tint over it.</summary>
+    private static Color[] Touched(Color surface, Color hover, Color press) => new[] { surface, Over(hover, surface), Over(press, surface) };
+
     /// <summary>Perceived lightness, 0 (black) to 1 (white).</summary>
     public static double Luma(Color c)
     {
@@ -87,6 +106,9 @@ internal static class Themes
         double la = Luma(a), lb = Luma(b);
         return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
     }
+
+    /// <summary>The contrast of a colour with the one of several surfaces it stands out from least.</summary>
+    private static double Worst(Color color, IEnumerable<Color> surfaces) => surfaces.Min(s => Contrast(color, s));
 
     private static bool Setting(string name, bool fallback)
     {
@@ -134,6 +156,9 @@ internal static class Themes
     {
         c = Color.FromRgb(c.R, c.G, c.B);
         bool dark = Contrast(Colors.White, c) >= Contrast(Colors.Black, c);
+        // A colour in the middle tones leaves white and black text alike too little room, the more so under the
+        // pointer's tint: it is taken a little darker (or lighter) until its text reads well.
+        c = Legible(c, dark ? Colors.White : Colors.Black, !dark, 5.5);
         // On a really dark colour the panels stand out by being lighter, as in the built-in dark themes. On a
         // medium one (a strong red, a full blue) that would cost the white text its contrast: there they are darker.
         bool deep = Luma(c) < 0.06;
@@ -153,9 +178,12 @@ internal static class Themes
     /// A colour has to stand out from the surface it is drawn on, whatever the user or Windows picked: push it
     /// towards white (on a dark surface) or black until it does. 3 is enough for shapes, text needs 4.5.
     /// </summary>
-    private static Color Legible(Color color, Color surface, bool dark, double min = 3.0)
+    private static Color Legible(Color color, Color surface, bool dark, double min = 3.0) => Legible(color, new[] { surface }, dark, min);
+
+    /// <summary>The same for a colour that is drawn on several surfaces: until it stands out from each of them.</summary>
+    private static Color Legible(Color color, IReadOnlyCollection<Color> surfaces, bool dark, double min = 3.0)
     {
-        for (int i = 0; i < 16 && Contrast(color, surface) < min; i++)
+        for (int i = 0; i < 16 && Worst(color, surfaces) < min; i++)
             color = Mix(color, dark ? Colors.White : Colors.Black, 0.18);
         return color;
     }
@@ -169,14 +197,56 @@ internal static class Themes
         var theme = Resolve(cfg.Theme, cfg.ThemeColor);
         bool taskbarLight = Gfx.TaskbarIsLight();
         Color window = Parse(theme.Window), panel = Parse(theme.Panel), sunken = Parse(theme.Sunken), edge = Parse(theme.Edge);
-        Color ink = Parse(theme.Ink), inkSoft = Parse(theme.InkSoft);
-        Color accent = Legible(IsColor(cfg.Accent) ? Parse(cfg.Accent) : OwnAccent(theme), panel, theme.Dark);
+        Color ink = Parse(theme.Ink);
+        bool dark = theme.Dark;
+        Color accent = Legible(IsColor(cfg.Accent) ? Parse(cfg.Accent) : OwnAccent(theme), panel, dark);
         Color accentInk = InkOn(accent);
-        Color accentSoft = Mix(panel, accent, theme.Dark ? 0.20 : 0.10);
-        // the selected row is tinted with the accent, but only as far as the text on it stays readable
-        double tint = theme.Dark ? 0.34 : 0.22;
-        Color chosen = Mix(panel, accent, tint);
-        while (tint > 0.06 && Contrast(ink, chosen) < 4.5) chosen = Mix(panel, accent, tint -= 0.04);
+        Color control = dark ? Mix(panel, ink, 0.07) : panel;
+        // Every text has to read at 4.5 to 1 on whatever it sits on, with the pointer on it and pressed too.
+        // The pointer's tint is lighter where even the main text would fall short under it.
+        byte hoverA = 0x16, pressA = 0x26;
+        while (pressA > 0x0E && Worst(ink, new[] { panel, sunken, control }.Select(s => Over(Alpha(ink, pressA), s))) < 4.5)
+        {
+            pressA -= 4;
+            hoverA -= 2;
+        }
+        Color hover = Alpha(ink, hoverA), press = Alpha(ink, pressA);
+        var plain = new List<Color> { window };
+        plain.AddRange(Touched(panel, hover, press));
+        plain.AddRange(Touched(sunken, hover, press));
+        plain.AddRange(Touched(control, hover, press));
+        // the quieter text (hints, the names of closed apps, a folder's note) is pulled back as far as it takes
+        Color inkSoft = Legible(Parse(theme.InkSoft), plain, dark, 4.5);
+        // The selected row and a marked folder are tinted with the accent, but only as far as the text on them
+        // stays readable.
+        Color Tinted(int percent)
+        {
+            Color c = Mix(panel, accent, percent / 100.0);
+            while (percent > 6 && Math.Min(Worst(ink, Touched(c, hover, press)), Worst(inkSoft, Touched(c, hover, press))) < 4.5)
+                c = Mix(panel, accent, (percent -= 2) / 100.0);
+            return c;
+        }
+        Color chosen = Tinted(dark ? 34 : 22);
+        Color accentSoft = Tinted(dark ? 20 : 10);
+        var all = new List<Color>(plain);
+        all.AddRange(Touched(chosen, hover, press));
+        all.AddRange(Touched(accentSoft, hover, press));
+        inkSoft = Legible(inkSoft, all, dark, 4.5);
+        if (Worst(inkSoft, all) < 4.5) inkSoft = ink;
+        // the accent as text or as a symbol on the panels (an eye that is switched on)
+        var onPanels = new List<Color>(Touched(panel, hover, press));
+        onPanels.AddRange(Touched(sunken, hover, press));
+        onPanels.AddRange(Touched(accentSoft, hover, press));
+        Color accentText = Legible(accent, onPanels, dark, 4.5);
+        if (Worst(accentText, onPanels) < 4.5) accentText = ink;
+        // an accent button under the pointer and pressed: a little further from its text
+        Color awayFromInk = accentInk == Colors.White ? Colors.Black : Colors.White;
+        // The ring round a control reached with Tab: the accent, standing out from every surface it can be drawn on
+        // as far as a sign has to (3 to 1), the yellow strips' too, under the pointer or not.
+        Color warnBg = Parse(dark ? "#40341A" : "#FFF4CE");
+        var ringOn = new List<Color>(all) { warnBg };
+        Color focusRing = Legible(accent, ringOn, dark);
+        if (Worst(focusRing, ringOn) < 3) focusRing = ink;
 
         Color fly = FlyColor(cfg.Theme, cfg.FlyoutTheme, cfg.ThemeColor, cfg.FlyoutColor);
         bool flyLight = Luma(fly) > 0.4;
@@ -185,6 +255,18 @@ internal static class Themes
         Color flySolid = Color.FromRgb(fly.R, fly.G, fly.B);
         Color flyInk = InkOn(flySolid);
         bool flyDark = flyInk == Colors.White;
+        // The pop-up is a little see-through: its text has to read over a black and over a white desktop alike,
+        // also on a tile under the pointer (whose tint is lighter where it would cost the names their contrast).
+        var flyOn = new[] { Over(fly, Colors.Black), Over(fly, Colors.White) };
+        byte tileA = 0x26;
+        while (tileA > 0x0E && Worst(flyInk, flyOn.Select(s => Over(Alpha(flyInk, tileA), s))) < 4.5) tileA -= 4;
+        var flyText = flyOn.Concat(flyOn.Select(s => Over(Alpha(flyInk, tileA), s))).ToArray();
+        // the quieter text (the header, the names under the icons): a quarter of the way towards the pop-up's
+        // colour, pulled back as far as it takes to stay readable
+        Color flySoft = Legible(Mix(flyInk, flySolid, 0.25), flyText, flyDark, 4.5);
+        if (Worst(flySoft, flyText) < 4.5) flySoft = flyInk;
+        Color flyStatus = Legible(Parse(flyDark ? "#FFB36B" : "#A14A00"), flyOn, flyDark, 4.5);
+        if (Worst(flyStatus, flyOn) < 4.5) flyStatus = flyInk;
         // Behind each icon in the pop-up. Left to the app: tray icons are drawn for the taskbar, so a light
         // pop-up over a dark taskbar's white icons (or the other way round) gets a soft square behind them.
         Color backdrop = cfg.IconBackground == "none" ? Colors.Transparent
@@ -206,29 +288,33 @@ internal static class Themes
             ["InkFaint"] = Mix(inkSoft, panel, 0.25),
             ["Accent"] = accent,
             ["AccentInk"] = accentInk,
+            ["AccentHover"] = Mix(accent, awayFromInk, 0.12),
+            ["AccentPress"] = Mix(accent, awayFromInk, 0.24),
+            ["AccentText"] = accentText,
+            ["FocusRing"] = focusRing,
             ["AccentSoft"] = accentSoft,
-            ["AccentSoftInk"] = Legible(Mix(accent, theme.Dark ? Colors.White : Colors.Black, 0.30), accentSoft, theme.Dark, 4.5),
+            ["AccentSoftInk"] = Legible(Mix(accent, dark ? Colors.White : Colors.Black, 0.30), accentSoft, dark, 4.5),
             ["ChosenFill"] = chosen,
-            ["ControlBg"] = theme.Dark ? Mix(panel, ink, 0.07) : panel,
-            ["ControlEdge"] = Mix(edge, ink, theme.Dark ? 0.10 : 0.08),
-            ["HoverTint"] = Alpha(ink, 0x16),
-            ["PressTint"] = Alpha(ink, 0x26),
+            ["ControlBg"] = control,
+            ["ControlEdge"] = Mix(edge, ink, dark ? 0.10 : 0.08),
+            ["ControlHover"] = Over(hover, control),
+            ["ControlPress"] = Over(press, control),
+            ["HoverTint"] = hover,
+            ["PressTint"] = press,
             ["ScrollThumb"] = Alpha(ink, 0x55),
             // tray icons are drawn for the taskbar: white ones for a dark taskbar, dark ones for a light one
             ["IconBackdrop"] = Parse(taskbarLight ? "#E9E9EE" : "#2B2B30"),
-            ["WarnBg"] = Parse(theme.Dark ? "#40341A" : "#FFF4CE"),
-            ["WarnEdge"] = Parse(theme.Dark ? "#6A5522" : "#EBD88A"),
-            ["WarnInk"] = Parse(theme.Dark ? "#F5E7BD" : "#2B2620"),
-            ["StatusInk"] = Parse(theme.Dark ? "#FFB36B" : "#A14A00"),
+            ["WarnBg"] = warnBg,
+            ["WarnEdge"] = Parse(dark ? "#6A5522" : "#EBD88A"),
+            ["WarnInk"] = Parse(dark ? "#F5E7BD" : "#2B2620"),
+            ["StatusInk"] = Legible(Parse(dark ? "#FFB36B" : "#A14A00"), window, dark, 4.5),
             ["FlyBg"] = fly,
             ["FlyEdge"] = Alpha(flyInk, 0x33),
             ["FlyInk"] = flyInk,
-            // the quieter text (the header, the names under the icons): a quarter of the way towards the
-            // pop-up's colour, pulled back as far as it takes to stay readable
-            ["FlyInkSoft"] = Legible(Mix(flyInk, flySolid, 0.25), flySolid, flyDark, 4.5),
-            ["FlyStatus"] = Legible(Parse(flyDark ? "#FFB36B" : "#A14A00"), flySolid, flyDark, 4.5),
-            ["TileHover"] = Alpha(flyInk, 0x26),
-            ["TilePressed"] = Alpha(flyInk, 0x14),
+            ["FlyInkSoft"] = flySoft,
+            ["FlyStatus"] = flyStatus,
+            ["TileHover"] = Alpha(flyInk, tileA),
+            ["TilePressed"] = Alpha(flyInk, Math.Min((byte)0x14, tileA)),
             ["TileBackdrop"] = backdrop,
         };
 

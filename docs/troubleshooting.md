@@ -116,7 +116,8 @@ If it happened, start the newer version again. From 0.2.0 on the app keeps a sec
 (`settings.backup.json`) and puts the dropped options back from it. What you changed in the older version
 stays: folders and icons you added, moved, renamed or removed there, and every option it has. The window says
 it once: "An older version of Tray Folders rewrote the settings. Options it does not know were put back from
-the backup."
+the backup." Names of your own for icons in folders come back the same way, also for an icon the older
+version moved to another folder.
 
 Two options that version 0.1.0 has in a simpler form come back the way it saved them: a window theme or a
 folder icon background made from a colour of your own has to be chosen again. The colour itself is kept.
@@ -195,8 +196,8 @@ does to `TrayFolders.log` in the same folder. Delete `TrayFolders.debug` and res
   see the reaction and would repeat the click through Explorer.
 - After a left click through Explorer on an icon that is still visible in the tray, Explorer shows that
   icon's tooltip.
-- Pictures in the flyout are Windows' stored snapshot of each icon, so animated or status-changing icons
-  look static.
+- Pictures in the flyout are Windows' stored snapshot of each icon, or the icon stored in the app's program
+  file when the snapshot is small, so animated or status-changing icons look static.
 - After an Explorer restart, the occasional app does not put its tray icon back until that app is restarted.
 - Tools that force "always show all tray icons" will fight the hiding.
 - With Windows' `^` arrow hidden by the app, a click that has to go through Explorer makes the arrow show

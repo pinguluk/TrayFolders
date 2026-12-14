@@ -244,13 +244,24 @@ internal static class TrayAutomation
             if (Log.On)
                 Log.Write($"forward {kind} '{item.Title}' ({Path.GetFileName(item.ExePath)}): directly to window 0x{channel.Hwnd.ToInt64():X}, " +
                           $"message 0x{channel.Callback:X}, v{channel.Version}: {how}{(done ? "" : ", going through Explorer")}");
-            if (done) return ForwardResult.Ok;
+            if (done)
+            {
+                AppStarts.IconBack(item.ExePath);
+                return ForwardResult.Ok;
+            }
         }
 
         // The long way: press the real icon inside Explorer.
         Gate.Wait();
         try
         {
+            // The first click of a double click on a closed app's icon has just started the app, which has no icon
+            // yet: the second click has nothing to do, and need not open the ^ flyout to find that out.
+            if (kind == ClickKind.Double && AppStarts.Recent(item.ExePath))
+            {
+                if (Log.On) Log.Write($"forward {kind} '{item.Title}' ({Path.GetFileName(item.ExePath)}): the app was started a moment ago, nothing to do");
+                return ForwardResult.Launched;
+            }
             var all = TrayRegistry.ReadAll();
             var running = ProcessSnapshot.RunningPaths();
             var live = LiveEntries(all, running);
@@ -263,7 +274,11 @@ internal static class TrayAutomation
             if (Log.On)
                 Log.Write($"forward {kind} '{item.Title}' ({Path.GetFileName(item.ExePath)}): {live.Count} live entries, {spots.Count} placed by Explorer, " +
                           $"{main.Count} tray buttons, {match.Count} paired; in tray: {(btn != null ? $"yes at {btn.Bounds}" : "no")}");
-            if (btn != null) return Act(btn, kind) ? ForwardResult.Ok : ForwardResult.Failed;
+            if (btn != null)
+            {
+                AppStarts.IconBack(item.ExePath);
+                return Act(btn, kind) ? ForwardResult.Ok : ForwardResult.Failed;
+            }
 
             var taken = match.Keys();
             using (var ov = OverflowSession.Open(tray))
@@ -291,6 +306,7 @@ internal static class TrayAutomation
                                   $"its records: {mine.Count}, Explorer puts it at {Spot(mine, where)}, buttons span {Span(ov.Buttons)}");
                     if (btn != null)
                     {
+                        AppStarts.IconBack(item.ExePath);
                         var before = Native.VisibleTopLevels();
                         bool ok = Act(btn, kind);
                         ov.Finish(kind, before, item.ExePath);
@@ -306,12 +322,7 @@ internal static class TrayAutomation
                  (item.ExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && IconLocator.Present(new[] { item }, all).Count == 0)))
             {
                 if (Log.On) Log.Write($"  no tray icon for it ({(running.Contains(item.ExePath) ? "it runs in the background" : "not running")}): starting {item.ExePath}");
-                try
-                {
-                    Process.Start(new ProcessStartInfo(item.ExePath) { UseShellExecute = true });
-                    return ForwardResult.Launched;
-                }
-                catch { return ForwardResult.Failed; }
+                return AppStarts.Start(item.ExePath) ? ForwardResult.Launched : ForwardResult.Failed;
             }
             return ForwardResult.NotFound;
         }
@@ -354,6 +365,69 @@ internal static class TrayAutomation
         if ((ex & Native.WS_EX_LAYERED) == 0) return;
         Native.SetLayeredWindowAttributes(h, 0, 255, Native.LWA_ALPHA);
         Native.SetWindowLongPtr(h, Native.GWL_EXSTYLE, new IntPtr(ex & ~Native.WS_EX_LAYERED));
+    }
+}
+
+/// <summary>
+/// Starting the app behind the faded icon of a closed app, once. A double click, or a second click while the
+/// app is still coming up, would start it a second time, so a start of the same program within a few seconds
+/// of the last one does nothing. Once a click has reached its icon, or after those seconds, a click on its
+/// faded icon starts it again: the user closed it, or the first start came to nothing.
+/// </summary>
+internal static class AppStarts
+{
+    /// <summary>How long after a start of a program another start of it does nothing.</summary>
+    internal const int QuietMs = 5000;
+    private static readonly Dictionary<string, long> Started = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Only the off-screen tests set this: it is called instead of starting the program, which is then not started.</summary>
+    internal static Func<string, bool>? StartOverride = null;
+
+    /// <summary>
+    /// Start the program, unless it was started less than <see cref="QuietMs"/> ago. True if it was started, now
+    /// or then; false if it could not be started.
+    /// </summary>
+    public static bool Start(string exePath)
+    {
+        long now = Environment.TickCount64;
+        lock (Started)
+        {
+            if (Started.TryGetValue(exePath, out long at) && now - at < QuietMs)
+            {
+                if (Log.On) Log.Write($"  {Path.GetFileName(exePath)} was started {now - at} ms ago: not starting it again");
+                return true;
+            }
+            Started[exePath] = now;
+        }
+        bool started;
+        try
+        {
+            if (StartOverride != null) started = StartOverride(exePath);
+            else
+            {
+                Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true });
+                started = true;
+            }
+        }
+        catch { started = false; }
+        // nothing was started: the next click tries again
+        if (!started) IconBack(exePath);
+        return started;
+    }
+
+    /// <summary>Started less than <see cref="QuietMs"/> ago, and its icon has not been reached since.</summary>
+    public static bool Recent(string exePath)
+    {
+        lock (Started) return Started.TryGetValue(exePath, out long at) && Environment.TickCount64 - at < QuietMs;
+    }
+
+    /// <summary>
+    /// A click reached the program's icon (or the start failed): a later start of it is a start of its own,
+    /// not a second click on the way.
+    /// </summary>
+    public static void IconBack(string exePath)
+    {
+        lock (Started) Started.Remove(exePath);
     }
 }
 

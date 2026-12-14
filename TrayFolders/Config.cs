@@ -10,7 +10,13 @@ internal sealed class FolderItem
     /// <summary>Subkey name under HKCU\Control Panel\NotifyIconSettings.</summary>
     public string RegKey { get; set; } = "";
     public string ExePath { get; set; } = "";
+    /// <summary>The app's own name for its icon (see <see cref="TrayRegEntry.Title"/>). The icon is found by it.</summary>
     public string Title { get; set; } = "";
+    /// <summary>
+    /// A name the user gave the icon, shown in the window and in the pop-up instead of <see cref="Title"/>; empty:
+    /// the app's own. It is only shown: finding the icon, learning its tooltips and Auto-group go by the app's name.
+    /// </summary>
+    public string Name { get; set; } = "";
     /// <summary>
     /// While this icon's app is closed (it has no tray icon: not running, or only in the background): false
     /// keeps the icon in the folder, faded (a click starts the app); true leaves it out until the icon is back.
@@ -19,6 +25,26 @@ internal sealed class FolderItem
     /// <summary>What a newer version of the app wrote about this icon and this one does not know: kept, and written back.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    /// <summary>The longest name of one's own, in characters.</summary>
+    internal const int NameMax = 60;
+
+    /// <summary>What the window and the pop-up call this icon: the user's name for it, or else the app's own.</summary>
+    [JsonIgnore]
+    public string ShownName => HasOwnName ? Name : Title;
+
+    [JsonIgnore]
+    public bool HasOwnName => !string.IsNullOrWhiteSpace(Name);
+
+    /// <summary>A name as typed, or as found in a file edited by hand: on one line, trimmed, at most <see cref="NameMax"/> characters.</summary>
+    internal static string CleanName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        name = System.Text.RegularExpressions.Regex.Replace(name, @"\p{Cc}+", " ").Trim();   // line breaks, tabs
+        if (name.Length <= NameMax) return name;
+        int cut = char.IsHighSurrogate(name[NameMax - 1]) ? NameMax - 1 : NameMax;   // not half a character
+        return name[..cut].TrimEnd();
+    }
 }
 
 internal sealed class Folder
@@ -358,6 +384,8 @@ internal sealed class AppConfig
         if (FolderIconStyle == "color" ? FolderIconColor == "" : FolderIconStyle != "plain") FolderIconStyle = "tile";
         HoverDelayMs = Math.Clamp(HoverDelayMs, 0, 2000);
         Folders ??= new();
+        foreach (var item in Folders.SelectMany(f => f?.Items ?? new()).OfType<FolderItem>())
+            item.Name = FolderItem.CleanName(item.Name);
         LearnedNames ??= new();
         HiddenKeys ??= new();
         ClickLayouts ??= new();
@@ -401,11 +429,24 @@ internal sealed class AppConfig
     }
 
     /// <summary>
+    /// Saves these settings only while they are the ones in use (<see cref="App.Config"/>). A pass over the tray
+    /// that runs in the background can end after "Load settings from a file…" put other settings in their place,
+    /// and must not write the old ones over them. What it learned is in the settings in use all the same (they
+    /// share <see cref="LearnedNames"/>) and goes into the file with their next save.
+    /// </summary>
+    public void SaveIfInUse()
+    {
+        // under the saves' lock: settings put in place meanwhile are saved after this, never before it
+        lock (IoLock)
+            if (ReferenceEquals(this, App.Config)) Save();
+    }
+
+    /// <summary>
     /// Written next to the file first, flushed to the disk, and then moved over it, so a write that is cut
     /// short (the power goes) leaves the old file whole. Another program can hold either file for a moment
-    /// (a scan, a sync): it gets a few tries, as reading does.
+    /// (a scan, a sync): it gets a few tries, as reading does. Also used for a file of settings the user saves.
     /// </summary>
-    private static void WriteWhole(string path, string text)
+    internal static void WriteWhole(string path, string text)
     {
         string tmp = path + ".tmp";
         byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text);

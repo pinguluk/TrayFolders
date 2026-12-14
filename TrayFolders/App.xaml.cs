@@ -8,6 +8,9 @@ public partial class App : Application
     private const string MutexName = "TrayFolders.SingleInstance";
     private const string ShowEventName = "TrayFolders.ShowManager";
     private const string QuitEventName = "TrayFolders.Quit";
+    private const string ExitEventName = "TrayFolders.Exit";
+    /// <summary>How long --exit waits for the copy that runs to close.</summary>
+    private const int ExitWaitMs = 10_000;
     private const int CmdFolder = 1, CmdApp = 2, CmdExit = 4;
 
     internal static AppConfig Config { get; private set; } = new();
@@ -25,7 +28,8 @@ public partial class App : Application
     private long _entriesTick;
     private bool _exiting;          // ExitApp has begun: the window it closes must not ask again
     private bool _sessionEnding;    // Windows is signing out or shutting down: OnSessionEnding decides what is put back
-    private EventWaitHandle? _showSignal, _quitSignal;   // what a second start rings (CreateSignals)
+    private EventWaitHandle? _showSignal, _quitSignal, _exitSignal;   // what a second start rings (CreateSignals)
+    private readonly ManualResetEvent _stopListening = new(false);    // this copy is leaving: the signals are for the next one
 
     /// <summary>
     /// The off-screen tests put their own action here, so that asking to exit never shuts their host down.
@@ -36,13 +40,24 @@ public partial class App : Application
     {
         base.OnStartup(e);
         DispatcherUnhandledException += (_, ex) => { Log(ex.Exception); ex.Handled = true; };
-        bool Has(string flag) => e.Args.Contains(flag, StringComparer.OrdinalIgnoreCase);
+        var args = StartArgs.Parse(e.Args);
+
+        if (args.Exit)
+        {
+            // Only the copy that runs is asked to leave. This one reads no settings, hides nothing, puts no icon
+            // in the tray and does not keep the single-instance mark. With --quiet nothing says anything: the
+            // running copy is rung the way --restore rings it, and leaves without its message.
+            var (code, said) = AskToExit(MutexName, args.Quiet ? QuitEventName : ExitEventName, QuitEventName, ExitWaitMs);
+            if (!args.Quiet) MessageBox.Show(said, "Tray Folders");
+            Shutdown(code);
+            return;
+        }
 
         // The settings are read only by the copy that owns the single-instance mark: reading them can merge the
         // backup in or move a damaged file aside, which must never happen under a copy that is running.
         _mutex = new Mutex(true, MutexName, out _ownsMutex);
 
-        if (Has("--restore"))
+        if (args.Restore)
         {
             // escape hatch: put every icon we hid back in the tray, without needing the UI
             if (!_ownsMutex)
@@ -53,7 +68,7 @@ public partial class App : Application
                 {
                     // That copy still runs, and saves its own settings over these when it leaves: its next start
                     // would hide again what is put back here. So nothing is changed, and the exit code says so.
-                    if (!Has("--quiet"))
+                    if (!args.Quiet)
                         MessageBox.Show("Tray Folders is running and did not close when asked, so nothing was changed.\n\n" +
                                         "Exit Tray Folders and run --restore again. If it does not answer, stop it: in Task Manager, " +
                                         "on the Details tab, end TrayFolders.exe.",
@@ -68,14 +83,15 @@ public partial class App : Application
             try { TrayAutomation.ResetOverflowAlpha(); } catch { }
             Config.CleanExit = true;    // whatever the last run left behind is undone here
             string report = RestoreAll();
-            if (!Has("--quiet")) MessageBox.Show(report, "Tray Folders");
+            if (!args.Quiet) MessageBox.Show(report, "Tray Folders");
             Shutdown(RestoreExitCode());
             return;
         }
 
         if (!_ownsMutex)
         {
-            // already running: just bring up its window. A copy that is still starting opens it once it is up.
+            // already running: just bring up its window (--show asks for nothing else). A copy that is still
+            // starting opens it once it is up.
             if (!Signal(ShowEventName, 5000))
             {
                 // let go of the single-instance mark first: while this message is open, a new start must not take
@@ -114,18 +130,11 @@ public partial class App : Application
         _leaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _leaveTimer.Tick += (_, _) => CheckLeftIcon();
 
-        _host = new TrayHost();
-        _host.Event += OnTrayEvent;
-        _host.TaskbarRecreated += () =>
-        {
-            _entries = null;
-            _flyout?.CloseFlyout();
-            _manager?.Reload();
-        };
+        Attach(new TrayHost());
         SyncTray();
         StartListening();
         LearnChannels();
-        if (Has("--background"))
+        if (args.Background)
         {
             // started with Windows: other apps are still putting their icons up, so ask the late ones once more
             var later = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
@@ -133,8 +142,49 @@ public partial class App : Application
             later.Start();
         }
 
-        if (!Has("--background") || Config.Folders.Count == 0) ShowManager();
+        if (OpensWindow(args, Config)) ShowManager();
     }
+
+    /// <summary>
+    /// A copy that starts opens its window, unless it was started with Windows (--background) and has folders
+    /// to show in the tray. --show opens it all the same.
+    /// </summary>
+    internal static bool OpensWindow(StartArgs args, AppConfig cfg) => args.Show || !args.Background || cfg.Folders.Count == 0;
+
+    /// <summary>
+    /// --exit: ring the copy that runs to leave the normal way, and wait up to <paramref name="waitMs"/> for it to
+    /// let go of the single-instance mark <paramref name="mark"/>. A copy that does not listen to
+    /// <paramref name="ring"/> (an older version knows only "quit") is rung with <paramref name="fallback"/>.
+    /// The mark is let go of again at once: the copy that asks leaves as well. Returns the exit code, 0 when that
+    /// copy closed or none was running and 1 when it did not close in time, and what to tell the user.
+    /// <paramref name="startMs"/>: how long a copy that is still starting may take to make its signals.
+    /// </summary>
+    internal static (int Code, string Said) AskToExit(string mark, string ring, string fallback, int waitMs, int startMs = 3000)
+    {
+        using var mutex = new Mutex(false, mark);
+        bool gone;
+        try { gone = mutex.WaitOne(0); } catch (AbandonedMutexException) { gone = true; }   // a copy that was killed
+        if (gone)
+        {
+            mutex.ReleaseMutex();
+            return (0, "Tray Folders is not running.");
+        }
+        long until = Environment.TickCount64 + waitMs;
+        if (!Signal(ring, startMs) && ring != fallback) Signal(fallback);
+        try { gone = mutex.WaitOne((int)Math.Max(0, until - Environment.TickCount64)); } catch (AbandonedMutexException) { gone = true; }
+        if (!gone)
+            return (1, "Tray Folders is running and did not close when asked.\n\n" +
+                       "If it does not answer, stop it: in Task Manager, on the Details tab, end TrayFolders.exe.");
+        mutex.ReleaseMutex();
+        return (0, "Tray Folders has closed.");
+    }
+
+    /// <summary>
+    /// "Load settings from a file…": these settings take the place of the ones in use. The window then saves and
+    /// applies them as any change made there (they carry this copy's list of the icons it hid, so it puts
+    /// back exactly what it hid and no longer groups).
+    /// </summary>
+    internal static void UseConfig(AppConfig cfg) => Config = cfg;
 
     /// <summary>
     /// Windows is shutting down or the user signs out. If the app starts with Windows it will be back before
@@ -197,28 +247,34 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// The two signals a second start rings, made right after the single-instance check. A signal rung before
+    /// The signals a second start rings, made right after the single-instance check. A signal rung before
     /// <see cref="StartListening"/> is kept until then, so it is not lost while the app starts.
     /// </summary>
     private void CreateSignals()
     {
         _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         _quitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEventName);
+        _exitSignal = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName);
     }
 
-    /// <summary>Answer the signals from now on: the window comes up, or the app exits.</summary>
+    /// <summary>Answer the signals from now on: the window comes up, or the app exits. Not once it is leaving.</summary>
     private void StartListening()
     {
         var show = _showSignal!;
         var quit = _quitSignal!;
+        var exit = _exitSignal!;
+        var stop = _stopListening;
         new Thread(() =>
         {
             while (true)
             {
-                int which = WaitHandle.WaitAny(new WaitHandle[] { show, quit });
+                int which = WaitHandle.WaitAny(new WaitHandle[] { show, quit, exit, stop });
                 if (which == 0) Dispatcher.BeginInvoke(() => ShowManager());
-                // only --restore rings "quit", and it says itself what could not be put back
-                else { Dispatcher.BeginInvoke(() => ExitApp(tell: false)); return; }
+                // "quit" (--restore, --exit --quiet): the app leaves without a message; --restore says itself what
+                // could not be put back. "exit" (--exit): it leaves as its Exit button makes it leave.
+                else if (which is 1 or 2) { Dispatcher.BeginInvoke(() => ExitApp(tell: which == 2)); return; }
+                // this copy is leaving: a start from now on rings the copy that comes next, not this one
+                else return;
             }
         }) { IsBackground = true, Name = "signals" }.Start();
     }
@@ -296,12 +352,16 @@ public partial class App : Application
     /// Leave the app: the icons go back in the tray (unless the user unticked that) and Windows' ^ arrow is
     /// switched on if the app had it off. What Windows refused is said in a message before the app goes:
     /// with no app running nothing tries again, and the next start says nothing about an exit that went the
-    /// normal way. Not when --restore asked (<paramref name="tell"/> false): it says that itself.
+    /// normal way. Not when --restore asked (<paramref name="tell"/> false): it says that itself; nor for
+    /// --exit --quiet. While that message is read, the folder icons are out of the tray already and the
+    /// single-instance mark is let go of: a start then is a new copy, and --exit, which waits for this copy to
+    /// let go of the mark, can end.
     /// </summary>
     private void ExitApp(bool tell)
     {
         if (_exiting) return;
         _exiting = true;
+        _stopListening.Set();
         _hoverTimer?.Stop();
         _leaveTimer?.Stop();
         _flyout?.Close();
@@ -314,8 +374,23 @@ public partial class App : Application
             TrayChevron.Set(false, "the app is leaving");
         }
         MarkCleanExit();
-        if (tell && LeftBehind() is { } left) MessageBox.Show(left, "Tray Folders");
+        if (tell && LeftBehind() is { } left)
+        {
+            // all this copy had to do is done
+            _host?.Dispose();
+            _host = null;
+            LetGoOfMark();
+            MessageBox.Show(left, "Tray Folders");
+        }
         Shutdown();
+    }
+
+    /// <summary>The single-instance mark is let go of before the app has gone (see <see cref="ExitApp"/>).</summary>
+    private void LetGoOfMark()
+    {
+        if (!_ownsMutex) return;
+        _ownsMutex = false;
+        try { _mutex?.ReleaseMutex(); } catch { }
     }
 
     /// <summary>
@@ -618,6 +693,21 @@ public partial class App : Application
                                   (unrecorded > 0 ? $"; {unrecorded} left showing, because the list of hidden icons could not be saved: {AppConfig.SaveError}" : ""));
     }
 
+    /// <summary>The folder icons' host and what the app does with what it reports. (The off-screen tests attach their own.)</summary>
+    internal void Attach(TrayHost host)
+    {
+        _host = host;
+        _host.Event += OnTrayEvent;
+        _host.TaskbarRecreated += () =>
+        {
+            _entries = null;
+            _flyout?.CloseFlyout();
+            _manager?.Reload();
+        };
+        // Explorer restarted, or the display, its scale or the icon size changed: drawn again at the size wanted now
+        _host.RedrawNeeded += SyncTray;
+    }
+
     internal void SyncTray()
     {
         if (_host == null) return;
@@ -742,5 +832,21 @@ public partial class App : Application
                 ExitApp(tell: true);
                 break;
         }
+    }
+}
+
+/// <summary>
+/// What the command line asks for (see "Command line" in docs/guide.md). Upper and lower case do not matter, and
+/// an argument the app does not know is left alone. Of --restore, --exit and --show the first in this order
+/// counts: --restore closes the app too.
+/// </summary>
+internal sealed record StartArgs(bool Restore, bool Exit, bool Show, bool Background, bool Quiet)
+{
+    internal static StartArgs Parse(IEnumerable<string> args)
+    {
+        var given = new HashSet<string>(args, StringComparer.OrdinalIgnoreCase);
+        bool restore = given.Contains("--restore"), exit = !restore && given.Contains("--exit");
+        return new StartArgs(restore, exit, !restore && !exit && given.Contains("--show"),
+                             given.Contains("--background"), given.Contains("--quiet"));
     }
 }

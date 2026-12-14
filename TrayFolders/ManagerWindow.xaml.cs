@@ -16,7 +16,9 @@ internal sealed class IconRow
     public ImageSource? Picture { get; init; }
     public string Badge { get; init; } = "";
     public Visibility BadgeVisibility => Badge.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public double RowOpacity { get; init; } = 1;
+    /// <summary>An app with no icon in the tray now: its icon is faded and its name quieter (still readable).</summary>
+    public double IconOpacity { get; init; } = 1;
+    public bool Faded => IconOpacity < 1;
     /// <summary>The part of the list the row stands in: in the tray at this moment, or not.</summary>
     public string Group { get; init; } = "";
 }
@@ -25,17 +27,30 @@ internal sealed class Chip
 {
     public required Folder Folder { get; init; }
     public required FolderItem Item { get; init; }
-    public string Title => Item.Title;
+    /// <summary>The name on the chip: the user's own for the icon, or the app's.</summary>
+    public string Title => Item.ShownName;
+    /// <summary>The pencil: give the icon a name of one's own, or change it. The app's own name stays in view here.</summary>
+    public string RenameTip => Item.HasOwnName ? $"Rename. The app calls it: {Item.Title}" : "Give it a name of your own";
+    public string RenameName => $"Rename {Title}";
+    /// <summary>The box the name is typed in, in place of the name.</summary>
+    public string NameBoxTip => $"The app calls it: {Item.Title}\nType a name and press Enter; Esc keeps the one it had. Left empty, the app's own name is used.";
+    public string NameBoxName => $"Name for {Item.Title}";
     public ImageSource? Picture { get; init; }
-    public double ChipOpacity { get; init; } = 1;
+    /// <summary>The app is not running: its icon is faded and its name quieter (still readable).</summary>
+    public double IconOpacity { get; init; } = 1;
+    public bool Faded => IconOpacity < 1;
     public string Tip { get; init; } = "";
     /// <summary>While its app is not running, this icon is left out of the folder (its own switch, or the setting for all).</summary>
     public bool Hides { get; init; }
     /// <summary>The switch on the chip: an eye, crossed out when the icon hides. Not to be pressed while the setting for all is on.</summary>
     public string EyeGlyph => Hides ? "\uED1A" : "\uE7B3";
-    public Brush EyeBrush => Themes.Brush(Hides ? "Accent" : "InkFaint");
+    public Brush EyeBrush => Themes.Brush(Hides ? "AccentText" : "InkSoft");
     public bool EyeEnabled { get; init; } = true;
     public string EyeTip { get; init; } = "";
+    /// <summary>What a screen reader calls the eye: what a press does.</summary>
+    public string EyeName => !EyeEnabled ? $"{Title}: left out while closed, as set for all icons"
+                           : Hides ? $"Keep {Title} in the folder while it is closed"
+                                   : $"Leave {Title} out of the folder while it is closed";
 }
 
 internal sealed class FolderCard
@@ -49,9 +64,11 @@ internal sealed class FolderCard
     // hidden: the folder has no icon in the tray
     public bool Hidden => Folder.Hidden;
     public string EyeGlyph => Hidden ? "\uED1A" : "\uE7B3";
-    public Brush EyeBrush => Themes.Brush(Hidden ? "Accent" : "InkSoft");
+    public Brush EyeBrush => Themes.Brush(Hidden ? "AccentText" : "InkSoft");
     public string EyeTip => Hidden ? "Hidden: this folder has no icon in the tray. Click to show it again."
                                    : "Shown in the tray. Click to hide this folder: no icon for it in the tray,\nand the icons in it stay out of the tray too.";
+    /// <summary>What a screen reader calls the eye: what a press does.</summary>
+    public string EyeName => Hidden ? $"Show {Name} in the tray again" : $"Hide {Name} from the tray";
     public double IconOpacity => Hidden ? 0.4 : 1;
     public string HiddenNote { get; init; } = "";
     public Visibility HiddenVisibility => Hidden ? Visibility.Visible : Visibility.Collapsed;
@@ -77,6 +94,8 @@ internal sealed class ThemeChoice
     public Brush Accent { get; init; } = Brushes.Transparent;
     /// <summary>The frame round the picture: the highlight colour for the theme in use.</summary>
     public Brush Ring { get; init; } = Brushes.Transparent;
+    /// <summary>What a screen reader says after the name: "in use" for the theme in use, as the frame shows it.</summary>
+    public string Status { get; init; } = "";
     /// <summary>Only on "Your own": the sign that a click opens the colour picker.</summary>
     public string Glyph { get; init; } = "";
     public Brush GlyphInk { get; init; } = Brushes.White;
@@ -89,6 +108,8 @@ internal sealed class AccentChoice
     public string Name { get; init; } = "";
     public Brush Fill { get; init; } = Brushes.Transparent;
     public Brush Ring { get; init; } = Brushes.Transparent;
+    /// <summary>What a screen reader says after the name: "in use" for the colour in use, as the ring shows it.</summary>
+    public string Status { get; init; } = "";
     public string Mark { get; init; } = "";
     public Brush MarkInk { get; init; } = Brushes.White;
 }
@@ -113,7 +134,7 @@ internal partial class ManagerWindow : Window
     private string _cardsSignature = "";  // everything the folder cards on screen show (see CardsSignature)
     private bool _cardsForce = true;      // a change made in this window: draw the cards anew at the next reload
     private bool _cardsPending;           // the cards are behind, held back while a name was typed
-    private TextBox? _editingName;        // the folder name box that has the focus
+    private TextBox? _editingName;        // the folder name box that has the focus, or an icon's name box while it is open
     private int _version;
     private readonly bool _loading = true;
     private Point _dragStart;
@@ -139,6 +160,7 @@ internal partial class ManagerWindow : Window
         SyncOptions();
         ShowIntro();
         VersionText.Text = $"Tray Folders {AppInfo.Version}";
+        ShowOnline();
         ShowCategories();
         _loading = false;
         PreviewNote.Text = PreviewHint;
@@ -247,7 +269,7 @@ internal partial class ManagerWindow : Window
                 Sub = rep.ExeName + (hasIcon ? "" : isRunning ? "  ·  running, no icon found" : "  ·  not running"),
                 Picture = Gfx.Picture(rep),
                 Badge = folder?.Name ?? "",
-                RowOpacity = hasIcon ? 1 : isRunning ? 0.75 : 0.55,
+                IconOpacity = hasIcon ? 1 : isRunning ? 0.75 : 0.55,
                 Group = hasIcon ? TrayNow : NotInTray,
             }, (hasIcon ? 0 : 4) + (folder != null ? 2 : 0) + (isRunning ? 0 : 1)));
         }
@@ -257,7 +279,7 @@ internal partial class ManagerWindow : Window
                          .Select(r => r.row).ToList();
 
         // only swap the list when something changed, so selection and scroll position survive
-        string signature = string.Join("|", sorted.Select(r => $"{r.Entry.Key}:{r.Badge}:{r.RowOpacity}:{r.Group}"));
+        string signature = string.Join("|", sorted.Select(r => $"{r.Entry.Key}:{r.Badge}:{r.IconOpacity}:{r.Group}"));
         if (signature != _rowsSignature)
         {
             var selected = IconList.SelectedItems.Cast<IconRow>().Select(r => r.Entry.Key).ToHashSet();
@@ -286,7 +308,7 @@ internal partial class ManagerWindow : Window
                              (cfg.HideGrouped ? arrowOff ? " The icons in it stay out of the tray, and with Windows' ^ arrow off they show nowhere."
                                                          : " The icons in it stay out of the tray; Windows keeps them behind its ^ arrow."
                                               : " The icons in it are in the tray as usual (“Hide grouped icons from the tray” is off)."),
-                SecurityNote = secure.Count == 0 ? "" : string.Join(", ", secure.Select(i => i.Title)) + ": " + SecurityStays,
+                SecurityNote = secure.Count == 0 ? "" : string.Join(", ", secure.Select(i => i.ShownName)) + ": " + SecurityStays,
                 Items = f.Items.Select((i, n) =>
                 {
                     // open: its icon is in the tray now. An app can run without it (in the background, as a service)
@@ -296,8 +318,8 @@ internal partial class ManagerWindow : Window
                     return new Chip
                     {
                         Folder = f, Item = i, Picture = pics[n],
-                        ChipOpacity = up ? 1 : 0.55,
-                        Tip = i.ExePath + (up ? ""
+                        IconOpacity = up ? 1 : 0.55,
+                        Tip = (i.HasOwnName ? $"The app calls it: {i.Title}\n" : "") + i.ExePath + (up ? ""
                                            : (background ? "\nRuns in the background, without a tray icon." : "\nNot running.") +
                                              (hides ? " Left out of the folder until its icon is back." : " Clicking it in the folder starts the app.")) +
                               (secure.Contains(i) ? "\n" + SecurityStays : ""),
@@ -321,7 +343,9 @@ internal partial class ManagerWindow : Window
             _cardsSignature = cardsSignature;
             _cardsForce = _cardsPending = false;
             _editingName = null;
+            var keyboard = IsActive ? CardPlace(Keyboard.FocusedElement as DependencyObject) : null;
             FolderList.ItemsSource = cards;
+            if (keyboard is { } place) KeyboardBack(place);   // it stays on the same control of the new card
         }
         else _cardsPending = cardsChanged;
         NoFoldersHint.Visibility = cfg.Folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -343,7 +367,7 @@ internal partial class ManagerWindow : Window
         var cfg = App.Config;
         var s = new System.Text.StringBuilder();
         s.Append($"{size}|{light}|{arrowOff}|{cfg.HideGrouped}|{cfg.HideClosedApps}|{cfg.FolderIconStyle}|{cfg.FolderIconColor}");
-        foreach (string key in new[] { "Accent", "AccentSoft", "PanelBg", "Edge", "InkSoft", "InkFaint" })
+        foreach (string key in new[] { "Accent", "AccentSoft", "AccentText", "PanelBg", "Edge", "InkSoft" })
             s.Append('|').Append(Themes.Brush(key));
         foreach (var card in cards)
         {
@@ -352,7 +376,7 @@ internal partial class ManagerWindow : Window
             foreach (var chip in card.Items)
             {
                 var i = chip.Item;
-                s.Append($"\n  {i.RegKey}|{i.ExePath}|{i.Title}|{chip.ChipOpacity}|{chip.Hides}|{chip.EyeEnabled}|{chip.Tip}|")
+                s.Append($"\n  {i.RegKey}|{i.ExePath}|{i.Title}|{i.Name}|{chip.IconOpacity}|{chip.Hides}|{chip.EyeEnabled}|{chip.Tip}|")
                  .Append(TrayRegistry.Siblings(entries, i).Sum(e => e.IconPng?.Length ?? 0));
             }
         }
@@ -377,13 +401,14 @@ internal partial class ManagerWindow : Window
 
     /// <summary>
     /// A folder's name is being typed: its box has the focus in the window that is in front, or it holds text
-    /// that is not the folder's name yet (the window was left while typing). Drawing the cards anew would take
-    /// the box away, and the text and the caret with it.
+    /// that is not the folder's name yet (the window was left while typing). Or an icon's name box is open.
+    /// Drawing the cards anew would take the box away, and the text and the caret with it.
     /// </summary>
     private bool EditingName()
     {
         var box = _editingName;
         if (box == null || !box.IsLoaded) return false;
+        if (box.DataContext is Chip) return box.Visibility == Visibility.Visible;
         return (IsActive && box.IsKeyboardFocusWithin) || box.Text.Trim() != (box.DataContext as FolderCard)?.Folder.Name;
     }
 
@@ -615,7 +640,8 @@ internal partial class ManagerWindow : Window
         {
             var e = row.Entry;
             bool IsThis(FolderItem i) => i.RegKey == e.Key || (Same(i.ExePath, e.ExePath) && Same(i.Title, e.Title));
-            // an icon lives in one folder: take it out of wherever it was, and keep what was set for it there
+            // an icon lives in one folder: take it out of wherever it was, and keep what was set for it there (a
+            // name of its own too). The app's name is brought up to date: the icon is found by it.
             var item = cfg.Folders.SelectMany(f => f.Items).FirstOrDefault(IsThis) ?? new FolderItem();
             foreach (var f in cfg.Folders)
                 f.Items.RemoveAll(IsThis);
@@ -773,6 +799,126 @@ internal partial class ManagerWindow : Window
         if (_cardsPending) Reload();   // what was held back while the name was typed
     }
 
+    // ---- a name of one's own for an icon in a folder ----
+    // The pencil on an icon's chip, or a double click on the chip, puts a box where the name is. Enter, or leaving
+    // the box, saves what is typed; Esc keeps the name as it was. Empty, or the app's own name, goes back to the
+    // app's own. The name belongs to the icon (FolderItem.Name), so it goes along to another folder. Only the
+    // window and the pop-up show it: the icon is still found by the app's own name.
+
+    private void ChipRename_Click(object sender, RoutedEventArgs e)
+    {
+        if (FindParent<Panel>(sender as DependencyObject) is { DataContext: Chip } row) StartRename(row);
+    }
+
+    /// <summary>Opens the name box on a chip (<paramref name="row"/> holds the chip's name and its box), with the name in it, selected.</summary>
+    private void StartRename(Panel row)
+    {
+        if (row.DataContext is not Chip chip) return;
+        var box = row.Children.OfType<TextBox>().FirstOrDefault();
+        var shown = row.Children.OfType<TextBlock>().FirstOrDefault();
+        if (box == null || shown == null || box.Visibility == Visibility.Visible) return;
+        if (_editingName is { DataContext: Chip } open) EndRename(open, save: true);   // one box at a time
+        if (PresentationSource.FromVisual(row) == null) return;   // the cards were drawn anew meanwhile: this one is gone
+        box.MaxLength = FolderItem.NameMax;
+        box.Text = chip.Title;
+        shown.Visibility = Visibility.Collapsed;
+        box.Visibility = Visibility.Visible;
+        _editingName = box;
+        box.SelectAll();
+        // the keyboard goes into the box; the window is in front when the pencil or the chip was clicked
+        if (IsActive) box.Focus();
+    }
+
+    private void ChipName_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape)) return;
+        e.Handled = true;
+        EndRename((TextBox)sender, save: e.Key == Key.Enter, keyboard: true);
+    }
+
+    private void ChipName_LostFocus(object sender, RoutedEventArgs e) => EndRename((TextBox)sender, save: true);
+
+    /// <summary>A press anywhere but in the open name box saves it, as leaving the box does: not every place takes the keyboard.</summary>
+    private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_editingName is { DataContext: Chip } box && box.Visibility == Visibility.Visible &&
+            !ReferenceEquals(FindParent<TextBox>(e.OriginalSource as DependencyObject), box))
+            EndRename(box, save: true);
+    }
+
+    /// <summary>
+    /// Closes an icon's name box: with <paramref name="save"/> what is in it becomes the icon's name, without it
+    /// the name stays as it was. Closed with the keyboard, the keyboard goes to the chip's pencil.
+    /// </summary>
+    private void EndRename(TextBox box, bool save, bool keyboard = false)
+    {
+        if (box.Visibility != Visibility.Visible || box.DataContext is not Chip chip) return;   // closed already
+        if (ReferenceEquals(_editingName, box)) _editingName = null;
+        var row = box.Parent as Panel;
+        var shown = row?.Children.OfType<TextBlock>().FirstOrDefault();
+        var pencil = row?.Children.OfType<Button>().FirstOrDefault(b => Equals(b.Tag, "rename"));
+        box.Visibility = Visibility.Collapsed;
+        if (shown != null) shown.Visibility = Visibility.Visible;
+        if (keyboard && IsActive) pencil?.Focus();
+        // left as it was put in the box, the name stays as it was (an app's name can be longer than a name of one's own)
+        string name = !save || box.Text == chip.Title ? chip.Item.Name : FolderItem.CleanName(box.Text);
+        if (name == chip.Item.Title.Trim()) name = "";   // the app's own name is no name of one's own
+        if (name == chip.Item.Name)
+        {
+            if (_cardsPending) Reload();   // what was held back while the box was open
+            return;
+        }
+        chip.Item.Name = name;
+        if (shown != null) BindingOperations.GetBindingExpression(shown, TextBlock.TextProperty)?.UpdateTarget();
+        // Not drawn anew by force: the name box of a folder that was clicked to get here keeps what is typed
+        // into it. The cards follow as soon as no name is typed, and the keyboard stays where it is (on the
+        // pencil after Enter, or wherever Tab took it).
+        SaveAndShow();
+    }
+
+    /// <summary>
+    /// Where <paramref name="on"/> is in the folder cards: the folder or the icon whose control it is, and which of
+    /// its controls (see <see cref="ControlsOf"/>). Null when it is not on a card.
+    /// </summary>
+    private (object Of, int Index)? CardPlace(DependencyObject? on)
+    {
+        if (on is not Control control || !FolderList.IsAncestorOf(control) || OwnerOf(control) is not { } of) return null;
+        int index = ControlsOf(of).IndexOf(control);
+        return index < 0 ? null : (of, index);
+    }
+
+    /// <summary>The folder or the icon a control on a card belongs to; the cards are drawn anew, these stay.</summary>
+    private static object? OwnerOf(FrameworkElement el) => el.DataContext switch
+    {
+        Chip chip => chip.Item,
+        FolderCard card => card.Folder,
+        _ => null,
+    };
+
+    /// <summary>
+    /// The controls of one folder's card (its name box, its buttons) or of one icon's chip, in their order. Only
+    /// those of the card itself: not the parts a control is drawn with, which are made only once it is shown.
+    /// </summary>
+    private List<Control> ControlsOf(object of) =>
+        FindAll<Control>(FolderList).Where(c => c.TemplatedParent is not Control && ReferenceEquals(OwnerOf(c), of)).ToList();
+
+    /// <summary>
+    /// The cards were drawn anew while the keyboard was on one of them: it goes to the same control of the new
+    /// card, so that Tab goes on from there. Not if it went on to another control meanwhile, or the window is
+    /// no longer in front.
+    /// </summary>
+    private void KeyboardBack((object Of, int Index) place)
+    {
+        _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        {
+            if (!IsActive) return;
+            // on the old card's control (gone now) or on none, it comes back; on any other, it was put there meanwhile
+            if (Keyboard.FocusedElement is DependencyObject now && now != this && PresentationSource.FromDependencyObject(now) != null) return;
+            var controls = ControlsOf(place.Of);
+            if (place.Index < controls.Count && controls[place.Index] is { IsVisible: true, IsEnabled: true } control) control.Focus();
+        });
+    }
+
     // ---- a folder's own icon ----
 
     private void FolderIcon_Click(object sender, RoutedEventArgs e)
@@ -794,8 +940,31 @@ internal partial class ManagerWindow : Window
         IconFileText.Text = !file ? "A picture, an icon (.ico) or a program"
                           : $"{Path.GetFileName(spec)}{(File.Exists(spec) ? "" : " (not found)")}  ·  {Path.GetDirectoryName(spec)}";
         IconFileButton.ToolTip = file ? spec : null;
-        IconPopup.PlacementTarget = button;
-        IconPopup.IsOpen = true;
+        OpenNear(IconPopup, button, IconAutoButton);
+    }
+
+    /// <summary>
+    /// Opens one of the two pickers under <paramref name="near"/>, fading in unless Windows shows no animations.
+    /// Opened with the keyboard (Enter or Space on what opens it), the keyboard goes into it at
+    /// <paramref name="first"/>; Tab then goes round inside it.
+    /// </summary>
+    private void OpenNear(System.Windows.Controls.Primitives.Popup popup, UIElement near, UIElement first)
+    {
+        popup.PlacementTarget = near;
+        popup.PopupAnimation = Motion ? System.Windows.Controls.Primitives.PopupAnimation.Fade
+                                      : System.Windows.Controls.Primitives.PopupAnimation.None;
+        popup.IsOpen = true;
+        if (InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => first.Focus());
+    }
+
+    /// <summary>Esc closes a picker, and the keyboard goes back to what opened it.</summary>
+    private void Picker_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || (sender as FrameworkElement)?.Parent is not System.Windows.Controls.Primitives.Popup popup) return;
+        e.Handled = true;
+        popup.IsOpen = false;
+        (popup.PlacementTarget as UIElement)?.Focus();
     }
 
     private void SetIcon(string spec)
@@ -878,6 +1047,16 @@ internal partial class ManagerWindow : Window
         return d as T;
     }
 
+    private static IEnumerable<T> FindAll<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T found) yield return found;
+            foreach (var deeper in FindAll<T>(child)) yield return deeper;
+        }
+    }
+
     // ---- drag a folder, or an icon in a folder, to another place ----
     //
     // A folder is dragged by the handle on its card and lands before or after another folder. An icon is dragged
@@ -890,6 +1069,16 @@ internal partial class ManagerWindow : Window
     private void Chip_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (FindParent<Button>(e.OriginalSource as DependencyObject) != null) return;   // the ✕ is a button of its own
+        if (FindParent<TextBox>(e.OriginalSource as DependencyObject) != null) return;  // so is the box a name is typed in
+        if (e.ClickCount == 2 && sender is Border { Child: Panel row })
+        {
+            // a double click gives the icon a name of its own, as the pencil does
+            _pressed = null;
+            (sender as UIElement)?.ReleaseMouseCapture();
+            e.Handled = true;
+            StartRename(row);
+            return;
+        }
         Press(sender, e);
     }
 
@@ -956,7 +1145,7 @@ internal partial class ManagerWindow : Window
             ghost?.Close();
             if (stays != null)
             {
-                // back to what it was: the binding's value where there is one (an icon whose app is not running is faded).
+                // back to what it was: the binding's value where there is one.
                 // After a drop the list has been drawn anew and this element is no longer part of it.
                 try
                 {
@@ -1125,8 +1314,7 @@ internal partial class ManagerWindow : Window
             Pick(ColumnsSeg, cfg.Columns.ToString());
             Pick(IconStyleSeg, cfg.FolderIconStyle);
             Pick(HoverSeg, cfg.HoverDelayMs.ToString());
-            HoverSeg.IsEnabled = cfg.OpenOnHover;
-            HoverSeg.Opacity = cfg.OpenOnHover ? 1 : 0.5;
+            HoverSeg.IsEnabled = cfg.OpenOnHover;   // its choices then look switched off (the Seg style)
             ShowThemes();
             ShowFolderBg();
             ShowChevron();
@@ -1162,6 +1350,8 @@ internal partial class ManagerWindow : Window
     /// <summary>The key of the last highlight colour: not a colour, it opens the picker.</summary>
     private const string PickColor = "pick";
     private const string PickGlyph = "\uE790";
+    /// <summary>What a screen reader says of the theme card or the colour that is in use.</summary>
+    private const string InUse = "in use";
 
     private static Brush Opaque(Color c) => Frozen(Color.FromRgb(c.R, c.G, c.B));
 
@@ -1183,8 +1373,9 @@ internal partial class ManagerWindow : Window
             Ink = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.Transparent,
             Accent = look != null ? Frozen(Themes.OwnAccent(look)) : Brushes.Transparent,
             Ring = Themes.Brush(key == chosen ? "Accent" : "Edge"),
+            Status = key == chosen ? InUse : "",
             Glyph = key == Themes.Custom ? PickGlyph : "",
-            GlyphInk = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.White,
+            GlyphInk = look != null ? Frozen(Themes.Parse(look.Ink)) : Brushes.Black,   // black reads on every colour of the rainbow
         };
         var cards = Themes.List.Select(t => Card(t.Key, t.Name,
             t.Key == Themes.System ? "Light or dark, whichever Windows is set to" : $"The {t.Name} theme",
@@ -1203,20 +1394,23 @@ internal partial class ManagerWindow : Window
             new()
             {
                 Hex = "", Name = "The theme's own", Fill = Frozen(own), Mark = "A",
-                MarkInk = Themes.Luma(own) > 0.18 ? Brushes.Black : Brushes.White,
+                MarkInk = Themes.InkOn(own) == Colors.White ? Brushes.White : Brushes.Black,
                 Ring = custom ? Brushes.Transparent : Themes.Brush("Ink"),
+                Status = custom ? "" : InUse,
             },
         };
         accents.AddRange(Themes.Accents.Select(a => new AccentChoice
         {
             Hex = a.Hex, Name = a.Name, Fill = Frozen(Themes.Parse(a.Hex)),
             Ring = custom && Themes.Parse(a.Hex) == now ? Themes.Brush("Ink") : Brushes.Transparent,
+            Status = custom && Themes.Parse(a.Hex) == now ? InUse : "",
         }));
         accents.Add(new AccentChoice
         {
             Hex = PickColor, Name = picked ? $"Your own colour ({Themes.Hex(now)}). Click to change it." : "A colour of your own: click to pick it",
-            Fill = picked ? Frozen(now) : Rainbow, Mark = picked ? "" : "+",
+            Fill = picked ? Frozen(now) : Rainbow, Mark = picked ? "" : "+", MarkInk = Brushes.Black,
             Ring = picked ? Themes.Brush("Ink") : Brushes.Transparent,
+            Status = picked ? InUse : "",
         });
         AccentChoices.ItemsSource = accents;
 
@@ -1238,8 +1432,9 @@ internal partial class ManagerWindow : Window
                 Panel = behind,
                 Ink = colour == null ? Brushes.Transparent : iconInk,
                 Ring = Themes.Brush(key == flyKey ? "Accent" : "Edge"),
+                Status = key == flyKey ? InUse : "",
                 Glyph = key == Themes.Custom ? PickGlyph : "",
-                GlyphInk = colour == null || !light ? Brushes.White : Brushes.Black,
+                GlyphInk = colour is Color on && Themes.InkOn(Color.FromRgb(on.R, on.G, on.B)) == Colors.White ? Brushes.White : Brushes.Black,
             };
         }
         var flies = new List<ThemeChoice>
@@ -1510,8 +1705,7 @@ internal partial class ManagerWindow : Window
         ColorTitle.Text = title;
         (_hue, _sat, _val) = Hsv(_colorUsed, _hue);
         ShowPicked();
-        ColorPopup.PlacementTarget = near;
-        ColorPopup.IsOpen = true;
+        OpenNear(ColorPopup, near, ColorHex);
     }
 
     private void ColorPopup_Opened(object? sender, EventArgs e) => ShowPicked();   // now that its size is known
@@ -1657,6 +1851,23 @@ internal partial class ManagerWindow : Window
 
     // ---- app categories, about ----
 
+    /// <summary>
+    /// The buttons that go online, and those that open a page in the browser, say what they fetch or open and
+    /// from where. Nothing goes online before one of them is pressed.
+    /// </summary>
+    private void ShowOnline()
+    {
+        CategoryUpdateButton.ToolTip = "Downloads one file, the shared list of app categories, from GitHub:\n" + AppInfo.CategoriesUrl +
+                                       "\nNothing about your PC or your apps is sent.";
+        CategoryPageButton.ToolTip = "Opens the shared list in your browser, where apps can be suggested for everybody:\n" + AppInfo.CategoriesPage;
+        UpdateButton.ToolTip = _updateFound
+            ? "Opens the page of the newest release in your browser:\n" + AppInfo.ReleasesUrl
+            : "Asks GitHub for the number of the newest release:\n" + AppInfo.LatestReleaseApi +
+              "\nNothing is downloaded or installed, and nothing about your PC is sent.";
+        ProjectPageButton.ToolTip = "Opens the project's page in your browser:\n" + AppInfo.RepoUrl;
+        ReportButton.ToolTip = "Opens the project's list of problems in your browser:\n" + AppInfo.IssuesUrl;
+    }
+
     private void ShowCategories()
     {
         var table = Categories.Reload();
@@ -1706,6 +1917,7 @@ internal partial class ManagerWindow : Window
             {
                 _updateFound = true;
                 UpdateButton.Content = "Open the download page";
+                ShowOnline();
             }
         }
         finally { UpdateButton.IsEnabled = true; }
@@ -1722,7 +1934,6 @@ internal partial class ManagerWindow : Window
         cfg.CloseAfterClick = CloseBox.IsChecked == true;
         cfg.HideClosedApps = HideClosedBox.IsChecked == true;
         HoverSeg.IsEnabled = cfg.OpenOnHover;
-        HoverSeg.Opacity = cfg.OpenOnHover ? 1 : 0.5;
         try
         {
             bool want = AutostartBox.IsChecked == true;
@@ -1766,6 +1977,72 @@ internal partial class ManagerWindow : Window
                                                      : ". “Try again” below tries once more."));
     }
 
+    // ---- your settings in a file ----
+
+    private const string SettingsFilter = "Tray Folders settings (*.json)|*.json|All files|*.*";
+
+    /// <summary>"Save settings to a file…": the folders and the options, without what belongs to this PC (<see cref="SettingsTransfer"/>).</summary>
+    private void SaveSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Save settings to a file",
+            Filter = SettingsFilter,
+            DefaultExt = ".json",
+            AddExtension = true,
+            FileName = $"Tray Folders settings {DateTime.Now:yyyy-MM-dd}.json",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            SettingsTransfer.ExportTo(App.Config, dialog.FileName);
+            Tell(TransferStatus, $"Your {SettingsTransfer.Folders(App.Config.Folders.Count)} and options are saved in “{Path.GetFileName(dialog.FileName)}”.");
+        }
+        catch (Exception ex) { Tell(TransferStatus, SettingsTransfer.Failed(ex, saving: true)); }
+    }
+
+    /// <summary>
+    /// "Load settings from a file…": the file is read and checked first, then the window asks, then the settings
+    /// of the file are put to use (<see cref="UseSettings"/>). A file that is refused changes nothing.
+    /// </summary>
+    private void LoadSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = "Load settings from a file", Filter = SettingsFilter, CheckFileExists = true };
+        if (dialog.ShowDialog(this) != true) return;
+        var loaded = SettingsTransfer.ImportFrom(dialog.FileName, App.Config, SettingsTransfer.TakenIds());
+        if (loaded.Config == null)
+        {
+            Tell(TransferStatus, loaded.Text);
+            return;
+        }
+        if (MessageBox.Show(this, loaded.Text, "Tray Folders", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+        {
+            Tell(TransferStatus, "Nothing was changed.");
+            return;
+        }
+        UseSettings(loaded, Path.GetFileName(dialog.FileName));
+    }
+
+    /// <summary>
+    /// The settings of a file take the place of the ones in use, and are saved and applied as any change made
+    /// here: the folder icons in the tray follow, grouped icons are hidden or put back as the new folders and
+    /// options say, the look changes, and Windows' ^ arrow is switched as the arrow's box switches it.
+    /// </summary>
+    internal void UseSettings(SettingsTransfer.Loaded loaded, string from)
+    {
+        if (loaded.Config is not { } cfg) return;
+        SettingsTransfer.KeepThisPc(cfg, App.Config);   // as it is now, after the question
+        App.UseConfig(cfg);
+        _iconFolder = null;
+        IconPopup.IsOpen = false;
+        Changed();
+        SyncOptions();
+        LookChanged();
+        if (loaded.HideArrow != cfg.HideChevron) SetArrow(loaded.HideArrow);
+        ShowProblems();
+        Tell(TransferStatus, $"The {SettingsTransfer.Folders(cfg.Folders.Count)} and options from “{from}” are in use now.");
+    }
+
     // ---- the preview on the settings page ----
     // The corner of the taskbar with a folder open above it, drawn with the settings as they are. The folder is a
     // picture of the real pop-up, so what shows here is what opens in the tray. A change of look fades from the
@@ -1781,7 +2058,7 @@ internal partial class ManagerWindow : Window
         IsLoaded && SettingsPage.Visibility == Visibility.Visible && PreviewPane.Visibility == Visibility.Visible;
 
     /// <summary>Off when Windows is set to show no animations: then nothing moves here either.</summary>
-    private static bool Motion => SystemParameters.ClientAreaAnimation;
+    private static bool Motion => Themes.Motion;
 
     /// <summary>The preview needs room beside the settings; in a narrow window it steps aside.</summary>
     private void FitPreview()
@@ -1810,7 +2087,7 @@ internal partial class ManagerWindow : Window
             .GroupBy(i => i.ExePath, StringComparer.OrdinalIgnoreCase).Select(g => g.First())
             .Take(6).ToList();
         var folder = new Folder { Name = source?.Name ?? "Folder" };
-        folder.Items.AddRange(items.Select(i => new FolderItem { RegKey = i.RegKey, ExePath = i.ExePath, Title = i.Title }));
+        folder.Items.AddRange(items.Select(i => new FolderItem { RegKey = i.RegKey, ExePath = i.ExePath, Title = i.Title, Name = i.Name }));
         int stopped = items.Count >= 3 ? 1 : 0;
         return (folder, new HashSet<string>(items.Take(items.Count - stopped).Select(i => i.ExePath), StringComparer.OrdinalIgnoreCase));
     }

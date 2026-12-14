@@ -11,6 +11,10 @@ version starts with 0, anything may still change.
   all icons (Settings page) or one by one (the eye on an icon's chip). A click on a faded icon starts its app
 - A folder can be hidden: the eye on its card takes its icon out of the tray while the icons in it stay
   grouped
+- An icon in a folder can have a name of your own: the pencil on its chip, or a double click on the chip.
+  The window and the pop-up show it; the app's own name stays in the tooltips, and finding the icon and
+  Auto-group still go by it. The name goes along to another folder. Version 0.1.0 does not know these names
+  and drops them when it saves, but the next start of this version puts them back from `settings.backup.json`
 - The folder pop-up has a theme of its own, separate from the window's
 - "Your own" theme for the window and for the pop-up, made from one colour, and a colour picker for it and
   for the highlight colour. It replaces the box for typing `#RRGGBB`; a colour can still be typed in the
@@ -37,13 +41,33 @@ version starts with 0, anything may still change.
   rewrote `settings.json` and dropped the options it does not know, the next start puts them back from the
   copy and keeps what was changed in the older version. A missing `settings.json` is loaded from the copy.
   The window says what happened in a strip with an OK button
+- **Save settings to a file…** and **Load settings from a file…** on the Settings page: your folders and
+  options in a `.json` file, to keep as a copy or to take to another PC. Loading says what it replaces and
+  asks first. What only this PC knows stays out of the file and is never taken from one: which icons the app
+  hid here, the numbers Windows knows the folder icons by, and "Start with Windows". A `settings.json` copied
+  from another PC is read too, also one written by version 0.1.0. A damaged file, or one that holds no Tray
+  Folders settings, is refused and changes nothing. When a file cannot be read or saved (it is gone, another
+  program holds it, the disk is full), the line under the buttons says so in plain words
 - `--restore` ends with exit code 1 when Windows refused to show an icon again or to switch the `^` arrow
   on, when the settings could not be saved (the next start would hide the icons again), or when a copy of
   the app that is running did not close; then it changes nothing, as that copy would save its own settings
   over these. 0 when everything is back, so a script can tell (see "Command line" in `docs/guide.md`)
+- `--exit` asks the copy that is running to exit as **Exit Tray Folders** does (the icons go back in the
+  tray unless you unticked that) and waits up to 10 seconds: exit code 0 when it closed or none was running,
+  1 when it did not close. `--quiet` leaves out the messages. `--show` opens the window of the copy that is
+  running, or starts the app with its window open
 - The Troubleshooting page says why an antivirus may stop the app, how to check a download against
   `SHA256SUMS.txt`, how to allow the app alone without switching any protection off, and how to report the
   false alarm
+- A ring in the highlight colour shows which control the keyboard is on, after Tab or the arrow keys (not
+  after a click). It stands out at least 3 to 1 from what is around it in every theme. The icon picker and
+  the colour picker, opened with the keyboard, take the keyboard with them; Tab goes round inside them and
+  Esc closes them. When a change draws the folder cards anew, the keyboard stays on the control it was on,
+  also after Tab out of an icon's name box
+- A screen reader can say the name of every control in the window, also of those that show only a symbol or
+  a colour (the eyes, ✕ on a chip, a folder's icon, the theme and highlight colours, the symbols in the icon
+  picker), and of each icon in a folder's pop-up. It is told which theme, highlight colour and pop-up theme
+  are in use. Lists of choices are no longer stops of their own for Tab
 - For contributors: `tests/offscreen.ps1` checks the windows, the themes, the settings file and more against
   the built app without showing anything on screen, and ends with a count and an exit code;
   `tools/make-screenshots.ps1` draws the pictures in `docs/images`; `pwsh tools/check-categories.ps1` checks
@@ -53,6 +77,13 @@ version starts with 0, anything may still change.
 
 ### Changed
 
+- A DLL (or other file that stores icons) chosen as a folder's icon shows the first icon stored in it, not
+  Windows' plain icon for DLLs. A program chosen as one shows its icon as before
+- The two buttons that go online (**Get the latest list from GitHub**, **Check for a newer version**) say in
+  their tooltip what they fetch and from which address, and **See the list on GitHub**, **Project page** and
+  **Report a problem** say which page they open in the browser. When GitHub cannot be reached, the line
+  under the button says so in plain words ("Could not reach GitHub. Check the connection and try again.")
+  instead of the text of the error; with the troubleshooting log on, the error goes to the log
 - Security software (antivirus, endpoint protection) is left alone. Auto-group never puts it in a folder.
   If you put its icon in a folder yourself, you can click it there, but it is never hidden from the tray,
   and the folder's card says so; one that an earlier version hid is put back. The app never asks such a
@@ -76,7 +107,10 @@ version starts with 0, anything may still change.
   ordinary files; keep them together in one folder. The small download is unchanged
 - The list of tray icons has two parts, "In the tray now" and "Not in the tray now", and finds icons that
   Explorer does not report by their recorded id
-- "Add selected" is now "Add selected icons": it shows how many are selected and is greyed out when none are
+- With **Animation effects** off in Windows (Settings → Accessibility → Visual effects), a folder's pop-up and
+  the icon and colour pickers in the window appear at once instead of fading in, as the preview on the
+  Settings page already did
+- "Add selected" is now "Add selected icons": it shows how many are selected and cannot be pressed when none are
 - The yellow banner suggests dragging the icons first and restarting Explorer second, or only the restart
   when Windows' `^` arrow is off
 - The exe is called "Tray Folders" in Task Manager and in its Properties
@@ -85,6 +119,10 @@ version starts with 0, anything may still change.
 
 ### Fixed
 
+- An app whose program file does not end in `.exe` (a `.bin`, say) shows its own icon in the pop-up, on its
+  chip and in the folder's icon. Before, Windows' small snapshot of the tray icon was swapped for the icon of
+  the file's type, a blank page. The icon stored in a program file is now taken whatever the file is called,
+  and a small snapshot is kept rather than a type's icon when the file stores none
 - `--restore` also makes Windows' menu of hidden icons visible again if a killed copy left it invisible
 - The yellow banner no longer counts a folder you hid as an icon still inside the `^` area, so it no longer
   stays up for good once a folder is hidden; a folder with a very long name is found in the tray too
@@ -105,6 +143,22 @@ version starts with 0, anything may still change.
   a message says so and how to stop it. `--restore` reaches a copy that is still starting the same way
 - A second start no longer reads the settings file while another copy runs. Reading it can put options back
   from the backup or move a damaged file aside, and that is now left to the copy that owns the file
+- A folder icon that Explorer was not ready for, at sign-in with **Start with Windows** or while Explorer
+  restarts, is put in the tray a moment later: it is tried again every 2 seconds for two minutes, then every
+  30 seconds. Before, it stayed away until Explorer's next restart. A folder icon that Explorer dropped is
+  added again the next time it changes. The troubleshooting log notes both
+- After an Explorer restart, and when the display, its scale or the size of small icons changes, the folder
+  icons are drawn again at the size the taskbar wants now. Before, they kept the size they were drawn at and
+  looked blurred, too small or too big
+- A double click, or two quick clicks, on the faded icon of a closed app starts the app once. Before, it was
+  started twice. Another start of the same app within five seconds does nothing; a click after that, or
+  after a click has reached its icon, starts it as before
+- Every text in the window and in the pop-up keeps a contrast of at least 4.5 to 1 with what is behind it,
+  in every theme, with every highlight colour, on colours of your own, and under the pointer. Before, the
+  names of apps that are not running, buttons and choices that cannot be pressed, and the quieter text could
+  be too pale or see-through. An app that is not running now has only its icon faded, its name stays
+  readable in the quieter colour; a button that cannot be pressed loses its edge instead of fading. A window
+  colour of your own in the middle tones is taken a little darker or lighter so that its text reads well
 - The README and "How it works" said that the app changes nothing in Windows and that nothing is lost after
   a kill. They now list what is changed and the ways back, the one by hand included
 

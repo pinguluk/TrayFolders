@@ -4,13 +4,14 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 226 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 305 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
 - **B** settings values: the defaults, and values edited by hand brought back into range
-- **C** themes: every colour is there in every theme, and text keeps its contrast over every theme, every
-  highlight colour and colours of one's own
+- **C** themes: every colour is there in every theme, and every text colour keeps its contrast on every
+  surface it is drawn on, also under the pointer and pressed, over every theme, every highlight colour and
+  colours of one's own
 - **D** folder icons in the tray, with and without their tile, on a dark and a light taskbar
 - **E** the folder pop-up: its size and layout, reordering by dragging, icons of apps that are not running,
   where it opens
@@ -26,6 +27,40 @@ buttons and boxes the way a click would, and compares what comes out. It reports
 - **K** security software is left alone
 - **L** the version and name the app's files carry
 - **M** a second start, also while the first copy is still starting
+- **N** the folder icons in the tray, with a stand-in for Explorer that holds no real icon: an icon Explorer
+  refuses is tried again (every 2 s, after two minutes every 30 s) until it is in, one Explorer dropped is
+  added again, and leaving the app stops the tries. The icons are drawn again at the taskbar's size after an
+  Explorer restart and after a change of display, scale or icon size, once for a burst of such messages
+  (sent to the app's own window only, never broadcast)
+- **O** a closed app is started once: another start of it within five seconds does nothing, while a later
+  one, one after a click reached its icon, and one after a start that failed go through. Nothing is started:
+  the starts are only counted
+- **P** text as drawn: the window (both pages, the icon picker, the colour picker) and the pop-up are drawn
+  in every theme and in three colours of one's own, and every text in view is measured against what is
+  drawn behind it, with anything faded around it counted as it shows. The two pickers, which are pop-ups, are
+  each shown in a window of their own outside the screen
+- **Q** keyboard and screen readers: every control Tab can stop on, and every button, has a name a screen
+  reader can say and the ring as its focus mark, and none marks the focus after a click; the rings are drawn
+  as Windows draws them after a Tab and measured against the same place without them (3 to 1), in four looks
+- **R** animation effects: with Windows' "Animation effects" off (stood in for by `Themes.MotionOverride`) the
+  pop-up appears at once and the pickers open without a fade; with them on, both fade in
+- **S** names of one's own for the icons in a folder: the name in the settings file and in one edited by
+  hand, the pencil, a double click, Enter, Esc, leaving the box and an empty name on a chip, the name kept
+  when the icon moves to another folder or is added to one, the pop-up's names and tooltips, the names put
+  back after version 0.1.0 rewrote the file, and finding the icon and Auto-group going by the app's own name
+- **T** settings in a file: what a saved file holds and leaves out, the file loaded on another PC and back on
+  this one (which icons the app hid and the folder icons' numbers stay this PC's own, and a new number never
+  takes one Explorer keeps a record of), a `settings.json` and a file edited by hand, files that are refused
+  and change nothing, and a file loaded through the window, with made-up icon records: icons hidden and put
+  back as the new folders say, the arrow, the Settings page. The file dialogs themselves are not opened
+- **U** the command line: how the arguments are read, when the window opens, and `--exit` with no copy
+  running, with one that closes when asked, one of an older version, one that ends without letting go of the
+  single-instance mark, and one that does not answer. The copies "that run" are other processes with a mark
+  and signals of the script's own names; the app itself is not started
+- **V** the buttons that go online, answered in GitHub's place (nothing goes online): what they say with no
+  connection, no answer in time, an error from GitHub, nothing found and an answer that cannot be read
+  (plain words, never the text of the error), the details in the troubleshooting log, the two addresses
+  asked, the tooltips, and that opening the window asks nothing
 
 Build first, then run it from the repository's folder:
 
@@ -44,7 +79,8 @@ script's own. The made-up icon records and Windows' `^` arrow switch it writes g
 `HKCU\Software\TrayFoldersTest\<process id>`, and where refusals are tested a hook makes chosen writes fail.
 The folder and the key are removed at the end. Windows' real icon records are only read, for their pictures:
 the same hook refuses any write to them for the whole run, and a check at the end says that none was tried.
-No click is sent and nothing is shown on screen.
+The folder icons go to a stand-in for Explorer, so no real tray icon is made. No click is sent and nothing
+is shown on screen.
 
 What it cannot check is what happens between Explorer, other programs' tray icons and the mouse. That is
 tried by hand: the rest of this page is the record of what was tried, and of what was not.
@@ -204,6 +240,17 @@ exist yet); **Edit my own list…** opening Notepad.
 Not tested yet, because nothing has been clicked since the change: the folder staying open after a right
 click and following the app's menu (and stepping behind it); the two new entries in the folder icon's menu;
 choosing an icon in the picker and seeing it in the tray; the file dialog.
+
+Not tested yet with the real app, only by script: the file dialogs of **Save settings to a file…** and **Load
+settings from a file…**, and a file taken to a second PC (part T); `--exit` and `--show` against a copy of the
+app that runs (part U stands in for it with another process); the two buttons that go online against the real
+GitHub, with and without a connection (part V).
+
+Not tested yet in the real tray, only with the stand-in for Explorer (part N) and counted starts (part O): a
+folder icon that Explorer refuses at a real sign-in and that comes in later; the folder icons after a real
+Explorer restart, after a change of scale on the taskbar's monitor and after a change of resolution;
+whether Windows' own messages for those reach the app's hidden window (they were sent to it directly); a
+double click on the faded icon of a closed app.
 
 Not tested yet for the direct way: any click on DesktopOK; left and double clicks on Intel Driver & Support
 Assistant, CompactGUI and NVIDIA Settings (right clicks only, see above); a program started after Tray

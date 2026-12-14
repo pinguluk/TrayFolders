@@ -4,45 +4,97 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Tray Folders" Icon="pack://application:,,,/TrayFolders;component/app.ico" Width="1080" Height="720" MinWidth="800" MinHeight="520"
         Background="{DynamicResource WinBg}" Foreground="{DynamicResource Ink}" FontFamily="Segoe UI" FontSize="13"
-        UseLayoutRounding="True" WindowStartupLocation="CenterScreen">
+        UseLayoutRounding="True" WindowStartupLocation="CenterScreen" PreviewMouseDown="Window_PreviewMouseDown">
     <!-- Every colour is a brush of the current theme (Themes.cs), referred to dynamically so that choosing another
          theme shows at once. The standard controls get templates of their own here for the same reason: their
          built-in ones are light whatever the theme. -->
     <Window.Resources>
-        <Style x:Key="Btn" TargetType="Button">
-            <Setter Property="Padding" Value="12,5"/>
-            <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource ControlEdge}"/>
-            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-            <Setter Property="Template">
+        <!-- The ring round the control the keyboard is on. Windows shows it only after Tab or the arrow keys, never
+             after a click. It stands a pixel off the control, so that it shows next to a button in the highlight
+             colour too; on a row of a list it is drawn just inside the row (the list would cut off what is outside). -->
+        <Style x:Key="Focus">
+            <Setter Property="Control.Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
+                    <ControlTemplate>
+                        <Rectangle Margin="-3" RadiusX="6" RadiusY="6" Stroke="{DynamicResource FocusRing}" StrokeThickness="2"
+                                   SnapsToDevicePixels="True"/>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="AccentBtn" TargetType="Button" BasedOn="{StaticResource Btn}">
+        <Style x:Key="RoundFocus">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Ellipse Margin="-3" Stroke="{DynamicResource FocusRing}" StrokeThickness="2"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="RowFocus">
+            <Setter Property="Control.Template">
+                <Setter.Value>
+                    <ControlTemplate>
+                        <Rectangle Margin="0,0,0,1" RadiusX="5" RadiusY="5" Stroke="{DynamicResource FocusRing}" StrokeThickness="2"
+                                   SnapsToDevicePixels="True"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- A button's colours change with solid colours, not by fading it: faded text would be hard to read.
+             Switched off, it loses its edge and its text is the quieter one. -->
+        <ControlTemplate x:Key="BtnShape" TargetType="Button">
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+        </ControlTemplate>
+        <Style x:Key="Btn" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlEdge}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Template" Value="{StaticResource BtnShape}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ControlHover}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ControlPress}"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="AccentBtn" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+            <Setter Property="Padding" Value="12,5"/>
             <Setter Property="Background" Value="{DynamicResource Accent}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
             <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+            <Setter Property="Template" Value="{StaticResource BtnShape}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentHover}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentHover}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentPress}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentPress}"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
+                    <Setter Property="BorderBrush" Value="Transparent"/>
+                    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <!-- a flat, borderless button: the folder's icon on its card, the rows of the icon picker, a theme -->
         <Style x:Key="Choice" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Padding" Value="6,5"/>
@@ -69,6 +121,7 @@
             </Setter>
         </Style>
         <Style x:Key="Ghost" TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource RoundFocus}"/>
             <Setter Property="Width" Value="20"/>
             <Setter Property="Height" Value="20"/>
             <Setter Property="FontSize" Value="10"/>
@@ -91,6 +144,7 @@
 
         <!-- the two pages of the window -->
         <Style x:Key="Tab" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
             <Setter Property="FontSize" Value="17"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -119,6 +173,7 @@
         </Style>
         <!-- one of a row of choices (icon size, columns, ...) -->
         <Style x:Key="Seg" TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="MinWidth" Value="38"/>
@@ -131,19 +186,41 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.85"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlHover}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Accent}"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
                             </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsChecked" Value="True"/>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentHover}"/>
+                            </MultiTrigger>
+                            <!-- switched off (the wait before a folder opens, while folders open on click only): the
+                                 choices in the quieter text, the one picked still framed in the highlight colour -->
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlBg}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="Transparent"/>
+                                <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsChecked" Value="True"/>
+                                    <Condition Property="IsEnabled" Value="False"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
         <Style TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -167,14 +244,17 @@
                                 <Setter TargetName="Box" Property="Opacity" Value="0.85"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.5"/>
+                                <Setter TargetName="Box" Property="Opacity" Value="0.5"/>
+                                <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- a box being typed in has its edge in the ring's colour, also after a click: that is where the typing goes -->
         <Style TargetType="TextBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
             <Setter Property="Background" Value="{DynamicResource ControlBg}"/>
             <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource ControlEdge}"/>
@@ -189,14 +269,20 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FocusRing}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style TargetType="ListBox">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+        </Style>
+        <!-- a row of the list of tray icons; a screen reader calls it by the app's name -->
         <Style x:Key="Row" TargetType="ListBoxItem">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource RowFocus}"/>
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Padding" Value="6,2"/>
             <Setter Property="Template">
@@ -308,6 +394,14 @@
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
+        <!-- an app's name in the list and on a chip: in the quieter text while the app has no icon in the tray -->
+        <Style x:Key="AppName" TargetType="TextBlock">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Faded}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <!-- the upright bar that shows where a dragged icon would land -->
         <Style x:Key="DropBar" TargetType="Border">
             <Setter Property="Width" Value="3"/>
@@ -381,12 +475,12 @@
                 <TextBlock DockPanel.Dock="Top" Margin="0,2,0,8" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap"
                            Text="Click icons to select them (Ctrl or Shift for several), then press “Add selected icons” on a folder, or drag them onto it."/>
                 <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="6,4" TextChanged="Filter_Changed"
-                         ToolTip="Filter by name"/>
+                         ToolTip="Filter by name" AutomationProperties.Name="Filter the tray icons by name"/>
                 <CheckBox x:Name="ShowAllBox" DockPanel.Dock="Bottom" Margin="2,8,0,0"
                           Content="Also list apps that aren't running" Click="Filter_Changed"/>
                 <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
                         CornerRadius="8" Padding="2">
-                    <ListBox x:Name="IconList" SelectionMode="Extended" BorderThickness="0" Background="Transparent"
+                    <ListBox x:Name="IconList" SelectionMode="Extended" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Tray icons"
                              Foreground="{DynamicResource Ink}" ItemContainerStyle="{StaticResource Row}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              PreviewMouseLeftButtonDown="IconList_MouseDown" PreviewMouseMove="IconList_MouseMove"
@@ -420,20 +514,21 @@
                         </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid Margin="0,3" Opacity="{Binding RowOpacity}">
+                                <Grid Margin="0,3">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="38"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <!-- a backdrop in the taskbar's tone: tray icons are drawn for the taskbar -->
+                                    <!-- a backdrop in the taskbar's tone: tray icons are drawn for the taskbar. An app with
+                                         no icon in the tray now: the icon is faded, the name quieter but readable. -->
                                     <Border Width="28" Height="28" CornerRadius="5" Background="{DynamicResource IconBackdrop}"
-                                            HorizontalAlignment="Left">
+                                            HorizontalAlignment="Left" Opacity="{Binding IconOpacity}">
                                         <Image Source="{Binding Picture}" Width="18" Height="18"
                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                     </Border>
                                     <StackPanel Grid.Column="1">
-                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" Style="{StaticResource AppName}"/>
                                         <TextBlock Text="{Binding Sub}" FontSize="11" Foreground="{DynamicResource InkSoft}"
                                                    TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
@@ -470,7 +565,7 @@
                                TextAlignment="Center" FontSize="14"
                                Text="No folders yet. Press “New folder” to create your first one, or “Auto-group” to have the tray sorted for you. Without a folder nothing of Tray Folders is in the tray, so closing this window also closes the app."/>
                     <ScrollViewer x:Name="FolderScroll" VerticalScrollBarVisibility="Auto" PreviewDragOver="FolderScroll_DragOver">
-                        <ItemsControl x:Name="FolderList">
+                        <ItemsControl x:Name="FolderList" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <!-- Tag says where a dragged folder would land: "before" or "after" this one -->
@@ -504,10 +599,11 @@
                                                     <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{Binding EyeGlyph}"
                                                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Width="26" Height="26"
                                                             Foreground="{Binding EyeBrush}" Margin="8,0,0,0" Click="FolderHide_Click"
-                                                            ToolTip="{Binding EyeTip}"/>
+                                                            ToolTip="{Binding EyeTip}" AutomationProperties.Name="{Binding EyeName}"/>
                                                     <!-- how the folder looks in the tray; a click opens the icon picker -->
                                                     <Button DockPanel.Dock="Left" Style="{StaticResource Choice}" Padding="0" Margin="0,0,6,0"
-                                                            Cursor="Hand" Click="FolderIcon_Click" ToolTip="{Binding IconTip}">
+                                                            Cursor="Hand" Click="FolderIcon_Click" ToolTip="{Binding IconTip}"
+                                                            AutomationProperties.Name="{Binding Name, StringFormat='Icon of {0}'}">
                                                         <StackPanel Orientation="Horizontal">
                                                             <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource IconBackdrop}"
                                                                     Opacity="{Binding IconOpacity}">
@@ -520,11 +616,11 @@
                                                     </Button>
                                                     <TextBox Text="{Binding Name, Mode=OneTime}" FontSize="14" FontWeight="SemiBold" Padding="4,3"
                                                              GotFocus="FolderName_GotFocus" LostFocus="FolderName_LostFocus" KeyDown="FolderName_KeyDown" AllowDrop="False"
-                                                             ToolTip="Folder name (shown in the pop-up)"/>
+                                                             ToolTip="Folder name (shown in the pop-up)" AutomationProperties.Name="Folder name"/>
                                                 </DockPanel>
                                                 <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="{Binding HiddenNote}"
                                                            Visibility="{Binding HiddenVisibility}"/>
-                                                <ItemsControl ItemsSource="{Binding Items}">
+                                                <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
                                                             <WrapPanel/>
@@ -537,28 +633,42 @@
                                                                  would land: "before" or "after" this one. -->
                                                             <Grid Margin="-3,8,3,0" Background="Transparent" AllowDrop="True"
                                                                   DragOver="Chip_DragOver" DragLeave="Drop_Leave" Drop="Chip_Drop">
-                                                            <Border CornerRadius="14" Padding="4,3,4,3" Margin="3,0" Opacity="{Binding ChipOpacity}"
+                                                            <Border CornerRadius="14" Padding="4,3,4,3" Margin="3,0"
                                                                     ToolTip="{Binding Tip}" Cursor="SizeAll"
                                                                     Background="{DynamicResource SunkenBg}" BorderBrush="{DynamicResource Edge}"
                                                                     BorderThickness="1"
                                                                     MouseLeftButtonDown="Chip_MouseDown" MouseMove="Chip_MouseMove"
                                                                     MouseLeftButtonUp="Drag_MouseUp">
                                                                 <StackPanel Orientation="Horizontal">
+                                                                    <!-- the app is not running: its icon faded, its name quieter -->
                                                                     <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource IconBackdrop}"
-                                                                            VerticalAlignment="Center">
+                                                                            VerticalAlignment="Center" Opacity="{Binding IconOpacity}">
                                                                         <Image Source="{Binding Picture}" Width="14" Height="14"
                                                                                RenderOptions.BitmapScalingMode="HighQuality"/>
                                                                     </Border>
                                                                     <TextBlock Text="{Binding Title}" Margin="6,0,2,0" VerticalAlignment="Center"
-                                                                               MaxWidth="170" TextTrimming="CharacterEllipsis"/>
+                                                                               MaxWidth="170" TextTrimming="CharacterEllipsis" Style="{StaticResource AppName}"/>
+                                                                    <!-- a name of one's own being typed, in the name's place (the pencil or a
+                                                                         double click opens it) -->
+                                                                    <TextBox Visibility="Collapsed" Width="170" Margin="4,0,2,0" Padding="3,1"
+                                                                             VerticalAlignment="Center" AllowDrop="False"
+                                                                             KeyDown="ChipName_KeyDown" LostFocus="ChipName_LostFocus"
+                                                                             ToolTip="{Binding NameBoxTip}" AutomationProperties.Name="{Binding NameBoxName}"/>
+                                                                    <!-- give the icon a name of one's own -->
+                                                                    <Button Style="{StaticResource Ghost}" Content="&#xE70F;" Tag="rename"
+                                                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
+                                                                            Click="ChipRename_Click" Cursor="Arrow" ToolTip="{Binding RenameTip}"
+                                                                            AutomationProperties.Name="{Binding RenameName}" Margin="2,0,0,0"/>
                                                                     <!-- stay in the folder, faded, or be left out while the app is not running -->
                                                                     <Button Style="{StaticResource Ghost}" Content="{Binding EyeGlyph}"
                                                                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
                                                                             Foreground="{Binding EyeBrush}" IsEnabled="{Binding EyeEnabled}"
                                                                             Click="ChipHide_Click" Cursor="Arrow" ToolTip="{Binding EyeTip}"
+                                                                            AutomationProperties.Name="{Binding EyeName}"
                                                                             ToolTipService.ShowOnDisabled="True" Margin="2,0,0,0"/>
                                                                     <Button Style="{StaticResource Ghost}" Content="✕" Click="RemoveItem_Click"
-                                                                            Cursor="Arrow" ToolTip="Remove from this folder"/>
+                                                                            Cursor="Arrow" ToolTip="Remove from this folder"
+                                                                            AutomationProperties.Name="{Binding Title, StringFormat='Take {0} out of this folder'}"/>
                                                                 </StackPanel>
                                                             </Border>
                                                             <!-- the bar in the gap where a dragged icon would land -->
@@ -639,7 +749,7 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource Heading}" Text="Settings window"/>
                         <TextBlock Foreground="{DynamicResource InkSoft}" Text="Theme of this window" Margin="0,0,0,6"/>
-                        <ItemsControl x:Name="ThemeChoices">
+                        <ItemsControl x:Name="ThemeChoices" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel/>
@@ -648,7 +758,8 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <!-- a small picture of the theme: window, a panel in it, a line of text, its accent -->
-                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="Theme_Click" ToolTip="{Binding Tip}">
+                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="Theme_Click" ToolTip="{Binding Tip}"
+                                            AutomationProperties.Name="{Binding Name}" AutomationProperties.ItemStatus="{Binding Status}">
                                         <StackPanel Width="84">
                                             <Border Height="50" CornerRadius="7" Background="{Binding Ring}" Padding="2">
                                                 <Border CornerRadius="5" Background="{Binding Window}">
@@ -674,7 +785,7 @@
                         </ItemsControl>
                         <WrapPanel Margin="0,8,0,0">
                             <TextBlock Style="{StaticResource Label}" Text="Highlight colour"/>
-                            <ItemsControl x:Name="AccentChoices">
+                            <ItemsControl x:Name="AccentChoices" Focusable="False">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
                                         <StackPanel Orientation="Horizontal"/>
@@ -682,7 +793,8 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Style="{StaticResource Choice}" Padding="3" Margin="0,0,2,0" Click="Accent_Click" ToolTip="{Binding Name}">
+                                        <Button Style="{StaticResource Choice}" Padding="3" Margin="0,0,2,0" Click="Accent_Click" ToolTip="{Binding Name}"
+                                                AutomationProperties.Name="{Binding Name}" AutomationProperties.ItemStatus="{Binding Status}">
                                             <Grid Width="24" Height="24">
                                                 <Ellipse Stroke="{Binding Ring}" StrokeThickness="2"/>
                                                 <Ellipse Margin="4" Fill="{Binding Fill}"/>
@@ -703,7 +815,7 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource Heading}" Text="Folder pop-up"/>
                         <TextBlock Foreground="{DynamicResource InkSoft}" Text="Theme of the pop-up" Margin="0,0,0,6"/>
-                        <ItemsControl x:Name="FlyThemeChoices" Margin="0,0,0,8">
+                        <ItemsControl x:Name="FlyThemeChoices" Margin="0,0,0,8" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel/>
@@ -712,7 +824,8 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <!-- a small picture of the pop-up in that theme: its colour, three icons on what is behind them -->
-                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="FlyTheme_Click" ToolTip="{Binding Tip}">
+                                    <Button Style="{StaticResource Choice}" Padding="4" Margin="0,0,4,4" Click="FlyTheme_Click" ToolTip="{Binding Tip}"
+                                            AutomationProperties.Name="{Binding Name}" AutomationProperties.ItemStatus="{Binding Status}">
                                         <StackPanel Width="84">
                                             <Border Height="50" CornerRadius="7" Background="{Binding Ring}" Padding="2">
                                                 <Border CornerRadius="5" Background="{Binding Window}">
@@ -843,21 +956,39 @@
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
+                        <TextBlock Style="{StaticResource Heading}" Text="Your settings in a file"/>
+                        <WrapPanel>
+                            <Button x:Name="SaveSettingsButton" Style="{StaticResource Btn}" Content="Save settings to a file…"
+                                    Margin="0,0,8,4" Click="SaveSettings_Click"
+                                    ToolTip="Your folders and the options on this page, in a file you choose"/>
+                            <Button x:Name="LoadSettingsButton" Style="{StaticResource Btn}" Content="Load settings from a file…"
+                                    Margin="0,0,8,4" Click="LoadSettings_Click"
+                                    ToolTip="Replaces your folders and options with the ones in a file made with “Save settings to a file…”, on this PC or another. It asks first."/>
+                        </WrapPanel>
+                        <TextBlock x:Name="TransferStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Foreground="{DynamicResource Ink}"
+                                   Visibility="Collapsed"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                                   Text="To keep a copy, or to take your folders to another PC. What only this PC knows stays out of the file: which icons Tray Folders has hidden here, and “Start with Windows”."/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Section}">
+                    <StackPanel>
                         <TextBlock Style="{StaticResource Heading}" Text="App categories"/>
                         <TextBlock x:Name="CategoryInfo" TextWrapping="Wrap"/>
                         <TextBlock x:Name="CategoryNames" Style="{StaticResource Note}" Margin="0,4,0,0"/>
                         <WrapPanel Margin="0,10,0,0">
+                            <!-- the tooltips of the buttons that go online or open a page say where (ShowOnline) -->
                             <Button x:Name="CategoryUpdateButton" Style="{StaticResource Btn}" Content="Get the latest list from GitHub"
-                                    Margin="0,0,8,4" Click="CategoryUpdate_Click"
-                                    ToolTip="Fetches one file from the project's page. Nothing about your PC or your apps is sent."/>
+                                    Margin="0,0,8,4" Click="CategoryUpdate_Click"/>
                             <Button Style="{StaticResource Btn}" Content="Edit my own list…" Margin="0,0,8,4" Click="CategoryEdit_Click"
                                     ToolTip="Opens a file where you can add apps and categories of your own. They are checked first."/>
-                            <Button Style="{StaticResource Btn}" Content="See the list on GitHub" Margin="0,0,8,4" Click="CategoryPage_Click"
-                                    ToolTip="The shared list, where apps can be suggested for everyone"/>
+                            <Button x:Name="CategoryPageButton" Style="{StaticResource Btn}" Content="See the list on GitHub" Margin="0,0,8,4"
+                                    Click="CategoryPage_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="CategoryStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Visibility="Collapsed"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="Auto-group sorts icons by this list of well-known apps. There is one shared list for everybody; it is built into the app and can be refreshed from GitHub when you ask. Matching happens on this PC."/>
+                                   Text="Auto-group sorts icons by this list of well-known apps. There is one shared list for everybody; it is built into the app. “Get the latest list from GitHub” downloads the newest copy of that one file from the project's page on GitHub. Nothing is sent, and matching happens on this PC."/>
                     </StackPanel>
                 </Border>
 
@@ -867,13 +998,13 @@
                         <TextBlock x:Name="VersionText"/>
                         <WrapPanel Margin="0,10,0,0">
                             <Button x:Name="UpdateButton" Style="{StaticResource Btn}" Content="Check for a newer version" Margin="0,0,8,4"
-                                    Click="UpdateCheck_Click" ToolTip="Asks GitHub for the number of the newest release. Nothing is installed."/>
-                            <Button Style="{StaticResource Btn}" Content="Project page" Margin="0,0,8,4" Click="ProjectPage_Click"/>
-                            <Button Style="{StaticResource Btn}" Content="Report a problem" Margin="0,0,8,4" Click="ReportProblem_Click"/>
+                                    Click="UpdateCheck_Click"/>
+                            <Button x:Name="ProjectPageButton" Style="{StaticResource Btn}" Content="Project page" Margin="0,0,8,4" Click="ProjectPage_Click"/>
+                            <Button x:Name="ReportButton" Style="{StaticResource Btn}" Content="Report a problem" Margin="0,0,8,4" Click="ReportProblem_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="UpdateStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Visibility="Collapsed"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="Tray Folders is free and open source (MIT License). It only goes online when you press one of the buttons that say so."/>
+                                   Text="Tray Folders is free and open source (MIT License). It goes online only when you press “Get the latest list from GitHub” or “Check for a newer version”, and only to GitHub. Project page and Report a problem open GitHub in your browser."/>
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -943,18 +1074,18 @@
             </Border>
         </Grid>
 
-        <!-- icon picker for one folder, opened from the icon on its card -->
-        <Popup x:Name="IconPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True"
-               PopupAnimation="Fade">
+        <!-- icon picker for one folder, opened from the icon on its card. Like the colour picker: opened with the
+             keyboard, the keyboard goes into it; Tab goes round inside it and Esc closes it. -->
+        <Popup x:Name="IconPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True">
             <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"
-                    CornerRadius="8" Padding="8" Margin="0,0,12,12"
+                    CornerRadius="8" Padding="8" Margin="0,0,12,12" KeyboardNavigation.TabNavigation="Cycle" KeyDown="Picker_KeyDown"
                     TextElement.FontFamily="Segoe UI" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Ink}">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.22" Color="Black"/>
                 </Border.Effect>
                 <StackPanel Width="296">
                     <Button x:Name="IconAutoButton" Style="{StaticResource Choice}" HorizontalContentAlignment="Left"
-                            Click="IconAuto_Click">
+                            Click="IconAuto_Click" AutomationProperties.Name="Automatic: made from the icons inside the folder">
                         <StackPanel Orientation="Horizontal">
                             <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource IconBackdrop}">
                                 <Image x:Name="IconAutoPreview" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -966,7 +1097,7 @@
                         </StackPanel>
                     </Button>
                     <Border Height="1" Background="{DynamicResource Edge}" Margin="2,6"/>
-                    <ItemsControl x:Name="IconChoices">
+                    <ItemsControl x:Name="IconChoices" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel/>
@@ -975,7 +1106,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Style="{StaticResource Choice}" Width="37" Height="37" Padding="0" Background="{Binding Fill}"
-                                        ToolTip="{Binding Name}" Click="IconChoice_Click">
+                                        ToolTip="{Binding Name}" Click="IconChoice_Click" AutomationProperties.Name="{Binding Name}">
                                     <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="20"/>
                                 </Button>
                             </DataTemplate>
@@ -983,7 +1114,7 @@
                     </ItemsControl>
                     <Border Height="1" Background="{DynamicResource Edge}" Margin="2,6"/>
                     <Button x:Name="IconFileButton" Style="{StaticResource Choice}" HorizontalContentAlignment="Left"
-                            Click="IconFile_Click">
+                            Click="IconFile_Click" AutomationProperties.Name="Choose a file…">
                         <StackPanel Orientation="Horizontal">
                             <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource SunkenBg}">
                                 <TextBlock Text="&#xE8E5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
@@ -1003,9 +1134,9 @@
         <!-- colour picker: saturation (across) and brightness (down) on the square, the hue on the strip, or a typed #RRGGBB.
              The colour is put to use each time the mouse is let go; the pop-up stays for another try. -->
         <Popup x:Name="ColorPopup" StaysOpen="False" Placement="Bottom" VerticalOffset="4" AllowsTransparency="True"
-               PopupAnimation="Fade" Opened="ColorPopup_Opened">
+               Opened="ColorPopup_Opened">
             <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"
-                    CornerRadius="8" Padding="10" Margin="0,0,12,12"
+                    CornerRadius="8" Padding="10" Margin="0,0,12,12" KeyboardNavigation.TabNavigation="Cycle" KeyDown="Picker_KeyDown"
                     TextElement.FontFamily="Segoe UI" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource Ink}">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.22" Color="Black"/>
@@ -1066,7 +1197,7 @@
                         <Border x:Name="ColorNow" DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="6"
                                 BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1"/>
                         <TextBox x:Name="ColorHex" Margin="8,0,0,0" Padding="6,3" VerticalAlignment="Center" MaxLength="9"
-                                 KeyDown="ColorHex_KeyDown"
+                                 KeyDown="ColorHex_KeyDown" AutomationProperties.Name="Colour as #RRGGBB"
                                  ToolTip="The colour as #RRGGBB. Type or paste one and press Enter."/>
                     </DockPanel>
                     <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"

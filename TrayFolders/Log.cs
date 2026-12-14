@@ -9,7 +9,10 @@ internal static class Log
     private static readonly object Gate = new();
     private static readonly string? LogPath = Find();
 
-    public static bool On => LogPath != null;
+    /// <summary>Only the off-screen tests set this: the lines go to this file instead, with or without TrayFolders.debug.</summary>
+    internal static string? PathOverride = null;
+
+    public static bool On => (PathOverride ?? LogPath) != null;
 
     private static string? Find()
     {
@@ -24,10 +27,11 @@ internal static class Log
 
     public static void Write(string line)
     {
-        if (LogPath == null) return;
+        string? path = PathOverride ?? LogPath;
+        if (path == null) return;
         try
         {
-            lock (Gate) File.AppendAllText(LogPath, $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
+            lock (Gate) File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
         }
         catch { /* a log must never break the app */ }
     }

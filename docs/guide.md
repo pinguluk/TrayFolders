@@ -65,13 +65,28 @@ Each folder has a card on the Folders page, with from left to right:
   icon in the tray
 - the eye: takes the folder's icon out of the tray (see [Hiding a folder](#hiding-a-folder))
 - **Add selected icons**: puts the icons selected in the list on the left into this folder. It says how many
-  are selected, and is greyed out when none are
+  are selected, and cannot be pressed when none are (it has no edge then, and quieter text)
 - **Delete**: deletes the folder, after asking if it holds icons. Its icons go back to where Windows had
   them before
 
-Under them, one chip for each icon in the folder: drag it to another place or onto another folder; its eye
-leaves it out while its app is not running (see [Apps that are not running](#apps-that-are-not-running)), and
-✕ takes it out of the folder and back into the tray.
+Under them, one chip for each icon in the folder: drag it to another place or onto another folder; its
+pencil gives the icon a name of your own; its eye leaves it out while its app is not running (see [Apps that
+are not running](#apps-that-are-not-running)), and ✕ takes it out of the folder and back into the tray.
+
+### A name of your own for an icon
+
+The pencil on a chip, or a double click on the chip, puts a box where the icon's name is. Type a name and
+press Enter, or click or Tab elsewhere; Esc keeps the name it had. Left empty, the icon goes back to its
+app's own name. A name can be up to 60 characters long.
+
+Your name is shown on the chip, under the icon in the pop-up (with **Show each icon's name under it**), at
+the top of the pop-up while the pointer is on the icon, and to a screen reader. What the app calls the icon
+stays in view: in the pencil's tooltip, in the chip's tooltip and in the icon's tooltip in the pop-up. The
+list of tray icons on the left keeps the apps' own names.
+
+The name belongs to the icon: it goes along when you drag the icon to another folder or add it to one from
+the list, and it stays while the app is closed. Finding the icon, passing clicks on to it and Auto-group
+still go by the app's own name.
 
 ### The list of tray icons
 
@@ -85,7 +100,9 @@ Windows keeps a record of every app that ever showed a tray icon, so the list ha
 
 ### Apps that are not running
 
-An icon in a folder whose app shows no tray icon right now is drawn faded. A click on it starts the app.
+An icon in a folder whose app shows no tray icon right now is drawn faded. Its name stays readable: on the
+Folders page it is written in the quieter colour. A click on the icon in the pop-up starts the app.
+A double click, or another click within five seconds while the app comes up, starts it only once.
 If you would rather not see it:
 
 - the eye on the icon's chip (Folders page) leaves that one icon out of the folder until its app is back
@@ -128,6 +145,10 @@ The window's **Settings** page (also reached with **App settings…** in a folde
 the right is a live preview: it shows a folder with the settings as they are, and acts out a change of
 "open on hover" or "close after a click". Click it to see a folder open. In a narrow window it is left out.
 
+With **Animation effects** off in Windows (Settings → Accessibility → Visual effects), nothing moves: a
+folder's pop-up and the two pickers in the window appear at once instead of fading in, and the preview shows
+the change without acting it out.
+
 - **Settings window**: the theme of the app's own window (Match Windows, Light, Dark, Black, Midnight,
   Slate, Forest, Grape, Sand, Rose, or **Your own**, made from one colour you pick) and its highlight colour
   (the theme's own, one of eight others, or your own).
@@ -143,6 +164,16 @@ the right is a live preview: it shows a folder with the settings as they are, an
   `^` arrow, put the icons back when the app exits, start with Windows. **Put all icons back now** puts
   every icon the app has hidden back in the tray, switches Windows' `^` arrow on again if the app switched
   it off, and unticks **Hide grouped icons from the tray**, so they stay. Your folders are kept.
+- **Your settings in a file**: **Save settings to a file…** writes your folders and the options of this
+  page to a `.json` file you choose, to keep as a copy or to take to another PC. **Load settings from a
+  file…** reads such a file (or a `settings.json` copied from another PC, also one of version 0.1.0), says
+  what it replaces, for example "Replace your 4 folders and options with the 3 folders in this file?", and
+  after **OK** puts it to use at once: the folder icons in the tray follow, and grouped icons are hidden or
+  put back as the new folders say. What only this PC knows stays out of the file and is never taken from
+  one: which icons the app has hidden here (it still puts exactly those back), the numbers Windows knows the
+  folder icons by, and **Start with Windows**. A damaged file, or one that holds no Tray Folders settings, is
+  refused and nothing is changed. When a file cannot be read or saved, the line under the buttons says why
+  in plain words, for example that another program is using it.
 - **App categories**: the list Auto-group sorts by, with **Get the latest list from GitHub**, **Edit my own
   list…** and **See the list on GitHub** (see [Auto-group](#auto-group)).
 - **About**: the version, **Check for a newer version** (see [Your data](#your-data-and-removing-the-app)),
@@ -152,6 +183,24 @@ the right is a live preview: it shows a folder with the settings as they are, an
 "Your own" and "A colour…" open a colour picker: drag on the square (how strong, how bright) or on the
 strip (which colour), or type a colour as `#RRGGBB` and press Enter. The colour is put to use each time you
 let go of the mouse.
+
+Whatever the theme and the colours, text keeps a contrast of at least 4.5 to 1 with what is behind it. For
+that, a window colour of your own in the middle tones is taken a little darker or lighter, and a highlight
+colour is drawn a little darker or lighter where text or a sign is drawn in it.
+
+### With the keyboard or a screen reader
+
+Tab goes from control to control in the window, and a ring in the highlight colour shows which one the
+keyboard is on. The ring shows after Tab or the arrow keys, not after a click. Enter or Space presses what
+the ring is on. The icon picker and the colour picker, opened with the keyboard, take the keyboard with them:
+Tab goes round inside the picker, and Esc closes it. When a change draws the folder cards anew (a name saved
+with Tab, an eye pressed), the keyboard stays on the control it was on.
+
+A screen reader says the name of every control, also of those that show only a symbol or a colour: the eyes,
+the pencil and ✕ on a chip, a folder's icon, the theme and highlight colours, the symbols in the icon picker,
+and each icon in a folder's pop-up (by your name for it or else its app's name; with a name of your own, the
+app's name follows as the icon's help text). The theme, highlight colour and pop-up theme in use are said to
+be "in use". The pop-up itself never takes the keyboard, so that typing elsewhere is not interrupted.
 
 ## Messages in the window
 
@@ -184,7 +233,7 @@ the icon on the folder's card in the app's window and choose:
 - One of 48 built-in symbols (games, music, cloud, chat, tools and so on). They come from Windows' own symbol
   font and are drawn in the taskbar's text colour, like Windows' own tray icons.
 - **Choose a file…**: a picture (`.png`, `.jpg`, `.bmp`, `.gif` and what else Windows can read), an `.ico`
-  (the size that fits the tray best is used) or a program, whose icon is used.
+  (the size that fits the tray best is used) or a program or DLL, whose first stored icon is used.
 
 The settings file keeps the file's path, not a copy. If the file is moved or deleted the folder shows the
 icons inside again, and the tooltip of the icon on its card says so.
@@ -220,6 +269,15 @@ know. It first shows what it would do and changes nothing until you press OK.
 - no arguments: start (or bring up the window of the copy that is already running; a copy that is still
   starting opens it once it is up, and if it does not answer within a few seconds a message says so)
 - `--background`: start without opening the window (used by "Start with Windows")
+- `--show`: open the window of the copy that is running, or start the app and open its window (also with
+  `--background`)
+- `--exit`: ask the copy that is running to exit the normal way, as **Exit Tray Folders** does: it puts the
+  icons back in the tray (unless you unticked that) and switches Windows' `^` arrow on again if it had it
+  off. Then a message says whether it closed (add `--quiet` for no message box, and the running copy shows
+  none either). It waits up to 10 seconds. The exit code is 0 when the app closed or was not running, and 1
+  when it did not close in that time. The copy started with `--exit` does nothing else: it reads no settings,
+  hides no icon and puts no folder icon in the tray. From PowerShell:
+  `(Start-Process TrayFolders.exe '--exit --quiet' -Wait -PassThru).ExitCode`
 - `--restore`: set every icon the app hid back to "show in tray", then exit (add `--quiet` for no message box).
   It does what **Put all icons back now** on the Settings page does, and works when no folder icon is left
   in the tray to exit the app from. If Tray Folders is running, `--restore` closes it first; if it does not
@@ -249,9 +307,12 @@ know. It first shows what it would do and changes nothing until you press OK.
   second copy at the next start of the newer version: see
   [Troubleshooting](troubleshooting.md#an-older-version-next-to-a-newer-one).
 - The app goes online only when you press one of two buttons on the Settings page: **Get the latest list from
-  GitHub** downloads one file (the shared category list), and **Check for a newer version** asks GitHub for
-  the number of the newest release. Neither sends anything about your PC or your apps, and nothing is
-  installed or updated by itself.
+  GitHub** downloads one file, the shared category list (`categories.json` in the project's repository, from
+  `raw.githubusercontent.com`), and **Check for a newer version** asks GitHub for the number of the newest
+  release (from `api.github.com`). The tooltip of each button gives the full address. Neither sends anything
+  about your PC or your apps, and nothing is installed or updated by itself. If GitHub cannot be reached, the line under the button says so in plain
+  words ("Could not reach GitHub. Check the connection and try again."); with the
+  [troubleshooting log](troubleshooting.md#troubleshooting-log) on, the error itself is written to the log.
 - To remove it: untick **Start with Windows** if you had ticked it, press **Put all icons back now** on the
   Settings page, and exit the app. Then delete the exe and the `%AppData%\TrayFolders` folder. If the app is
   gone and icons are still hidden, switch them on again under Settings → Personalization → Taskbar → Other

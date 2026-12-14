@@ -10,7 +10,10 @@ namespace TrayFolders;
 internal static class Gfx
 {
     private static readonly Dictionary<string, ImageSource?> PictureCache = new();
-    private static readonly Dictionary<string, ImageSource?> ExeIconCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, ImageSource?> OwnIconCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, ImageSource?> TypeIconCache = new(StringComparer.OrdinalIgnoreCase);
+    // the files OwnIcon found missing: TypeIcon need not ask again (on a network drive that is offline, each ask waits)
+    private static readonly HashSet<string> Missing = new(StringComparer.OrdinalIgnoreCase);
 
     public static BitmapSource? DecodePng(byte[]? png)
     {
@@ -26,40 +29,85 @@ internal static class Gfx
         catch { return null; }
     }
 
-    public static ImageSource? ExeIcon(string path)
+    /// <summary>
+    /// The icon a program shows for itself: <see cref="OwnIcon"/>, else Windows' icon for the file's type (a program
+    /// file that stores no icon gets Windows' plain program icon).
+    /// </summary>
+    public static ImageSource? ExeIcon(string path) => OwnIcon(path) ?? TypeIcon(path);
+
+    /// <summary>
+    /// The first icon stored in the file, whatever the file is called; null when it stores none or cannot be read.
+    /// For a program that is the icon File Explorer shows for it. Windows' icon for the file's type would not do: a
+    /// tray program whose file does not end in .exe (a .bin, say) gets the blank page Windows shows for an unknown type.
+    /// </summary>
+    public static ImageSource? OwnIcon(string path)
     {
         if (string.IsNullOrEmpty(path)) return null;
-        lock (ExeIconCache)
+        lock (OwnIconCache)
         {
-            if (ExeIconCache.TryGetValue(path, out var cached)) return cached;
+            if (OwnIconCache.TryGetValue(path, out var cached)) return cached;
             ImageSource? result = null;
             try
             {
-                if (File.Exists(path))
+                // the size SHGetFileInfo's large icons have (TypeIcon), so a picture is as sharp as it was
+                int size = Native.GetSystemMetrics(Native.SM_CXICON);
+                if (!File.Exists(path))
+                {
+                    lock (Missing) Missing.Add(path);
+                }
+                else if (Native.SHDefExtractIcon(path, 0, 0, out IntPtr icon, IntPtr.Zero, (uint)(size > 0 ? size : 32)) == 0 &&
+                         icon != IntPtr.Zero)
+                    result = FromIcon(icon);
+            }
+            catch { }
+            OwnIconCache[path] = result;
+            return result;
+        }
+    }
+
+    /// <summary>Windows' icon for the file as File Explorer would show it: the icon of its type, unless the type's icon is the file's own.</summary>
+    public static ImageSource? TypeIcon(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        lock (TypeIconCache)
+        {
+            if (TypeIconCache.TryGetValue(path, out var cached)) return cached;
+            ImageSource? result = null;
+            bool missing;
+            lock (Missing) missing = Missing.Contains(path);
+            try
+            {
+                if (!missing && File.Exists(path))
                 {
                     var info = new Native.SHFILEINFO();
                     IntPtr r = Native.SHGetFileInfo(path, 0, ref info, (uint)Marshal.SizeOf<Native.SHFILEINFO>(),
                         Native.SHGFI_ICON | Native.SHGFI_LARGEICON);
                     if (r != IntPtr.Zero && info.hIcon != IntPtr.Zero)
-                    {
-                        try
-                        {
-                            var src = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(
-                                info.hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-                            src.Freeze();
-                            result = src;
-                        }
-                        finally { Native.DestroyIcon(info.hIcon); }
-                    }
+                        result = FromIcon(info.hIcon);
                 }
             }
             catch { }
-            ExeIconCache[path] = result;
+            TypeIconCache[path] = result;
             return result;
         }
     }
 
-    /// <summary>Picture for a registry entry: Explorer's own snapshot when it is sharp enough, else the exe icon.</summary>
+    /// <summary>A frozen picture of the icon; the icon itself is destroyed.</summary>
+    private static ImageSource? FromIcon(IntPtr icon)
+    {
+        try
+        {
+            var src = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            src.Freeze();
+            return src;
+        }
+        finally { Native.DestroyIcon(icon); }
+    }
+
+    /// <summary>
+    /// Picture for a registry entry: Explorer's own snapshot when it is sharp enough, else the program's own icon. A
+    /// small snapshot still beats the icon of the file's type, which shows nothing of the app.
+    /// </summary>
     public static ImageSource? Picture(TrayRegEntry e)
     {
         string cacheKey = e.Key + ":" + (e.IconPng?.Length ?? 0);
@@ -70,7 +118,7 @@ internal static class Gfx
         BitmapSource? snap = DecodePng(e.IconPng);
         ImageSource? pic = snap;
         if (snap == null || snap.PixelWidth < 20)
-            pic = ExeIcon(e.ExePath) ?? snap;
+            pic = OwnIcon(e.ExePath) ?? snap ?? TypeIcon(e.ExePath);
         lock (PictureCache) PictureCache[cacheKey] = pic;
         return pic;
     }
