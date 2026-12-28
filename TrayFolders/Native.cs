@@ -233,6 +233,8 @@ internal static class Native
     [DllImport("user32.dll")] public static extern int GetSystemMetricsForDpi(int index, uint dpi);
     [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr hIcon);
+    /// <summary>A copy of an icon, ours to keep (another program's icon included: icons belong to the session).</summary>
+    [DllImport("user32.dll")] public static extern IntPtr CopyIcon(IntPtr hIcon);
     [DllImport("user32.dll")] public static extern IntPtr CreateIconIndirect(ref ICONINFO info);
     [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr hdc);

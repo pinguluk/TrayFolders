@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace TrayFolders;
@@ -35,7 +36,7 @@ internal sealed class TrayRegEntry
     }
 }
 
-internal static class TrayRegistry
+internal static partial class TrayRegistry
 {
     /// <summary>Under HKEY_CURRENT_USER. Not a constant: the off-screen tests point it at a key of their own.</summary>
     internal static string Root = @"Control Panel\NotifyIconSettings";
@@ -186,10 +187,47 @@ internal static class TrayRegistry
         }
     }
 
-    /// <summary>
-    /// Explorer can hold several entries for what is really one icon (old UIDs, duplicate registrations).
-    /// Treat entries with the same executable and the same title as one group.
-    /// </summary>
+    // Ignore only the version. Keep the package name, publisher, install location and path inside the app.
+    [GeneratedRegex(@"\\WindowsApps\\[a-z0-9.-]+_(?<version>\d+\.\d+\.\d+\.\d+)_[a-z0-9]+_[^_\\]*_[a-z0-9]+\\" +
+                    @"|\\app-(?<version>\d+\.\d+\.\d+(?:\.\d+)?)\\",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex VersionFolder();
+
+    internal static string? WithoutVersion(string path)
+    {
+        if (string.IsNullOrEmpty(path) || !Path.IsPathFullyQualified(path) || path[1] != ':') return null;
+        var version = VersionFolder().Match(path).Groups["version"];
+        return version.Success ? path.Remove(version.Index, version.Length) : null;
+    }
+
+    /// <summary>Follow an app update before checking presence, hiding icons or learning how to click them.</summary>
+    internal static bool Relink(AppConfig cfg, IReadOnlyList<TrayRegEntry> all)
+    {
+        bool changed = false;
+        foreach (var item in cfg.AllItems)
+        {
+            if (WithoutVersion(item.ExePath) is not string path) continue;
+            bool SameApp(TrayRegEntry e) => string.Equals(WithoutVersion(e.ExePath), path, StringComparison.OrdinalIgnoreCase);
+            var next = all.FirstOrDefault(e => e.Key == item.RegKey);
+            if (next == null || string.Equals(next.ExePath, item.ExePath, StringComparison.OrdinalIgnoreCase))
+            {
+                // Explorer may keep many old records. Only replace a missing program with one unambiguous icon.
+                if (File.Exists(item.ExePath)) continue;
+                var matches = all.Where(e => SameApp(e) && File.Exists(e.ExePath) &&
+                    string.Equals(e.Title, item.Title, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+                if (matches.Count != 1 || cfg.FolderOf(matches[0].Key) != null) continue;
+                next = matches[0];
+            }
+            else if (!SameApp(next) || !File.Exists(next.ExePath)) continue;
+
+            item.RegKey = next.Key;
+            item.ExePath = next.ExePath;
+            item.Title = next.Title;
+            changed = true;
+        }
+        return changed;
+    }
+
     /// <summary>
     /// Every record that stands for the item's icon: its own, the ones for the same program with the same
     /// name, and the ones for the same program with the same icon id (Explorer starts a new record when the

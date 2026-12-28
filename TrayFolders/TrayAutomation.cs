@@ -31,7 +31,11 @@ internal static class TrayAutomation
     /// <summary>One click is delivered at a time; cleaning up after a click waits its turn here too.</summary>
     internal static readonly SemaphoreSlim Gate = new(1, 1);
 
-    public static IntPtr FindTray() => Native.FindTopLevel(TrayClass);
+    /// <summary>
+    /// The taskbar's window. The visible one: a window of the same class that another program keeps hidden in front
+    /// of it (to hear what apps send the taskbar, as TrayChannels does) is not the taskbar.
+    /// </summary>
+    public static IntPtr FindTray() => Native.FindTopLevel(TrayClass, preferVisible: true);
     public static IntPtr FindOverflow() => Native.FindTopLevel(OverflowClass, preferVisible: true);
 
     /// <summary>The child window that hosts a XAML island's content (the taskbar has one for the tray).</summary>

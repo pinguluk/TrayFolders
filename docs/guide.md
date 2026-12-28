@@ -21,9 +21,9 @@ Get the latest version from the [Releases page](https://github.com/pinguluk/Tray
    first time (More info → Run anyway). Some antivirus products stop the app:
    [Antivirus](troubleshooting.md#antivirus) says why, and how to allow it without switching any protection
    off.
-4. At the first start the window opens on the Folders page with a card, **What Tray Folders changes in
-   Windows**: what the app changes in Windows' own settings and how each change is undone. **Got it** puts
-   the card away for good.
+4. The first launch opens a seven-step tutorial. Use **Back**, **Next**, **Skip tutorial** or Esc.
+   The examples leave your tray unchanged. **Settings → Help and feedback** lets you replay the tour
+   or read **What Tray Folders changes in Windows**. Change the interface language at the top of Settings.
 5. Tick **Start with Windows** on the Settings page if you want it to.
 
 Requirements: Windows 11, 64-bit. It was developed on 23H2 (build 22631) with the taskbar at the bottom.
@@ -34,13 +34,15 @@ Windows 10 is not supported: its tray works differently.
 1. In the app's window, press **New folder**. In the **Tray icons** list on the left, click an icon to select
    it (Ctrl or Shift for several) and press **Add selected icons** on the folder, or drag the icons onto it.
    Or press **Auto-group** (below).
-2. A folder icon appears in the tray for each folder. A left click (or hovering, if enabled) opens it. A left,
-   right or double click on an icon inside is passed on to the real icon. After a right click the folder stays
-   open: the app's menu counts as part of the folder while it shows, so you can choose from it or right-click
-   the next icon straight away. A click anywhere else closes the folder.
+2. A folder icon appears in the tray for each folder (but a hidden one, and one that shows its single icon
+   itself: see [A folder with one icon](#a-folder-with-one-icon)). A left click (or hovering, if enabled)
+   opens it. A left, right or double click on an icon inside is passed on to the real icon. After a right
+   click the folder stays open: the app's menu counts as part of the folder while it shows, so you can choose
+   from it or right-click the next icon straight away. A click anywhere else closes the folder.
 3. Right-click a folder icon for **Folder settings…** (the app's window, at that folder: name, icon,
    contents), **App settings…** and **Exit Tray Folders**. The same **Exit Tray Folders** is a button at the
-   top right of the app's window. With no folder at all, closing the window closes the app.
+   top right of the app's window. With no folder at all, or only folders that show their single icon itself,
+   closing the window closes the app.
 4. Put things in the order you like. In the app's window, drag a folder by the handle at its left to move it
    up or down, and drag an icon to another place in its folder or onto another folder. In an open folder in
    the tray you can drag an icon to another place as well. Dragging works as it does in Windows' own tray:
@@ -68,6 +70,9 @@ Each folder has a card on the Folders page, with from left to right:
   are selected, and cannot be pressed when none are (it has no edge then, and quieter text)
 - **Delete**: deletes the folder, after asking if it holds icons. Its icons go back to where Windows had
   them before
+
+On a folder that holds a single icon and is not hidden, a box under them, **Show the icon itself, not the
+folder** (see [A folder with one icon](#a-folder-with-one-icon)).
 
 Under them, one chip for each icon in the folder: drag it to another place or onto another folder; its
 pencil gives the icon a name of your own; its eye leaves it out while its app is not running (see [Apps that
@@ -116,6 +121,57 @@ see. Windows still shows them behind its `^` arrow, unless that is switched off 
 is hidden, nothing of Tray Folders is in the tray: start it again to get its window. It keeps running until
 you press **Exit Tray Folders** there.
 
+### A folder with one icon
+
+A folder that holds a single icon can show that icon itself in the tray instead of the folder: tick **Show
+the icon itself, not the folder** on its card. The box is there while the folder holds one icon and is not
+hidden. The icon is then in the tray as it was, and the folder has no icon of its own; nor does it get one
+if that icon leaves and the folder is empty. Once a second icon joins the folder, from Auto-group or by
+hand, it is an ordinary folder from then on: the folder is shown with both in it, and if it goes back to
+one icon it stays a folder until you tick the box again. Auto-group ticks the box on the folders it makes
+for a single icon.
+
+Shown itself, the icon is its app's own, so what the app changes on it (a mark for unread messages, say) shows
+at once; inside a folder it shows the picture Windows saved of it the first time it saw it, which Windows does
+not update, unless [icons as they are now](#icons-as-they-are-now) are switched on. The folder's icon and the
+app's icon each have a place of their own in the tray, which Windows keeps: ticking or unticking the box shows
+the other one where it was last, and you can drag it from there. Windows reads those places only when the
+taskbar starts, so no app can move another app's tray icon.
+
+If that leaves no folder icon in the tray, the window says so. With a hidden folder among them Tray Folders
+keeps running: start it again to get its window. With only folders that show their single icon itself (or
+were left empty after that) it has nothing to do in the tray, so closing the window closes it, as with no
+folders at all.
+
+### Icons as they are now
+
+Windows saves a picture of each tray icon the first time it sees it, and never updates it. Without more, that
+is the picture a folder shows, so an icon whose app changes it (a chat app's mark for unread messages, a sync
+app's progress) looks there as it did then. With **Show icons as their apps draw them now** on (Settings page,
+under Folder pop-up; it is on unless you untick it), the icons in folders and in the folder icons in the tray
+show the picture their app gave them last.
+
+Apps hand their tray icons to the first window that has the taskbar's class name. While the setting is on and
+a folder in the tray holds icons, Tray Folders keeps a hidden window of that class in front of the taskbar: it
+gets each picture first, keeps a copy, and passes everything on to the taskbar unchanged. Nothing is put into
+Explorer or into any app, and before you group anything nothing stands in front of the taskbar. When the
+window comes (at the start, when you tick the box, or when the first icon goes into a folder), the apps of the
+grouped icons are asked to register their icons again, so most show their current picture at once; the others
+show it from the next time their app changes it. Icons of security software keep Windows' picture.
+
+What it costs: while it is on, programs that look up the taskbar's window by its class name find this window
+first. Tray icons and the other messages meant for the taskbar reach the taskbar through it, and it has the
+taskbar's place and size, but it is not the taskbar:
+
+- a tool that styles or rearranges the taskbar (transparency, moving its buttons) by finding its window
+  changes this hidden window instead, and the taskbar stays as it is
+- a program or script that hides the taskbar that way does not hide it (showing it again does nothing)
+- an installer that restarts Explorer by ending the process of the taskbar's window ends Tray Folders
+  instead. Explorer then keeps running, and the icons Tray Folders hid stay hidden until it starts again
+
+If Explorer restarts, the window steps aside and comes back a few seconds after the new taskbar is up. If a
+taskbar or tray tool stops working, untick the box: the window goes at once.
+
 ### Security software
 
 Icons of security software (antivirus, endpoint protection) always stay in the tray, so that their warnings
@@ -134,8 +190,8 @@ is the same switch as Windows' own (Settings → Personalization → Taskbar →
   there are no folders, and whatever is still hidden has to be reachable. `--restore` switches it on too.
   An arrow you switched off in Windows yourself is left as it is. Windows shows the arrow only while
   something is behind it, so after an exit that put every icon back there is none to see.
-- Icons behind the arrow that are in no folder cannot be reached while it is off. The note under the box
-  names them.
+- Icons behind the arrow that have no folder icon to reach them by (in no folder, or alone in a folder that
+  shows its single icon itself) cannot be reached while it is off. The note under the box names them.
 - A click that has to go through Explorer (see [How it works](how-it-works.md)) needs that menu. The app
   then switches the arrow on for as long as the click takes, and off again.
 
@@ -156,10 +212,15 @@ the change without acting it out.
   any of the themes, or a colour of your own); what is behind each icon (decided by the app, nothing, or a
   colour); icon size (small to extra large); icons per row (automatic, or 1 to 8); each icon's name under
   it; whether a left click on an icon closes the folder; whether icons of apps that are not running are
-  left out.
-- **Folder icons in the tray**: what is behind a folder's icon. Automatic (a soft tile in the taskbar's
-  tone behind icons made from the icons inside), none (the icons alone, a little larger), or a tile in a
-  colour you pick, which is also put behind a folder's symbol.
+  left out; whether icons show as their apps draw them now (see [Icons as they are now](#icons-as-they-are-now)).
+- **Folder icons in the tray** controls the background. **Automatic** puts up to four app icons on a soft
+  blue tile. Two sit side by side in the middle, with a third centred below. Four fill a two-by-two grid.
+  **A colour…** uses the colour you pick, including behind a built-in symbol. **Transparency** fades
+  the background from solid (0%) to invisible (100%). The icons keep their size and opacity. **None**
+  hides the background and remembers the slider value for later. Turn on **Add padding inside tray
+  folders** to leave a margin around the app icons or built-in symbol. Padding works with any background
+  and starts off. A picture chosen from a file keeps its own size and background.
+  In both the tray and pop-up settings, click the colour square beside **A colour…** to change it again.
 - **Behaviour**: open on hover and how long the pointer has to rest first, hide grouped icons, hide Windows'
   `^` arrow, put the icons back when the app exits, start with Windows. **Put all icons back now** puts
   every icon the app has hidden back in the tray, switches Windows' `^` arrow on again if the app switched
@@ -176,9 +237,11 @@ the change without acting it out.
   in plain words, for example that another program is using it.
 - **App categories**: the list Auto-group sorts by, with **Get the latest list from GitHub**, **Edit my own
   list…** and **See the list on GitHub** (see [Auto-group](#auto-group)).
-- **About**: the version, **Check for a newer version** (see [Your data](#your-data-and-removing-the-app)),
-  and **Project page** and **Report a problem**, which open the project's page and its list of issues on
-  GitHub in your browser.
+- **About** shows the version, the project page and the manual and automatic release checks.
+- **Help and feedback** opens a GitHub bug report or suggestion in your browser. The form can include
+  the Tray Folders version, Windows build, operating system architecture and display scale. Clear the
+  checkbox to omit them. Logs, app lists, folder names and file paths are left out. Review the draft
+  before submitting a public issue.
 
 "Your own" and "A colour…" open a colour picker: drag on the square (how strong, how bright) or on the
 strip (which colour), or type a colour as `#RRGGBB` and press Enter. The colour is put to use each time you
@@ -204,8 +267,10 @@ be "in use". The pop-up itself never takes the keyboard, so that typing elsewher
 
 ## Messages in the window
 
-Under both pages the window can show up to three strips. Each goes away when it is no longer true or when
-you put it away.
+What the window has to say is at the top, under **Folders** and **Settings**, above both pages. First a line
+about what came of what you just did, for example that every folder is hidden now, or that a picture chosen
+for a folder's icon cannot be read. **OK** puts it away, and a screen reader reads it out. Then up to three
+strips. Each goes away when it is no longer true or when you put it away.
 
 - **Windows refused a change.** Windows did not let the app change a tray icon's switch or its `^` arrow, or
   the settings could not be saved. The strip says how many changes were refused and what follows from it,
@@ -217,17 +282,22 @@ you put it away.
   run did not close properly and left icons hidden (see [Folders](#folders)).
 - **Windows has not applied a change by itself**: a few seconds after a change, a folder icon is still
   inside the `^` area, or a grouped icon still shows in the tray. Drag the icons in or out of the `^` area
-  yourself, or press **Restart Explorer…**, which asks first (the taskbar disappears for a few seconds and
-  open File Explorer windows close; your apps keep running). Signing out and in again does the same. With
-  Windows' `^` arrow off there is nowhere to drag them, so only the restart helps.
+  yourself, or press **Restart Tray Folders**. The app saves your settings, restarts, reopens this window
+  and checks again after Windows settles. Only if the problem persists will it offer **Restart Explorer…**.
+  This still asks for confirmation because the taskbar disappears briefly and open File Explorer windows close.
 
-Short messages also appear under the folders, for example when every folder is hidden, or when a picture
-chosen for a folder's icon cannot be read.
 
 ## Folder icons
 
-A folder's tray icon is made from the icons inside it (up to four) unless you give it one of its own. Click
-the icon on the folder's card in the app's window and choose:
+Click the picture on a folder card and choose **Symbol colour…** to tint built-in symbols for that folder.
+**Reset** restores automatic contrast. App artwork and custom files keep their own colours.
+Under **Settings → Folder pop-up**, **Background opacity** fades the square behind each icon.
+At 0% the background disappears. At 100% it is solid. Choosing **None** preserves the previous opacity.
+
+A folder's tray icon is made from the icons inside it (up to four) unless you give it one of its own. A
+single icon inside takes three quarters of the folder's width (two thirds with padding), so
+the folder does not look like that app's own icon. Click the icon on the folder's card in the app's window
+and choose:
 
 - **Automatic**: the icons inside.
 - One of 48 built-in symbols (games, music, cloud, chat, tools and so on). They come from Windows' own symbol
@@ -242,7 +312,19 @@ icons inside again, and the tooltip of the icon on its card says so.
 
 **Auto-group** sorts the icons that are not in a folder yet by kind of app: Security, AI, Chat, Games, Remote
 access, Network, Screenshots, Cloud, Dev tools, Media, Desktop tools, Hardware, and Other for apps it does not
-know. It first shows what it would do and changes nothing until you press OK.
+know. It takes the icons shown in the tray itself, not those behind Windows' `^` arrow. It first shows what
+it would do and changes nothing until you press OK. When there is nothing to sort, or the tray could not be
+read, it says so in the same kind of message.
+
+Tick **Skip** beside a tray icon to exclude it from both grouping modes. You can still drag it into a
+folder. Untick **Skip** to include it in manual Auto-group again.
+
+**Settings → App categories → Auto-group newly detected tray icons** is off by default. Turning it on
+records the current icons, then checks every 15 seconds while the app runs, including icons behind
+`^`. New icons join folders by category without a confirmation step. Existing assignments, excluded
+icons, hidden folders, security software and Windows controls are left alone. Removing an icon by
+hand keeps it out on subsequent scans. Closing the window keeps detection running even without a
+folder icon. Start Tray Folders again to reopen the window.
 
 - It works from one shared list of well-known app names, [`categories.json`](../TrayFolders/categories.json),
   matched on your PC against what each program says about itself (file name, folder, description, product,
@@ -255,7 +337,8 @@ know. It first shows what it would do and changes nothing until you press OK.
   first. Upper and lower case do not matter in a category's name: `games` in your list is the built-in
   `Games`, and the folder is named as you wrote it. If an app is missing that other people have too, a pull
   request for the shared list helps everybody (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
-- A new folder is only made for two or more icons; a single icon of a kind stays in the tray.
+- An app that is the only one of its kind gets a folder too. Such a new folder shows that one icon itself in
+  the tray, as it was, until a second icon joins it (see [A folder with one icon](#a-folder-with-one-icon)).
 - If you already have a folder for that kind (same name, or one you filled mostly with such apps), the icons
   are added to it instead.
 - Icons that are small controls in their own right (virtual-desktop switchers, speed meters) and Explorer's
@@ -306,13 +389,12 @@ know. It first shows what it would do and changes nothing until you press OK.
 - If an older version of the app saved the settings, the options it does not know are put back from the
   second copy at the next start of the newer version: see
   [Troubleshooting](troubleshooting.md#an-older-version-next-to-a-newer-one).
-- The app goes online only when you press one of two buttons on the Settings page: **Get the latest list from
-  GitHub** downloads one file, the shared category list (`categories.json` in the project's repository, from
-  `raw.githubusercontent.com`), and **Check for a newer version** asks GitHub for the number of the newest
-  release (from `api.github.com`). The tooltip of each button gives the full address. Neither sends anything
-  about your PC or your apps, and nothing is installed or updated by itself. If GitHub cannot be reached, the line under the button says so in plain
-  words ("Could not reach GitHub. Check the connection and try again."); with the
-  [troubleshooting log](troubleshooting.md#troubleshooting-log) on, the error itself is written to the log.
+- **Automatically check for updates** is enabled by default. While running, the app requests release
+  metadata from `api.github.com` once a day. Turn it off under **Settings → About** to check manually.
+  A newer release shows an **Update available** button. You choose when to download and install it.
+  **Get the latest list from GitHub** downloads the category file from `raw.githubusercontent.com`
+  only when pressed. These requests identify Tray Folders and its version. They omit your list of apps.
+  The new-icon detection history and last check time stay on this PC when you export your settings.
 - To remove it: untick **Start with Windows** if you had ticked it, press **Put all icons back now** on the
   Settings page, and exit the app. Then delete the exe and the `%AppData%\TrayFolders` folder. If the app is
   gone and icons are still hidden, switch them on again under Settings → Personalization → Taskbar → Other

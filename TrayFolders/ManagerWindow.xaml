@@ -323,6 +323,81 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="ColourSample" TargetType="Button">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlEdge}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="5" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SliderRail" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="TransparencySlider" TargetType="Slider">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Track x:Name="PART_Track">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource SliderRail}" Background="{DynamicResource Accent}" Command="Slider.DecreaseLarge"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="18" Focusable="False">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid Background="Transparent">
+                                                <Ellipse Height="18" Fill="{DynamicResource PanelBg}" Stroke="{DynamicResource ControlEdge}"/>
+                                                <Ellipse x:Name="Dot" Width="12" Height="12" Fill="{DynamicResource Accent}"/>
+                                            </Grid>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AccentHover}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource SliderRail}" Background="{DynamicResource ControlEdge}" Command="Slider.IncreaseLarge"/>
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="PART_Track" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="ScrollBar">
             <Setter Property="Width" Value="10"/>
             <Setter Property="MinWidth" Value="10"/>
@@ -379,6 +454,70 @@
             <Setter Property="Padding" Value="16,12,16,14"/>
             <Setter Property="Margin" Value="0,0,6,12"/>
         </Style>
+        <Style x:Key="LanguagePicker" TargetType="ComboBox">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ComboBoxItem">
+                        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ComboBoxItem">
+                                    <Border x:Name="Item" Padding="10,6" Background="Transparent" CornerRadius="4">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Item" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter TargetName="Item" Property="Background" Value="{DynamicResource ControlHover}"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Frame" Background="{DynamicResource ControlBg}" BorderBrush="{DynamicResource ControlEdge}"
+                                                BorderThickness="1" CornerRadius="5" Padding="10,5">
+                                            <Path Stroke="{DynamicResource Ink}" StrokeThickness="1.5" Data="M0,0 L5,5 L10,0"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource ControlHover}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <TextBlock Margin="10,6,30,6" IsHitTestVisible="False"
+                                       Text="{Binding SelectedItem.Name, RelativeSource={RelativeSource TemplatedParent}}"/>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" VerticalOffset="3" AllowsTransparency="True"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}">
+                                <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource ControlEdge}"
+                                        BorderThickness="1" CornerRadius="6" Padding="3" Width="{TemplateBinding ActualWidth}">
+                                    <ScrollViewer MaxHeight="270" VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="Heading" TargetType="TextBlock">
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -423,25 +562,78 @@
     </Window.Resources>
 
     <Grid Margin="16,12,16,16">
+        <!-- the tabs; then what the window has to say, above both pages and in sight whatever is scrolled: the line
+             about what was just done, what Windows refused, a change Windows has not applied, what was found at the
+             start; then the page. They are written in that order too: Tab and a screen reader go by it. -->
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <DockPanel Margin="0,0,0,12" LastChildFill="False">
             <!-- the same as Exit in a folder icon's menu, for when no folder icon is in the tray -->
             <Button x:Name="ExitButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" VerticalAlignment="Center"
-                    Content="Exit Tray Folders" Click="Exit_Click"
+                    Content="{DynamicResource Ui.ExitTrayFolders}" Click="Exit_Click"
                     ToolTip="Closes Tray Folders and takes its folder icons out of the tray. Your folders are kept. Whether the grouped icons return to the tray is the setting “Put the icons back in the tray when Tray Folders exits”."/>
-            <RadioButton x:Name="FoldersTab" Style="{StaticResource Tab}" Content="Folders" IsChecked="True" Checked="Tab_Checked"/>
-            <RadioButton x:Name="SettingsTab" Style="{StaticResource Tab}" Content="Settings" Checked="Tab_Checked"/>
+            <RadioButton x:Name="FoldersTab" Style="{StaticResource Tab}" Content="{DynamicResource Ui.Folders}" IsChecked="True" Checked="Tab_Checked"/>
+            <RadioButton x:Name="SettingsTab" Style="{StaticResource Tab}" Content="{DynamicResource Ui.Settings}" Checked="Tab_Checked"/>
+            <Button x:Name="ReleaseLink" Style="{StaticResource Btn}" Visibility="Collapsed" Margin="12,0,0,0"
+                    Content="{DynamicResource Ui.UpdateAvailable}" Click="UpdateCheck_Click" ToolTip="Open the latest release on GitHub"/>
         </DockPanel>
 
+        <!-- What came of what was just done in the window, or why it did nothing. OK puts it away; a screen reader
+             reads it out when it appears (a live region). -->
+        <Border x:Name="StatusBar" Grid.Row="1" Margin="0,0,0,12" Background="{DynamicResource PanelBg}"
+                BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="StatusOk" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="OK"
+                        Margin="12,0,0,0" VerticalAlignment="Center" Click="StatusOk_Click" ToolTip="Puts this message away"/>
+                <TextBlock x:Name="StatusLine" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+        </Border>
+
+        <!-- What Windows refused: changes to the tray icons, the switch of its ^ arrow, or saving the settings.
+             Shown above both pages, and gone by itself once a later try works. -->
+        <Border x:Name="ProblemStrip" Grid.Row="2" Margin="0,0,0,12" Background="{DynamicResource WarnBg}"
+                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <Button x:Name="ProblemRetry" Style="{StaticResource Btn}" Content="{DynamicResource Ui.TryAgain}" Margin="0,0,8,0"
+                            Click="ProblemRetry_Click" ToolTip="Makes the same changes once more"/>
+                    <Button x:Name="ProblemPage" Style="{StaticResource Btn}" Content="{DynamicResource Ui.TroubleshootingPage}"
+                            Click="ProblemPage_Click" ToolTip="Opens the “Antivirus” part of the project's Troubleshooting page in your browser"/>
+                </StackPanel>
+                <TextBlock x:Name="ProblemText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- a change Windows has not applied by itself, with the way to make it apply it -->
+        <Border x:Name="Banner" Grid.Row="3" Margin="0,0,0,12" Background="{DynamicResource WarnBg}"
+                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="RestartButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{DynamicResource Ui.RestartTrayFolders}"
+                        Margin="12,0,0,0" VerticalAlignment="Center" Click="RestartExplorer_Click"/>
+                <TextBlock x:Name="BannerText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
+            </DockPanel>
+        </Border>
+
+        <!-- What happened to the settings file when it was read: an older version of the app had rewritten it,
+             or it was damaged or missing. Shown above both pages until "OK" puts it away. -->
+        <Border x:Name="NoticeStrip" Grid.Row="4" Margin="0,0,0,12" Background="{DynamicResource WarnBg}"
+                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="NoticeOk" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="OK"
+                        Margin="12,0,0,0" VerticalAlignment="Center" Click="NoticeOk_Click" ToolTip="Puts this message away"/>
+                <TextBlock x:Name="NoticeText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
+            </DockPanel>
+        </Border>
+
         <!-- ============================== page 1: folders ============================== -->
-        <Grid x:Name="FoldersPage" Grid.Row="1">
+        <Grid x:Name="FoldersPage" Grid.Row="5">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="340"/>
                 <ColumnDefinition Width="16"/>
@@ -462,25 +654,27 @@
                     <StackPanel>
                         <TextBlock Text="What Tray Folders changes in Windows" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
                         <TextBlock x:Name="IntroText" TextWrapping="Wrap"
-                                   Text="•  In Windows' own tray settings, icons you put in a folder are switched to hidden and each folder's own icon is switched to shown.&#10;•  If you tick it on the Settings page, Windows' ^ arrow is switched off while the app runs.&#10;•  If you tick it on the Settings page, the app is added to the programs that start with Windows."/>
+                                   Text="•  In Windows' own tray settings, icons you put in a folder are switched to hidden and each folder's own icon is switched to shown.&#10;•  While a folder in the tray holds icons, a hidden stand-in for the taskbar's window stays in front of the taskbar, so that folders show icons as their apps draw them now. Programs that look for the taskbar find it first: if a tool that styles the taskbar stops working, untick “Show icons as their apps draw them now” on the Settings page.&#10;•  If you tick it on the Settings page, Windows' ^ arrow is switched off while the app runs.&#10;•  If you tick it on the Settings page, the app is added to the programs that start with Windows."/>
                         <TextBlock x:Name="IntroUndo" Style="{StaticResource Note}" Margin="0,6,0,0"
-                                   Text="To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon's menu). That switches the arrow back on, and puts the icons back too unless you unticked “Put the icons back in the tray when Tray Folders exits” on the Settings page. “Put all icons back now” on the Settings page puts both back without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings → Personalization → Taskbar → Other system tray icons."/>
+                                   Text="To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon's menu). That switches the arrow back on, takes the stand-in away, and puts the icons back too unless you unticked “Put the icons back in the tray when Tray Folders exits” on the Settings page. “Put all icons back now” on the Settings page puts both back without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings → Personalization → Taskbar → Other system tray icons."/>
                     </StackPanel>
                 </DockPanel>
             </Border>
 
             <!-- left: every tray icon Windows knows about -->
             <DockPanel Grid.Row="1" Grid.Column="0">
-                <TextBlock DockPanel.Dock="Top" Text="Tray icons" FontSize="15" FontWeight="SemiBold"/>
+                <TextBlock DockPanel.Dock="Top" Text="{DynamicResource Ui.TrayIcons}" FontSize="15" FontWeight="SemiBold"/>
                 <TextBlock DockPanel.Dock="Top" Margin="0,2,0,8" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap"
-                           Text="Click icons to select them (Ctrl or Shift for several), then press “Add selected icons” on a folder, or drag them onto it."/>
+                           Text="{DynamicResource Ui.ClickIconsToSelectThemCtrl}"/>
                 <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="6,4" TextChanged="Filter_Changed"
-                         ToolTip="Filter by name" AutomationProperties.Name="Filter the tray icons by name"/>
+                         ToolTip="{DynamicResource Ui.FilterByName}" AutomationProperties.Name="Filter the tray icons by name"/>
                 <CheckBox x:Name="ShowAllBox" DockPanel.Dock="Bottom" Margin="2,8,0,0"
-                          Content="Also list apps that aren't running" Click="Filter_Changed"/>
+                          Content="{DynamicResource Ui.AlsoListAppsThatArentRunning}" Click="Filter_Changed"/>
+                <TextBlock DockPanel.Dock="Bottom" Style="{StaticResource Note}" Margin="2,6,0,0"
+                           Text="{DynamicResource Ui.TickSkipToExcludeAnIcon}"/>
                 <Border Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource Edge}" BorderThickness="1"
                         CornerRadius="8" Padding="2">
-                    <ListBox x:Name="IconList" SelectionMode="Extended" BorderThickness="0" Background="Transparent" AutomationProperties.Name="Tray icons"
+                    <ListBox x:Name="IconList" SelectionMode="Extended" BorderThickness="0" Background="Transparent" AutomationProperties.Name="{DynamicResource Ui.TrayIcons}"
                              Foreground="{DynamicResource Ink}" ItemContainerStyle="{StaticResource Row}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              PreviewMouseLeftButtonDown="IconList_MouseDown" PreviewMouseMove="IconList_MouseMove"
@@ -519,6 +713,7 @@
                                         <ColumnDefinition Width="38"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <!-- a backdrop in the taskbar's tone: tray icons are drawn for the taskbar. An app with
                                          no icon in the tray now: the icon is faded, the name quieter but readable. -->
@@ -535,8 +730,12 @@
                                     <Border Grid.Column="2" Visibility="{Binding BadgeVisibility}" Background="{DynamicResource AccentSoft}"
                                             CornerRadius="9" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Badge}" FontSize="11" Foreground="{DynamicResource AccentSoftInk}"
-                                                   MaxWidth="110" TextTrimming="CharacterEllipsis"/>
+                                                   MaxWidth="78" TextTrimming="CharacterEllipsis"/>
                                     </Border>
+                                    <CheckBox Grid.Column="3" Content="{DynamicResource Ui.Skip}" FontSize="11" Margin="8,0,2,0"
+                                              VerticalAlignment="Center" IsChecked="{Binding Excluded, Mode=OneWay}"
+                                              ToolTip="Exclude this icon from automatic and manual Auto-group. You can still drag it into a folder."
+                                              Click="Exclude_Click" AutomationProperties.Name="{Binding SkipName}"/>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -547,23 +746,21 @@
             <!-- right: the folders -->
             <DockPanel Grid.Row="1" Grid.Column="2">
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource AccentBtn}" Content="+  New folder" Click="NewFolder_Click"
+                    <Button x:Name="NewFolderButton" DockPanel.Dock="Right" Style="{StaticResource AccentBtn}" Content="{DynamicResource Ui.NewFolder}" Click="NewFolder_Click"
                             VerticalAlignment="Top"/>
-                    <Button x:Name="AutoGroupButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Auto-group"
+                    <Button x:Name="AutoGroupButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{DynamicResource Ui.Autogroup}"
                             Margin="12,0,8,0" Click="AutoGroup_Click" VerticalAlignment="Top"
                             ToolTip="Sort the ungrouped icons in the tray into folders by kind of app. Shows what it would do first."/>
                     <StackPanel>
-                        <TextBlock Text="Your folders" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Text="{DynamicResource Ui.YourFolders}" FontSize="15" FontWeight="SemiBold"/>
                         <TextBlock Margin="0,2,0,0" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap"
-                                   Text="Each folder is one icon in the tray. Drag a folder by its handle, or an icon in it, to another place."/>
+                                   Text="{DynamicResource Ui.EachFolderIsOneIconIn}"/>
                     </StackPanel>
                 </DockPanel>
-                <TextBlock x:Name="StatusLine" DockPanel.Dock="Bottom" Margin="2,6,0,0" Foreground="{DynamicResource StatusInk}"
-                           Visibility="Collapsed" TextWrapping="Wrap"/>
                 <Grid>
                     <TextBlock x:Name="NoFoldersHint" Foreground="{DynamicResource InkSoft}" TextWrapping="Wrap" Margin="4,24,4,0"
                                TextAlignment="Center" FontSize="14"
-                               Text="No folders yet. Press “New folder” to create your first one, or “Auto-group” to have the tray sorted for you. Without a folder nothing of Tray Folders is in the tray, so closing this window also closes the app."/>
+                               Text="{DynamicResource Ui.CreateAFolderOrUseAutogroup}"/>
                     <ScrollViewer x:Name="FolderScroll" VerticalScrollBarVisibility="Auto" PreviewDragOver="FolderScroll_DragOver">
                         <ItemsControl x:Name="FolderList" Focusable="False">
                             <ItemsControl.ItemTemplate>
@@ -589,7 +786,7 @@
                                                             <Ellipse Width="3" Height="3" Fill="{DynamicResource InkFaint}"/>
                                                         </UniformGrid>
                                                     </Border>
-                                                    <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Delete"
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{DynamicResource Ui.Delete}"
                                                             Margin="6,0,0,0" Click="DeleteFolder_Click"/>
                                                     <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{DynamicResource AddSelText}"
                                                             IsEnabled="{DynamicResource AddSelOn}" Margin="6,0,0,0" Click="AddSelected_Click"
@@ -616,10 +813,16 @@
                                                     </Button>
                                                     <TextBox Text="{Binding Name, Mode=OneTime}" FontSize="14" FontWeight="SemiBold" Padding="4,3"
                                                              GotFocus="FolderName_GotFocus" LostFocus="FolderName_LostFocus" KeyDown="FolderName_KeyDown" AllowDrop="False"
-                                                             ToolTip="Folder name (shown in the pop-up)" AutomationProperties.Name="Folder name"/>
+                                                             ToolTip="Folder name (shown in the pop-up)" AutomationProperties.Name="{DynamicResource Ui.FolderName}"/>
                                                 </DockPanel>
                                                 <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="{Binding HiddenNote}"
                                                            Visibility="{Binding HiddenVisibility}"/>
+                                                <!-- a folder with one icon: that icon itself in the tray, or the folder -->
+                                                <CheckBox Content="{DynamicResource Ui.ShowTheIconItselfNotThe}" Margin="2,8,0,0"
+                                                          IsChecked="{Binding ShowsSingle, Mode=OneWay}"
+                                                          Checked="SingleIcon_Changed" Unchecked="SingleIcon_Changed"
+                                                          Visibility="{Binding SingleVisibility}" ToolTip="{Binding SingleTip}"
+                                                          AutomationProperties.Name="{Binding SingleName}"/>
                                                 <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
@@ -667,7 +870,7 @@
                                                                             AutomationProperties.Name="{Binding EyeName}"
                                                                             ToolTipService.ShowOnDisabled="True" Margin="2,0,0,0"/>
                                                                     <Button Style="{StaticResource Ghost}" Content="✕" Click="RemoveItem_Click"
-                                                                            Cursor="Arrow" ToolTip="Remove from this folder"
+                                                                            Cursor="Arrow" ToolTip="{DynamicResource Ui.RemoveFromThisFolder}"
                                                                             AutomationProperties.Name="{Binding Title, StringFormat='Take {0} out of this folder'}"/>
                                                                 </StackPanel>
                                                             </Border>
@@ -701,7 +904,7 @@
                                                 <!-- security software in this folder, by name: it can be clicked here and is never hidden -->
                                                 <TextBlock Style="{StaticResource Note}" Margin="2,8,0,0" Text="{Binding SecurityNote}"
                                                            Visibility="{Binding SecurityVisibility}"/>
-                                                <TextBlock Text="Empty. Add icons from the list on the left." Foreground="{DynamicResource InkSoft}"
+                                                <TextBlock Text="{Binding EmptyText}" Foreground="{DynamicResource InkSoft}"
                                                            Margin="2,10,0,2" Visibility="{Binding EmptyVisibility}"/>
                                             </StackPanel>
                                         </Border>
@@ -737,7 +940,7 @@
         </Grid>
 
         <!-- ============================== page 2: settings ============================== -->
-        <Grid x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed">
+        <Grid x:Name="SettingsPage" Grid.Row="5" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -747,8 +950,14 @@
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Heading}" Text="Settings window"/>
-                        <TextBlock Foreground="{DynamicResource InkSoft}" Text="Theme of this window" Margin="0,0,0,6"/>
+                        <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.SettingsWindow}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <TextBlock Style="{StaticResource Label}" Text="{DynamicResource Ui.Language}"/>
+                            <ComboBox x:Name="LanguageBox" Width="200" Style="{StaticResource LanguagePicker}"
+                                      DisplayMemberPath="Name" SelectedValuePath="Code" SelectionChanged="Language_Changed"
+                                      AutomationProperties.Name="{DynamicResource Ui.Language}" ToolTip="{DynamicResource Ui.ChooseTheLanguageForTrayFolders}"/>
+                        </StackPanel>
+                        <TextBlock Foreground="{DynamicResource InkSoft}" Text="{DynamicResource Ui.ThemeOfThisWindow}" Margin="0,0,0,6"/>
                         <ItemsControl x:Name="ThemeChoices" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -784,7 +993,7 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <WrapPanel Margin="0,8,0,0">
-                            <TextBlock Style="{StaticResource Label}" Text="Highlight colour"/>
+                            <TextBlock Style="{StaticResource Label}" Text="{DynamicResource Ui.HighlightColour}"/>
                             <ItemsControl x:Name="AccentChoices" Focusable="False">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -807,14 +1016,14 @@
                             </ItemsControl>
                         </WrapPanel>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="These two change only this window; the folder pop-up has its own theme, below. “Match Windows” follows Windows' light or dark mode. “Your own” and the last highlight colour (+) open a colour picker. The first highlight colour (A) is the theme's own: your Windows accent colour for Match Windows, Light, Dark, Black and a theme of your own."/>
+                                   Text="{DynamicResource Ui.TheseTwoChangeOnlyThisWindow}"/>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Heading}" Text="Folder pop-up"/>
-                        <TextBlock Foreground="{DynamicResource InkSoft}" Text="Theme of the pop-up" Margin="0,0,0,6"/>
+                        <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.FolderPopup}"/>
+                        <TextBlock Foreground="{DynamicResource InkSoft}" Text="{DynamicResource Ui.ThemeOfThePopup}" Margin="0,0,0,6"/>
                         <ItemsControl x:Name="FlyThemeChoices" Margin="0,0,0,8" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -855,31 +1064,43 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Style="{StaticResource Label}" Text="Icon background"/>
+                            <TextBlock Style="{StaticResource Label}" Text="{DynamicResource Ui.IconBackground}"/>
                             <StackPanel x:Name="IconBgSeg" Orientation="Horizontal">
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="" Content="Automatic" Checked="Seg_Checked"
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="" Content="{DynamicResource Ui.Automatic}" Checked="Seg_Checked"
                                              ToolTip="A soft square behind each icon, only where the icons would be hard to see on the pop-up's colour"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="none" Content="None" Checked="Seg_Checked"
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="none" Content="{DynamicResource Ui.None}" Checked="Seg_Checked"
                                              ToolTip="Nothing behind the icons"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="color" Content="A colour…" Click="IconBgColor_Click"
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconBg" Tag="color" Content="{DynamicResource Ui.AColour}" Click="IconBgColor_Click"
                                              ToolTip="A square in a colour you pick behind each icon. Click again to change the colour."/>
                             </StackPanel>
-                            <Border x:Name="IconBgFill" Width="22" Height="22" CornerRadius="5" Margin="8,0,0,0" VerticalAlignment="Center"
-                                    BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1" Visibility="Collapsed"/>
+                            <Button x:Name="IconBgFill" Style="{StaticResource ColourSample}" Visibility="Collapsed"
+                                    Click="IconBgColor_Click" AutomationProperties.Name="Change icon background colour"
+                                    ToolTip="Change the colour behind each icon"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                            <TextBlock Style="{StaticResource Label}" Text="Icon size"/>
+                            <TextBlock Style="{StaticResource Label}" Text="{DynamicResource Ui.BackgroundOpacity}"/>
+                            <Slider x:Name="IconOpacitySlider" Style="{StaticResource TransparencySlider}" Width="196" Height="28"
+                                    AutomationProperties.Name="Pop-up icon background opacity, percent"
+                                    Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
+                                    ValueChanged="IconOpacity_Changed" IsMouseCaptureWithinChanged="IconOpacity_CaptureChanged"
+                                    ToolTip="{DynamicResource Ui.0HidesTheBackgroundAt100}"/>
+                            <TextBlock VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="38"
+                                       Text="{Binding ElementName=IconOpacitySlider, Path=Value, StringFormat='{}{0:0}%'}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Style="{StaticResource Label}" Text="{DynamicResource Ui.IconSize}" ToolTip="Size of each icon in an open folder"/>
                             <StackPanel x:Name="IconSizeSeg" Orientation="Horizontal">
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconSize" Tag="16" Content="Small" Checked="Seg_Checked"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconSize" Tag="20" Content="Medium" Checked="Seg_Checked"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconSize" Tag="24" Content="Large" Checked="Seg_Checked"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconSize" Tag="32" Content="Extra large" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconSize" Tag="16" Content="{DynamicResource Ui.Small}" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconSize" Tag="20" Content="{DynamicResource Ui.Medium}" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconSize" Tag="24" Content="{DynamicResource Ui.Large}" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconSize" Tag="32" Content="{DynamicResource Ui.ExtraLarge}" Checked="Seg_Checked"/>
                             </StackPanel>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                            <TextBlock Style="{StaticResource Label}" Text="Icons per row"/>
+                            <TextBlock Style="{StaticResource Label}" Text="{DynamicResource Ui.IconsPerRow}" ToolTip="Maximum number of icons on each row of an open folder"/>
                             <StackPanel x:Name="ColumnsSeg" Orientation="Horizontal">
-                                <RadioButton Style="{StaticResource Seg}" GroupName="Columns" Tag="0" Content="Automatic" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="Columns" Tag="0" Content="{DynamicResource Ui.Automatic}" Checked="Seg_Checked"/>
                                 <RadioButton Style="{StaticResource Seg}" GroupName="Columns" Tag="1" Content="1" Checked="Seg_Checked"/>
                                 <RadioButton Style="{StaticResource Seg}" GroupName="Columns" Tag="2" Content="2" Checked="Seg_Checked"/>
                                 <RadioButton Style="{StaticResource Seg}" GroupName="Columns" Tag="3" Content="3" Checked="Seg_Checked"/>
@@ -889,122 +1110,160 @@
                                 <RadioButton Style="{StaticResource Seg}" GroupName="Columns" Tag="8" Content="8" Checked="Seg_Checked"/>
                             </StackPanel>
                         </StackPanel>
-                        <CheckBox x:Name="NamesBox" Content="Show each icon's name under it" Margin="0,0,0,8" Click="Option_Click"/>
-                        <CheckBox x:Name="CloseBox" Content="Close the folder after a left click on an icon" Click="Option_Click"
+                        <CheckBox x:Name="NamesBox" Content="{DynamicResource Ui.ShowEachIconsNameUnderIt}" Margin="0,0,0,8" Click="Option_Click"/>
+                        <CheckBox x:Name="CloseBox" Content="{DynamicResource Ui.CloseTheFolderAfterALeft}" Click="Option_Click"
                                   ToolTip="Off: the folder stays open until you click somewhere else" Margin="0,0,0,8"/>
-                        <CheckBox x:Name="HideClosedBox" Content="Hide icons of apps that are not running" Click="Option_Click"
+                        <CheckBox x:Name="HideClosedBox" Content="{DynamicResource Ui.HideIconsOfAppsThatAre}" Click="Option_Click"
                                   ToolTip="Not running: the app shows no tray icon right now (it is closed, or only runs in the background).&#10;Off: such an icon stays in the folder, faded, and a click on it starts the app"/>
-                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="To hide only some icons while their app is not running, use the eye on the icon's chip on the Folders page. In an open folder you can drag an icon to another place; the order is the one shown on the Folders page too."/>
+                        <TextBlock Style="{StaticResource Note}" Margin="26,2,0,0"
+                                   Text="{DynamicResource Ui.UseTheEyeBesideAnIcon}"/>
+                        <CheckBox x:Name="LiveBox" Content="{DynamicResource Ui.ShowIconsAsTheirAppsDraw}" Margin="0,12,0,0" Click="Option_Click"
+                                  ToolTip="A chat app's mark for unread messages, for example, then shows in its folder and on the folder's icon"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="26,2,0,0"
+                                   Text="{DynamicResource Ui.WindowsKeepsThePictureAnIcon}"/>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Heading}" Text="Folder icons in the tray"/>
+                        <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.FolderIconsInTheTray}"/>
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Label}" Text="Background"/>
+                            <TextBlock Style="{StaticResource Label}" Text="{DynamicResource Ui.Background}"/>
                             <StackPanel x:Name="IconStyleSeg" Orientation="Horizontal">
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="tile" Content="Automatic" Checked="Seg_Checked"
-                                             ToolTip="A soft tile in the taskbar's tone"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="plain" Content="None" Checked="Seg_Checked"
-                                             ToolTip="The icons alone, a little larger"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="color" Content="A colour…" Click="FolderBgColor_Click"
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="tile" Content="{DynamicResource Ui.Automatic}" Checked="Seg_Checked"
+                                             ToolTip="A soft blue tile behind the apps in the folder."/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="plain" Content="{DynamicResource Ui.None}" Checked="Seg_Checked"
+                                             ToolTip="Show the icons without a background."/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="IconStyle" Tag="color" Content="{DynamicResource Ui.AColour}" Click="FolderBgColor_Click"
                                              ToolTip="A tile in a colour you pick. Click again to change the colour."/>
                             </StackPanel>
-                            <Border x:Name="FolderBgFill" Width="22" Height="22" CornerRadius="5" Margin="8,0,0,0" VerticalAlignment="Center"
-                                    BorderBrush="{DynamicResource ControlEdge}" BorderThickness="1" Visibility="Collapsed"/>
+                            <Button x:Name="FolderBgFill" Style="{StaticResource ColourSample}" Visibility="Collapsed"
+                                    Click="FolderBgColor_Click" AutomationProperties.Name="Change tray folder background colour"
+                                    ToolTip="Change the colour behind folder icons"/>
                         </StackPanel>
-                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="What is behind a folder's icon in the taskbar. A folder without an icon of its own gets one made from the icons inside it; a colour is also put behind a folder's symbol, not behind a picture. To give a folder a symbol or a picture, click its icon on the Folders page."/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <TextBlock Style="{StaticResource Label}" Text="{DynamicResource Ui.Transparency}"/>
+                            <Slider x:Name="FolderTransparency" Style="{StaticResource TransparencySlider}" Width="196" Height="28"
+                                    AutomationProperties.Name="Tray folder background transparency, percent"
+                                    Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                                    SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
+                                    ValueChanged="FolderTransparency_Changed" IsMouseCaptureWithinChanged="FolderTransparency_CaptureChanged"
+                                    ToolTip="{DynamicResource Ui.0IsSolidAt100Only}"/>
+                            <TextBlock VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="38"
+                                       Text="{Binding ElementName=FolderTransparency, Path=Value, StringFormat='{}{0:0}%'}"/>
+                        </StackPanel>
+                        <CheckBox x:Name="FolderPaddingBox" Margin="0,8,0,0" Content="{DynamicResource Ui.AddPaddingInsideTrayFolders}"
+                                  Click="FolderPadding_Click" ToolTip="Leave space around app icons and built-in symbols, with or without a background."/>
+                        <TextBlock Style="{StaticResource Note}" Margin="26,2,0,0"
+                                   Text="{DynamicResource Ui.PaddingMakesIconsAndSymbolsSmaller}"/>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Heading}" Text="Behaviour"/>
-                        <CheckBox x:Name="HoverBox" Content="Open folders on hover" Margin="0,0,0,8" Click="Option_Click"
+                        <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.Behaviour}"/>
+                        <CheckBox x:Name="HoverBox" Content="{DynamicResource Ui.OpenFoldersOnHover}" Margin="0,0,0,8" Click="Option_Click"
                                   ToolTip="Off: folders open on click only"/>
                         <StackPanel Orientation="Horizontal" Margin="26,0,0,10">
-                            <TextBlock Style="{StaticResource Label}" Width="124" Text="After resting for"/>
+                            <TextBlock Style="{StaticResource Label}" Width="124" Text="{DynamicResource Ui.AfterRestingFor}"/>
                             <StackPanel x:Name="HoverSeg" Orientation="Horizontal">
-                                <RadioButton Style="{StaticResource Seg}" GroupName="Hover" Tag="0" Content="No time" Checked="Seg_Checked"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="Hover" Tag="170" Content="A moment" Checked="Seg_Checked"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="Hover" Tag="400" Content="Half a second" Checked="Seg_Checked"/>
-                                <RadioButton Style="{StaticResource Seg}" GroupName="Hover" Tag="800" Content="A second" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="Hover" Tag="0" Content="{DynamicResource Ui.NoTime}" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="Hover" Tag="170" Content="{DynamicResource Ui.AMoment}" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="Hover" Tag="400" Content="{DynamicResource Ui.HalfASecond}" Checked="Seg_Checked"/>
+                                <RadioButton Style="{StaticResource Seg}" GroupName="Hover" Tag="800" Content="{DynamicResource Ui.ASecond}" Checked="Seg_Checked"/>
                             </StackPanel>
                         </StackPanel>
-                        <CheckBox x:Name="HideBox" Content="Hide grouped icons from the tray" Margin="0,0,0,8" Click="Option_Click"
+                        <CheckBox x:Name="HideBox" Content="{DynamicResource Ui.HideGroupedIconsFromTheTray}" Margin="0,0,0,8" Click="Option_Click"
                                   ToolTip="Moves grouped icons into Windows' own hidden-icons area so only the folder shows"/>
-                        <CheckBox x:Name="ChevronBox" Content="Hide Windows' ^ arrow (its menu of hidden icons)" Margin="0,0,0,4" Click="Chevron_Click"
+                        <CheckBox x:Name="ChevronBox" Content="{DynamicResource Ui.HideWindowsArrowItsMenuOf}" Margin="0,0,0,4" Click="Chevron_Click"
                                   ToolTip="The same switch as in Windows: Settings → Personalization → Taskbar → Other system tray icons → Hidden icon menu"/>
                         <TextBlock x:Name="ChevronNote" Style="{StaticResource Note}" Margin="26,0,0,10"/>
-                        <CheckBox x:Name="RestoreBox" Content="Put the icons back in the tray when Tray Folders exits" Margin="0,0,0,8"
+                        <CheckBox x:Name="RestoreBox" Content="{DynamicResource Ui.PutTheIconsBackInThe}" Margin="0,0,0,8"
                                   Click="Option_Click"
                                   ToolTip="They return to the places they had, and are grouped again at the next start"/>
                         <!-- the way back: what the app changed in the tray is undone, without leaving the app -->
-                        <Button x:Name="PutBackButton" Style="{StaticResource Btn}" Content="Put all icons back now" HorizontalAlignment="Left"
+                        <Button x:Name="PutBackButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.PutAllIconsBackNow}" HorizontalAlignment="Left"
                                 Margin="0,2,0,6" Click="PutBack_Click"
                                 ToolTip="The same as starting the app with --restore, without leaving it"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,0,0,10"
-                                   Text="Puts every icon Tray Folders has hidden back in the tray, switches Windows' ^ arrow on again if Tray Folders switched it off, and unticks “Hide grouped icons from the tray”. Your folders stay as they are."/>
+                                   Text="{DynamicResource Ui.PutsEveryIconTrayFoldersHas}"/>
                         <TextBlock x:Name="PutBackStatus" Style="{StaticResource Note}" Margin="0,-4,0,10" Foreground="{DynamicResource Ink}"
                                    Visibility="Collapsed"/>
-                        <CheckBox x:Name="AutostartBox" Content="Start with Windows" Click="Option_Click"/>
+                        <CheckBox x:Name="AutostartBox" Content="{DynamicResource Ui.StartWithWindows}" Click="Option_Click"/>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Heading}" Text="Your settings in a file"/>
+                        <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.YourSettingsInAFile}"/>
                         <WrapPanel>
-                            <Button x:Name="SaveSettingsButton" Style="{StaticResource Btn}" Content="Save settings to a file…"
+                            <Button x:Name="SaveSettingsButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.SaveSettingsToAFile}"
                                     Margin="0,0,8,4" Click="SaveSettings_Click"
                                     ToolTip="Your folders and the options on this page, in a file you choose"/>
-                            <Button x:Name="LoadSettingsButton" Style="{StaticResource Btn}" Content="Load settings from a file…"
+                            <Button x:Name="LoadSettingsButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.LoadSettingsFromAFile}"
                                     Margin="0,0,8,4" Click="LoadSettings_Click"
                                     ToolTip="Replaces your folders and options with the ones in a file made with “Save settings to a file…”, on this PC or another. It asks first."/>
                         </WrapPanel>
                         <TextBlock x:Name="TransferStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Foreground="{DynamicResource Ink}"
                                    Visibility="Collapsed"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="To keep a copy, or to take your folders to another PC. What only this PC knows stays out of the file: which icons Tray Folders has hidden here, and “Start with Windows”."/>
+                                   Text="{DynamicResource Ui.ToKeepACopyOrTo}"/>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Heading}" Text="App categories"/>
+                        <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.AppCategories}"/>
+                        <CheckBox x:Name="AutoGroupNewBox" Content="{DynamicResource Ui.AutogroupNewlyDetectedTrayIcons}" Click="BackgroundOption_Click"
+                                  ToolTip="Check for new icons every 15 seconds while Tray Folders is running."/>
+                        <TextBlock Style="{StaticResource Note}" Margin="26,2,0,10"
+                                   Text="{DynamicResource Ui.ExistingIconsStayPutNewIcons}"/>
                         <TextBlock x:Name="CategoryInfo" TextWrapping="Wrap"/>
                         <TextBlock x:Name="CategoryNames" Style="{StaticResource Note}" Margin="0,4,0,0"/>
                         <WrapPanel Margin="0,10,0,0">
                             <!-- the tooltips of the buttons that go online or open a page say where (ShowOnline) -->
-                            <Button x:Name="CategoryUpdateButton" Style="{StaticResource Btn}" Content="Get the latest list from GitHub"
+                            <Button x:Name="CategoryUpdateButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.GetTheLatestListFromGitHub}"
                                     Margin="0,0,8,4" Click="CategoryUpdate_Click"/>
-                            <Button Style="{StaticResource Btn}" Content="Edit my own list…" Margin="0,0,8,4" Click="CategoryEdit_Click"
+                            <Button Style="{StaticResource Btn}" Content="{DynamicResource Ui.EditMyOwnList}" Margin="0,0,8,4" Click="CategoryEdit_Click"
                                     ToolTip="Opens a file where you can add apps and categories of your own. They are checked first."/>
-                            <Button x:Name="CategoryPageButton" Style="{StaticResource Btn}" Content="See the list on GitHub" Margin="0,0,8,4"
+                            <Button x:Name="CategoryPageButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.SeeTheListOnGitHub}" Margin="0,0,8,4"
                                     Click="CategoryPage_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="CategoryStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Visibility="Collapsed"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="Auto-group sorts icons by this list of well-known apps. There is one shared list for everybody; it is built into the app. “Get the latest list from GitHub” downloads the newest copy of that one file from the project's page on GitHub. Nothing is sent, and matching happens on this PC."/>
+                                   Text="{DynamicResource Ui.AutogroupSortsIconsByThisList}"/>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource Section}">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource Heading}" Text="About"/>
+                        <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.About}"/>
                         <TextBlock x:Name="VersionText"/>
+                        <CheckBox x:Name="AutoUpdateBox" Content="{DynamicResource Ui.AutomaticallyCheckForUpdates}" Margin="0,10,0,0"
+                                  Click="BackgroundOption_Click" ToolTip="{DynamicResource Ui.CheckTheLatestReleaseOnGitHub}"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="26,2,0,0"
+                                   Text="{DynamicResource Ui.ChecksGitHubOnceADayWhile}"/>
                         <WrapPanel Margin="0,10,0,0">
-                            <Button x:Name="UpdateButton" Style="{StaticResource Btn}" Content="Check for a newer version" Margin="0,0,8,4"
+                            <Button x:Name="UpdateButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.CheckForANewerVersion}" Margin="0,0,8,4"
                                     Click="UpdateCheck_Click"/>
-                            <Button x:Name="ProjectPageButton" Style="{StaticResource Btn}" Content="Project page" Margin="0,0,8,4" Click="ProjectPage_Click"/>
-                            <Button x:Name="ReportButton" Style="{StaticResource Btn}" Content="Report a problem" Margin="0,0,8,4" Click="ReportProblem_Click"/>
+                            <Button x:Name="ProjectPageButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.ProjectPage}" Margin="0,0,8,4" Click="ProjectPage_Click"/>
                         </WrapPanel>
                         <TextBlock x:Name="UpdateStatus" Style="{StaticResource Note}" Margin="0,6,0,0" Visibility="Collapsed"/>
-                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                   Text="Tray Folders is free and open source (MIT License). It goes online only when you press “Get the latest list from GitHub” or “Check for a newer version”, and only to GitHub. Project page and Report a problem open GitHub in your browser."/>
+                        <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.HelpAndFeedback}" Margin="0,14,0,8"/>
+                        <CheckBox x:Name="DetailsBox" Content="{DynamicResource Ui.IncludeAppVersionWindowsBuildAnd}" IsChecked="True"/>
+                        <TextBlock x:Name="DetailsText" Style="{StaticResource Note}" Margin="26,2,0,8"/>
+                        <WrapPanel>
+                            <Button x:Name="ReportButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.ReportAProblem}" Margin="0,0,8,4" Click="ReportProblem_Click"/>
+                            <Button x:Name="FeedbackButton" Style="{StaticResource Btn}" Content="{DynamicResource Ui.SendFeedback}" Margin="0,0,8,4"
+                                    ToolTip="{DynamicResource Ui.OpenASuggestionFormOnGitHub}" Click="Feedback_Click"/>
+                            <Button x:Name="ReplayTour" Style="{StaticResource Btn}" Content="{DynamicResource Ui.ReplayTutorial}" Margin="0,0,8,4"
+                                    ToolTip="Take a guided tour of Tray Folders" Click="ReplayTour_Click"/>
+                        </WrapPanel>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0"
+                                   Text="{DynamicResource Ui.ReviewAndSubmitAPublicIssue}"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="Tray Folders · MIT License"/>
+                        <Button x:Name="WindowsChanges" Style="{StaticResource Btn}" HorizontalAlignment="Left"
+                                Content="What Tray Folders changes in Windows" Click="WindowsChanges_Click" Margin="0,8,0,0"/>
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -1016,7 +1275,7 @@
             <Border x:Name="PreviewPane" Grid.Column="1" Style="{StaticResource Section}" Width="312" Margin="10,0,0,0"
                     VerticalAlignment="Top" Padding="14,12,14,12">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource Heading}" Text="Preview"/>
+                    <TextBlock Style="{StaticResource Heading}" Text="{DynamicResource Ui.Preview}"/>
                     <Border x:Name="PreviewStage" Height="336" CornerRadius="6" Background="{DynamicResource SunkenBg}" ClipToBounds="True"
                             Cursor="Hand" MouseLeftButtonUp="Preview_Click" ToolTip="Click to see a folder open">
                         <Grid x:Name="PrevGrid">
@@ -1091,12 +1350,24 @@
                                 <Image x:Name="IconAutoPreview" Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
                             <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Automatic"/>
-                                <TextBlock Text="Made from the icons inside the folder" FontSize="11" Foreground="{DynamicResource InkSoft}"/>
+                                <TextBlock Text="{DynamicResource Ui.Automatic}"/>
+                                <TextBlock Text="{DynamicResource Ui.MadeFromTheIconsInsideThe}" FontSize="11" Foreground="{DynamicResource InkSoft}"/>
                             </StackPanel>
                         </StackPanel>
                     </Button>
                     <Border Height="1" Background="{DynamicResource Edge}" Margin="2,6"/>
+                    <DockPanel Margin="4,0,4,6" LastChildFill="False">
+                        <Button x:Name="SymbolReset" DockPanel.Dock="Right" Style="{StaticResource Btn}"
+                                Content="{DynamicResource Ui.Reset}" Click="SymbolReset_Click" ToolTip="Use a contrasting black or white symbol"/>
+                        <Button x:Name="SymbolColour" Style="{StaticResource Choice}" Click="SymbolColour_Click"
+                                ToolTip="Change the colour of built-in icons in this folder">
+                            <StackPanel Orientation="Horizontal">
+                                <Border x:Name="SymbolSample" Width="20" Height="20" CornerRadius="5"
+                                        BorderBrush="{DynamicResource Edge}" BorderThickness="1"/>
+                                <TextBlock Text="{DynamicResource Ui.SymbolColour}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </DockPanel>
                     <ItemsControl x:Name="IconChoices" Focusable="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -1114,14 +1385,14 @@
                     </ItemsControl>
                     <Border Height="1" Background="{DynamicResource Edge}" Margin="2,6"/>
                     <Button x:Name="IconFileButton" Style="{StaticResource Choice}" HorizontalContentAlignment="Left"
-                            Click="IconFile_Click" AutomationProperties.Name="Choose a file…">
+                            Click="IconFile_Click" AutomationProperties.Name="{DynamicResource Ui.ChooseAFile}">
                         <StackPanel Orientation="Horizontal">
                             <Border Width="32" Height="32" CornerRadius="6" Background="{DynamicResource SunkenBg}">
                                 <TextBlock Text="&#xE8E5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Choose a file…"/>
+                                <TextBlock Text="{DynamicResource Ui.ChooseAFile}"/>
                                 <TextBlock x:Name="IconFileText" FontSize="11" Foreground="{DynamicResource InkSoft}" Width="236"
                                            TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
@@ -1201,45 +1472,55 @@
                                  ToolTip="The colour as #RRGGBB. Type or paste one and press Enter."/>
                     </DockPanel>
                     <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                               Text="Drag on the square or the strip: the colour is used when you let go. Click outside to close."/>
+                               Text="{DynamicResource Ui.DragOnTheSquareOrThe}"/>
                 </StackPanel>
             </Border>
         </Popup>
 
-        <!-- What Windows refused: changes to the tray icons, the switch of its ^ arrow, or saving the settings.
-             Shown under both pages, and gone by itself once a later try works. -->
-        <Border x:Name="ProblemStrip" Grid.Row="2" Margin="0,12,0,0" Background="{DynamicResource WarnBg}"
-                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
-                    <Button x:Name="ProblemRetry" Style="{StaticResource Btn}" Content="Try again" Margin="0,0,8,0"
-                            Click="ProblemRetry_Click" ToolTip="Makes the same changes once more"/>
-                    <Button x:Name="ProblemPage" Style="{StaticResource Btn}" Content="Troubleshooting page"
-                            Click="ProblemPage_Click" ToolTip="Opens the “Antivirus” part of the project's Troubleshooting page in your browser"/>
-                </StackPanel>
-                <TextBlock x:Name="ProblemText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
-            </DockPanel>
-        </Border>
-
-        <!-- pending change banner -->
-        <Border x:Name="Banner" Grid.Row="3" Margin="0,12,0,0" Background="{DynamicResource WarnBg}"
-                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
-            <DockPanel>
-                <Button x:Name="RestartButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Restart Explorer…"
-                        Margin="12,0,0,0" VerticalAlignment="Center" Click="RestartExplorer_Click"/>
-                <TextBlock x:Name="BannerText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
-            </DockPanel>
-        </Border>
-
-        <!-- What happened to the settings file when it was read: an older version of the app had rewritten it,
-             or it was damaged or missing. Shown under both pages until "OK" puts it away. -->
-        <Border x:Name="NoticeStrip" Grid.Row="4" Margin="0,12,0,0" Background="{DynamicResource WarnBg}"
-                BorderBrush="{DynamicResource WarnEdge}" BorderThickness="1" CornerRadius="8" Padding="14,9" Visibility="Collapsed">
-            <DockPanel>
-                <Button x:Name="NoticeOk" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="OK"
-                        Margin="12,0,0,0" VerticalAlignment="Center" Click="NoticeOk_Click" ToolTip="Puts this message away"/>
-                <TextBlock x:Name="NoticeText" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource WarnInk}"/>
-            </DockPanel>
-        </Border>
+        <!-- Outside the page panels so the tour can point at tabs and either page. -->
+        <Grid x:Name="Tour" Grid.RowSpan="6" Panel.ZIndex="20" Margin="-16,-12,-16,-16"
+              Visibility="Collapsed" Background="Transparent" KeyboardNavigation.TabNavigation="Cycle"
+              KeyboardNavigation.ControlTabNavigation="Cycle" PreviewKeyDown="Tour_KeyDown"
+              SizeChanged="Tour_SizeChanged">
+            <Path x:Name="TourShade" Fill="#98050E23" IsHitTestVisible="False"/>
+            <Path x:Name="TourRing" Stroke="#79BCFF" StrokeThickness="3" IsHitTestVisible="False"/>
+            <Canvas>
+                <Border x:Name="TourCard" Width="400" CornerRadius="16" Background="{DynamicResource PanelBg}"
+                        BorderBrush="{DynamicResource Edge}" BorderThickness="1" Padding="20">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="22" ShadowDepth="6" Opacity="0.28"/>
+                    </Border.Effect>
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,14">
+                            <TextBlock x:Name="TourCount" DockPanel.Dock="Right" Foreground="{DynamicResource InkSoft}"/>
+                            <TextBlock Text="Tray Folders" FontWeight="SemiBold" Foreground="{DynamicResource InkSoft}"/>
+                        </DockPanel>
+                        <Border x:Name="TourArt" Height="128" CornerRadius="11" Margin="0,0,0,16">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#BEE5FF" Offset="0"/>
+                                    <GradientStop Color="#547AEA" Offset=".55"/>
+                                    <GradientStop Color="#4639A7" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border Background="#F3192038" CornerRadius="17" Width="288" Height="88">
+                                <Canvas x:Name="TourIcons" Width="288" Height="88">
+                                    <Border x:Name="TourTile" Canvas.Left="108" Canvas.Top="8" Width="72" Height="72"
+                                            Background="#385DAF" BorderBrush="#608FCAFF" BorderThickness="1" CornerRadius="16"/>
+                                </Canvas>
+                            </Border>
+                        </Border>
+                        <TextBlock x:Name="TourTitle" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="TourBody" TextWrapping="Wrap" FontSize="14" Margin="0,7,0,18"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <DockPanel LastChildFill="False">
+                            <Button x:Name="TourNext" DockPanel.Dock="Right" Style="{StaticResource AccentBtn}" MinWidth="74" Click="TourNext_Click"/>
+                            <Button x:Name="TourBack" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{DynamicResource Ui.Back}" Margin="0,0,8,0" Click="TourBack_Click"/>
+                            <Button x:Name="TourSkip" Style="{StaticResource Btn}" Content="{DynamicResource Ui.SkipTutorial}" Click="TourSkip_Click" ToolTip="Esc"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </Canvas>
+        </Grid>
     </Grid>
 </Window>

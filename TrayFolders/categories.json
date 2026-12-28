@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-13",
+  "updated": "2026-12-14",
   "about": [
     "The table Auto-group sorts tray icons by. This file is the one place it lives: it is built into the app,",
     "and the app can fetch a newer copy from the project's GitHub repository when asked to.",
@@ -16,67 +16,75 @@
     {
       "name": "Security",
       "apps": ["1password", "bitwarden", "keepass", "lastpass", "dashlane", "nordpass", "proton pass", "yubikey",
-        "authy"]
+        "authy", "enpass", "roboform", "sticky password"]
     },
     {
       "name": "AI",
-      "apps": ["claude", "anthropic", "chatgpt", "openai", "codex", "ollama", "copilot", "lm studio", "lmstudio",
-        "=gemini", "perplexity", "gpt4all", "=msty", "pinokio"]
+      "apps": ["claude", "anthropic", "chatgpt", "openai", "=codex", "ollama", "copilot", "lm studio", "lmstudio",
+        "=gemini", "perplexity", "gpt4all", "=msty", "pinokio", "cherry studio", "personal ai router",
+        "nvidia pair", "lemonade server"]
     },
     {
       "name": "Chat",
-      "apps": ["whatsapp", "discord", "telegram", "=slack", "=teams", "msteams", "=signal", "skype", "=zoom",
-        "messenger", "viber", "=element", "wechat", "thunderbird", "outlook", "mailbird", "mattermost", "guilded",
-        "teamspeak", "mumble"]
+      "apps": ["whatsapp", "discord", "telegram", "=slack", "=teams", "msteams", "signal-desktop", "skype",
+        "zoom video", "zoom communications", "zoom workplace", "messenger", "viber", "=element", "wechat",
+        "thunderbird", "outlook", "mailbird", "mattermost", "guilded", "teamspeak", "mumble", "rambox", "ferdium",
+        "mailspring", "foxmail", "kakaotalk", "zulip", "rocket.chat", "pidgin", "proton mail bridge", "webex"]
     },
     {
       "name": "Games",
       "apps": ["steam", "=valve", "epic games", "epicgames", "battle.net", "battlenet", "blizzard", "=ea",
-        "electronic arts", "eadesktop", "=origin", "ubisoft", "uplay", "gog galaxy", "goggalaxy", "=riot",
-        "riot client", "riotclient", "xbox", "rockstar", "playnite", "overwolf", "=medal", "bluestacks", "ldplayer",
-        "noxplayer", "memu"]
+        "electronic arts", "eadesktop", "ubisoft", "uplay", "gog galaxy", "goggalaxy", "=riot", "riot client",
+        "riotclient", "xbox", "rockstar", "playnite", "overwolf", "=medal", "bluestacks", "ldplayer", "noxplayer",
+        "memu", "heroic", "wargaming"]
     },
     {
       "name": "Remote access",
       "apps": ["anydesk", "rustdesk", "teamviewer", "parsec", "=apollo", "=sunshine", "moonlight", "nomachine",
-        "nxrunner", "remote desktop", "chrome remote", "*vnc", "splashtop", "remotepc", "dwservice", "screenconnect"]
+        "nxrunner", "remote desktop", "chrome remote", "*vnc", "splashtop", "remotepc", "dwservice", "screenconnect",
+        "radmin server", "radmin viewer", "tiflux", "ultraviewer", "=todesk", "sunlogin", "hoptodesk", "airdroid",
+        "jump desktop"]
     },
     {
       "name": "Network",
-      "apps": ["cloudflare", "=warp", "tailscale", "zerotier", "*vpn", "wireguard", "mullvad", "surfshark",
-        "windscribe", "globalprotect", "glasswire", "netlimiter", "connectify", "hotspot", "qbittorrent",
-        "bittorrent", "*torrent", "transmission", "deluge", "download manager", "jdownloader", "netbird", "hamachi",
-        "radmin"]
+      "apps": ["cloudflare", "tailscale", "zerotier", "*vpn", "wireguard", "mullvad", "surfshark", "windscribe",
+        "globalprotect", "glasswire", "netlimiter", "connectify", "mhotspot", "qbittorrent", "bittorrent",
+        "*torrent", "transmission", "deluge", "download manager", "jdownloader", "netbird", "hamachi", "radmin",
+        "fluxdown", "flux_down", "proxifier", "v2rayn", "clash verge", "hiddify", "tunnelbear", "nordlayer",
+        "twingate", "private internet access", "bitcomet", "motrix"]
     },
     {
       "name": "Screenshots",
       "apps": ["lightshot", "flameshot", "sharex", "greenshot", "snagit", "screenpresso", "gyazo", "screentogif",
-        "screenshot", "snipping", "=obs", "obs studio", "obs64", "screen recorder", "picpick", "monosnap"]
+        "screenshot", "snipping", "=obs", "obs studio", "obs64", "screen recorder", "picpick", "monosnap",
+        "snipaste", "pixpin", "fscapture", "faststone capture", "winsnap"]
     },
     {
       "name": "Cloud",
-      "apps": ["onedrive", "dropbox", "google drive", "googledrivefs", "drivefs", "=filen", "megasync", "=mega",
-        "nextcloud", "owncloud", "syncthing", "icloud", "pcloud", "backblaze", "creative cloud", "resilio",
-        "proton drive", "synology drive"]
+      "apps": ["onedrive", "dropbox", "google drive", "googledrivefs", "drivefs", "=filen", "megasync", "nextcloud",
+        "owncloud", "syncthing", "icloud", "pcloud", "backblaze", "creative cloud", "resilio", "proton drive",
+        "synology drive", "insync", "goodsync", "seafile", "terabox", "baidunetdisk", "raidrive", "mountain duck",
+        "duplicati", "yandexdisk", "idrive"]
     },
     {
       "name": "Dev tools",
       "apps": ["docker", "=wsl", "ddev", "github", "gitbutler", "gitkraken", "sourcetree", "jetbrains", "xampp",
         "laragon", "wampserver", "http toolkit", "httptoolkit", "postman", "ngrok", "vmware", "virtualbox", "hyper-v",
-        "=expo", "browserstack", "pgadmin", "mysql", "mongodb", "redis", "podman", "rancher", "android studio",
+        "=expo", "browserstack", "pgadmin", "mysql", "mongodb", "=redis", "podman", "rancher", "android studio",
         "visual studio"]
     },
     {
       "name": "Media",
       "apps": ["spotify", "=vlc", "itunes", "apple music", "musicbee", "foobar", "=aimp", "=tidal", "deezer", "=plex",
-        "jellyfin", "=kodi", "youtube music", "eartrumpet", "soundswitch", "audioswitch"]
+        "jellyfin", "=kodi", "youtube music", "eartrumpet", "soundswitch", "audioswitch", "cloudmusic", "volume2"]
     },
     {
       "name": "Desktop tools",
       "apps": ["f.lux", "=flux", "wallpaper", "rainmeter", "translucenttb", "powertoys", "big stretch", "bigstretch",
         "displayfusion", "desktopok", "=everything", "voidtools", "=ditto", "clipboard", "autohotkey", "compactgui",
         "windhawk", "startallback", "explorerpatcher", "sharpkeys", "fancyzones", "espanso", "caffeine", "nilesoft",
-        "quicklook", "listary", "flow launcher", "launchy"]
+        "quicklook", "listary", "flow launcher", "launchy", "zoomit", "aerozoom", "copyq", "glazewm",
+        "windynamicdesktop", "beeftext", "phraseexpress", "textexpander", "taskbar tweaker"]
     },
     {
       "name": "Hardware",
@@ -86,7 +94,7 @@
         "hwmonitor", "core temp", "coretemp", "cpu-z", "speedfan", "fan control", "fancontrol", "=dell", "lenovo",
         "synaptics", "wacom", "bluetooth", "thunderbolt", "nzxt", "elgato", "stream deck", "streamdeck", "voicemeeter",
         "equalizer apo", "=sonar", "hyperx", "ngenuity", "roccat", "wooting", "displaylink", "twinkle tray",
-        "monitorian"]
+        "monitorian", "signalrgb", "openrgb", "throttlestop", "fxsound", "argus monitor"]
     }
   ],
   "leaveAlone": ["virtual desktop", "virtualdesktop", "trafficmonitor", "netspeedmonitor", "taskbarx",

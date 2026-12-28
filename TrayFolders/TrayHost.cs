@@ -82,28 +82,39 @@ internal sealed class TrayHost : IDisposable
         var wanted = folders.ToDictionary(f => f.Uid);
         foreach (uint uid in _folders.Keys.Where(k => !wanted.ContainsKey(k)).ToList())
             Remove(uid);
+        foreach (var f in folders) Hand(f, render(f));
+    }
+
+    /// <summary>
+    /// Draw these folders' icons again (pictures inside them changed: <see cref="LiveIcons"/>), leaving the others
+    /// as they are. A folder that has no icon here is left alone: <see cref="Sync"/> decides which ones do.
+    /// </summary>
+    public void RedrawFolders(IEnumerable<Folder> folders, Func<Folder, IntPtr> render)
+    {
         foreach (var f in folders)
+            if (_folders.ContainsKey(f.Uid)) Hand(f, render(f));
+    }
+
+    private void Hand(Folder f, IntPtr icon)
+    {
+        _folders[f.Uid] = f;
+        _icons.TryGetValue(f.Uid, out IntPtr old);
+        _icons[f.Uid] = icon;
+        if (!_inTray.Contains(f.Uid))
+            Put(f.Uid);
+        else
         {
-            IntPtr icon = render(f);
-            _folders[f.Uid] = f;
-            _icons.TryGetValue(f.Uid, out IntPtr old);
-            _icons[f.Uid] = icon;
-            if (!_inTray.Contains(f.Uid))
-                Put(f.Uid);
-            else
+            var data = Data(f.Uid);
+            if (!Notify(Native.NIM_MODIFY, ref data))
             {
-                var data = Data(f.Uid);
-                if (!Notify(Native.NIM_MODIFY, ref data))
-                {
-                    // Explorer no longer has it (it restarted without our hearing of it, or dropped the icon)
-                    _inTray.Remove(f.Uid);
-                    if (Log.On) Log.Write($"folder icon '{f.Name}': Explorer no longer had it, adding it again");
-                    Put(f.Uid);
-                }
+                // Explorer no longer has it (it restarted without our hearing of it, or dropped the icon)
+                _inTray.Remove(f.Uid);
+                if (Log.On) Log.Write($"folder icon '{f.Name}': Explorer no longer had it, adding it again");
+                Put(f.Uid);
             }
-            // only now: Explorer has been handed the new picture
-            if (old != IntPtr.Zero) Native.DestroyIcon(old);
         }
+        // only now: Explorer has been handed the new picture
+        if (old != IntPtr.Zero) Native.DestroyIcon(old);
     }
 
     private static string Trim(string s, int max) => s.Length <= max ? s : s[..max];

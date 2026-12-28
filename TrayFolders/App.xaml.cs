@@ -26,6 +26,8 @@ public partial class App : Application
     private bool _menuOpen;
     private List<TrayRegEntry>? _entries;
     private long _entriesTick;
+    private readonly HashSet<string> _liveTouched = new(StringComparer.OrdinalIgnoreCase);
+    private DispatcherTimer? _liveTimer;
     private bool _exiting;          // ExitApp has begun: the window it closes must not ask again
     private bool _sessionEnding;    // Windows is signing out or shutting down: OnSessionEnding decides what is put back
     private EventWaitHandle? _showSignal, _quitSignal, _exitSignal;   // what a second start rings (CreateSignals)
@@ -88,6 +90,12 @@ public partial class App : Application
             return;
         }
 
+        TrayRetried = e.Args.Contains("--tray-retry");
+        if (TrayRetried && !_ownsMutex)
+        {
+            try { _ownsMutex = _mutex.WaitOne(ExitWaitMs); }
+            catch (AbandonedMutexException) { _ownsMutex = true; }
+        }
         if (!_ownsMutex)
         {
             // already running: just bring up its window (--show asks for nothing else). A copy that is still
@@ -117,6 +125,7 @@ public partial class App : Application
         // the user wants Windows' ^ arrow off while the app runs; the last exit switched it on again
         if (Config.HideChevron && !TrayChevron.IsHidden) TrayChevron.Set(true, "the app started");
         Themes.Apply(Config);
+        Ui.Apply(Config.Language);
         // Windows switched between light and dark, or got a new accent colour: follow, the folder icons too
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, ev) =>
         {
@@ -132,6 +141,10 @@ public partial class App : Application
 
         Attach(new TrayHost());
         SyncTray();
+        // with live icons on (and a folder in the tray to show them), the window that hears the icons' new
+        // pictures stands from now on
+        LiveIcons.Changed += paths => Dispatcher.BeginInvoke(() => LiveChanged(paths));
+        LiveIcons.Set(Config.WantsLiveIcons);
         StartListening();
         LearnChannels();
         if (args.Background)
@@ -143,13 +156,16 @@ public partial class App : Application
         }
 
         if (OpensWindow(args, Config)) ShowManager();
+        BackgroundOptionsChanged();
     }
 
     /// <summary>
-    /// A copy that starts opens its window, unless it was started with Windows (--background) and has folders
-    /// to show in the tray. --show opens it all the same.
+    /// A copy that starts opens its window, unless it was started with Windows (--background) and has something
+    /// to do in the tray: a folder icon to show, or a hidden folder whose icons it keeps out of the tray. Folders
+    /// that only show their single icon itself leave it nothing to do, as no folder at all does. --show opens it
+    /// all the same.
     /// </summary>
-    internal static bool OpensWindow(StartArgs args, AppConfig cfg) => args.Show || !args.Background || cfg.Folders.Count == 0;
+    internal static bool OpensWindow(StartArgs args, AppConfig cfg) => args.Show || !args.Background || !cfg.HasTrayWork;
 
     /// <summary>
     /// --exit: ring the copy that runs to leave the normal way, and wait up to <paramref name="waitMs"/> for it to
@@ -312,10 +328,11 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Closing the window ends the app only when there is no folder at all. Folders that are merely hidden
-    /// keep it running: an exit would put their icons back in the tray, the opposite of what hiding asks for.
+    /// Closing the window ends the app only when it has nothing to do in the tray: no folder at all, or only
+    /// folders that show their single icon itself. Folders that are merely hidden keep it running: an exit would
+    /// put their icons back in the tray, the opposite of what hiding asks for.
     /// </summary>
-    internal static bool ExitsWhenWindowCloses(AppConfig cfg) => cfg.Folders.Count == 0;
+    internal static bool ExitsWhenWindowCloses(AppConfig cfg) => !cfg.HasTrayWork;
 
     /// <summary>Exit Tray Folders from the window: the same as the entry in a folder icon's menu.</summary>
     internal void RequestExit()
@@ -361,6 +378,8 @@ public partial class App : Application
     {
         if (_exiting) return;
         _exiting = true;
+        _scan?.Stop();
+        _updates?.Stop();
         _stopListening.Set();
         _hoverTimer?.Stop();
         _leaveTimer?.Stop();
@@ -599,6 +618,8 @@ public partial class App : Application
         {
             _entries = TrayRegistry.ReadAll();
             _entriesTick = now;
+            // An app can update while we run. A forced read is already part of drawing the tray.
+            if (!fresh && !_exiting && TrayRegistry.Relink(Config, _entries)) ConfigChanged();
         }
         return _entries;
     }
@@ -610,14 +631,20 @@ public partial class App : Application
 
     internal void ConfigChanged()
     {
+        Config.SettleSingleIcons();   // a folder that got a second icon is an ordinary folder from now on
         Config.Save();
         ApplyHiding();
         Themes.Apply(Config);
+        bool wasLive = LiveIcons.On;
+        LiveIcons.Set(Config.WantsLiveIcons);
+        // just switched on, or the first icon went into a folder in the tray: the grouped icons' apps register them
+        // again, so their pictures are known as they are now
+        if (!wasLive && LiveIcons.On) TrayChannels.AskForPicturesAsync(Config.AllItems);
         if (_hoverTimer != null) _hoverTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, Config.HoverDelayMs));
         SyncTray();
         LearnChannels();
         if (_flyout is { IsVisible: true } &&
-            (_flyout.Folder == null || !Config.Folders.Contains(_flyout.Folder) || _flyout.Folder.Hidden))
+            (_flyout.Folder == null || !Config.Folders.Contains(_flyout.Folder) || !_flyout.Folder.HasTrayIcon))
             _flyout.CloseFlyout();
     }
 
@@ -628,14 +655,16 @@ public partial class App : Application
     /// Windows can refuse a flip (security software can block the write): <see cref="TrayProblem"/> then says so.
     /// An icon of security software is never hidden, in a folder or not
     /// (<see cref="Categorizer.IsSecuritySoftware(FolderItem)"/>); one that an earlier version hid is put back.
+    /// Neither is the icon of a folder that shows its single icon itself (<see cref="Folder.ShowsItsIcon"/>).
     /// </summary>
     internal static void ApplyHiding()
     {
         var cfg = Config;
         var all = TrayRegistry.ReadAll();
+        if (TrayRegistry.Relink(cfg, all)) cfg.Save();
         var want = new HashSet<string>();
         if (cfg.HideGrouped)
-            foreach (var item in cfg.AllItems)
+            foreach (var item in cfg.GroupedItems)
             {
                 if (Categorizer.IsSecuritySoftware(item)) continue;
                 foreach (var e in TrayRegistry.Siblings(all, item))
@@ -715,9 +744,41 @@ public partial class App : Application
         int size = TrayHost.IconSize();
         bool light = Gfx.TaskbarIsLight();
         _host.StandardTooltip = !Config.OpenOnHover;
-        // a folder the user hid gets no icon; what is in it stays grouped
-        _host.Sync(Config.Folders.Where(f => !f.Hidden).ToList(),
+        // a folder the user hid gets no icon, and what is in it stays grouped; one that shows its single icon
+        // itself gets none either, and that icon is in the tray as it is
+        _host.Sync(Config.FoldersInTray,
             f => Gfx.FolderIcon(f, f.Items.Select(i => Gfx.PictureFor(i, entries)).ToList(), size, light));
+    }
+
+    /// <summary>
+    /// Apps gave their icons new pictures (<see cref="LiveIcons"/>): the folders they are in are drawn again, at
+    /// most twice a second, since some apps animate their icons.
+    /// </summary>
+    private void LiveChanged(IReadOnlyCollection<string> paths)
+    {
+        _liveTouched.UnionWith(paths);
+        if (_liveTimer == null)
+        {
+            _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _liveTimer.Tick += (_, _) => { _liveTimer.Stop(); RedrawLive(); };
+        }
+        if (!_liveTimer.IsEnabled) _liveTimer.Start();
+    }
+
+    private void RedrawLive()
+    {
+        var paths = new HashSet<string>(_liveTouched, StringComparer.OrdinalIgnoreCase);
+        _liveTouched.Clear();
+        bool Has(Folder f) => f.Items.Any(i => paths.Contains(i.ExePath));
+        var entries = Entries();
+        var folders = Config.FoldersInTray.Where(Has).ToList();
+        if (_host != null && folders.Count > 0)
+        {
+            int size = TrayHost.IconSize();
+            bool light = Gfx.TaskbarIsLight();
+            _host.RedrawFolders(folders, f => Gfx.FolderIcon(f, f.Items.Select(i => Gfx.PictureFor(i, entries)).ToList(), size, light));
+        }
+        if (_flyout is { IsVisible: true, Folder: { } open } && Has(open)) _flyout.RefreshPictures(entries);
     }
 
     private bool PointerOnIcon(Folder f)
@@ -808,10 +869,10 @@ public partial class App : Application
         {
             cmd = _host.ShowMenu(new (int, string, bool)[]
             {
-                (CmdFolder, "Folder settings…", false),
-                (CmdApp, "App settings…", false),
+                (CmdFolder, Ui.Text("Folder settings…"), false),
+                (CmdApp, Ui.Text("App settings…"), false),
                 (0, "", false),
-                (CmdExit, "Exit Tray Folders", false),
+                (CmdExit, Ui.Text("Exit Tray Folders"), false),
             });
         }
         finally { _menuOpen = false; }

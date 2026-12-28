@@ -58,15 +58,38 @@ internal sealed class Folder
     /// list. Anything else: the path of a picture, icon or program file (see <see cref="FolderIcons"/>).
     /// </summary>
     public string Icon { get; set; } = "";
+    /// <summary>Built-in symbol only. Empty picks contrasting ink automatically.</summary>
+    public string SymbolColor { get; set; } = "";
     /// <summary>
     /// No icon in the tray for this folder. Its icons stay grouped, so they stay tucked away with the rest;
     /// the folder is just not shown.
     /// </summary>
     public bool Hidden { get; set; }
+    /// <summary>
+    /// While the folder holds a single icon: true shows that icon itself in the tray, as if it were in no folder,
+    /// and the folder gets no icon of its own (nor does it while it is empty); false shows the folder. Once a
+    /// second icon joins, it is an ordinary folder from then on: <see cref="AppConfig.SettleSingleIcons"/> turns
+    /// this off. Auto-group sets it on the folders it makes for one icon.
+    /// </summary>
+    public bool ShowSingleIcon { get; set; }
     public List<FolderItem> Items { get; set; } = new();
     /// <summary>What a newer version of the app wrote about this folder and this one does not know: kept, and written back.</summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    /// <summary>
+    /// The folder's one icon is shown itself in the tray (see <see cref="ShowSingleIcon"/>). A folder the user hid
+    /// shows nothing: hiding keeps what is in it out of the tray too.
+    /// </summary>
+    [JsonIgnore]
+    public bool ShowsItsIcon => ShowSingleIcon && Items.Count == 1 && !Hidden;
+
+    /// <summary>
+    /// The folder has an icon of its own in the tray: it is not hidden, and it is not set to show its single icon
+    /// itself while it holds one icon or none.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasTrayIcon => !Hidden && !(ShowSingleIcon && Items.Count <= 1);
 }
 
 internal sealed class AppConfig
@@ -80,6 +103,13 @@ internal sealed class AppConfig
     /// </summary>
     public int SchemaVersion { get; set; } = CurrentSchema;
     public List<Folder> Folders { get; set; } = new();
+    public string Language { get; set; } = "en";
+    public bool CheckUpdates { get; set; } = true;
+    public DateTime LastReleaseCheckUtc { get; set; }
+    public bool AutoGroupNew { get; set; }
+    public List<string> AutoGroupExcluded { get; set; } = new();
+    // Null means the first scan should record a baseline without moving existing icons.
+    public List<string>? AutoGroupSeen { get; set; }
     public bool OpenOnHover { get; set; } = true;
     /// <summary>Mark grouped icons as hidden (overflow) in Explorer's settings.</summary>
     public bool HideGrouped { get; set; } = true;
@@ -115,6 +145,7 @@ internal sealed class AppConfig
     /// would be hard to see on the pop-up's colour). "none": nothing. Otherwise a colour as "#RRGGBB".
     /// </summary>
     public string IconBackground { get; set; } = "";
+    public int IconBackgroundOpacity { get; set; } = 100;
     /// <summary>Icon size in the folder pop-up, in device-independent pixels: 16, 20, 24 or 32.</summary>
     public int IconSize { get; set; } = 16;
     /// <summary>Icons per row in the pop-up; 0: as many as make it roughly square, six at most.</summary>
@@ -122,12 +153,16 @@ internal sealed class AppConfig
     /// <summary>Show each icon's name under it in the pop-up.</summary>
     public bool ShowNames { get; set; }
     /// <summary>
-    /// What is behind a folder's icon in the tray: "tile" a soft tile in the taskbar's tone (for icons made from
+    /// What is behind a folder's icon in the tray: "tile" a soft blue tile (for icons made from
     /// the icons inside), "plain" nothing, "color" a tile in <see cref="FolderIconColor"/> (also behind a symbol).
     /// </summary>
     public string FolderIconStyle { get; set; } = "tile";
     /// <summary>The tile's colour for the style "color", as "#RRGGBB". Kept when another style is chosen.</summary>
     public string FolderIconColor { get; set; } = "";
+    /// <summary>How much of the taskbar shows through the tile, from 0 (solid) to 100 (invisible).</summary>
+    public int FolderIconTransparency { get; set; }
+    /// <summary>Leave a margin around the app icons or built-in symbol, independent of the tile.</summary>
+    public bool FolderIconPadding { get; set; }
 
     // ---- how it behaves ----
     /// <summary>How long the pointer has to rest on a folder icon before it opens (open on hover).</summary>
@@ -136,6 +171,12 @@ internal sealed class AppConfig
     public bool CloseAfterClick { get; set; } = true;
     /// <summary>Leave every icon whose app is closed out of its folder (for single icons: FolderItem.HideWhenClosed).</summary>
     public bool HideClosedApps { get; set; }
+    /// <summary>
+    /// Show icons in folders and on folder icons as their apps draw them now, rather than as Windows saved them
+    /// the first time it saw them (<see cref="LiveIcons"/>). On unless the user unticks it; it acts only while a
+    /// folder in the tray holds icons (<see cref="WantsLiveIcons"/>).
+    /// </summary>
+    public bool ShowLiveIcons { get; set; } = true;
     /// <summary>Tooltip patterns seen for a registry key; lets us recognise icons whose tooltip changes.</summary>
     public Dictionary<string, List<string>> LearnedNames { get; set; } = new();
     /// <summary>
@@ -209,7 +250,7 @@ internal sealed class AppConfig
                 }
                 // Neither file: the first start. Settings made new here have not shown the card that says what
                 // the app changes in Windows.
-                if (!File.Exists(BackupPath)) return new AppConfig { SeenIntro = false };
+                if (!File.Exists(BackupPath)) return new AppConfig { SeenIntro = false, Language = "system" };
                 Notice("The settings file was missing, and its backup could not be read, so the app starts with no folders." +
                        BackupAside());
                 return new AppConfig().Tidy();
@@ -378,14 +419,23 @@ internal sealed class AppConfig
         if (Themes.IsCustom(FlyoutTheme)) FlyoutTheme = FlyoutColor == "" ? "" : Themes.Custom;
         else if (string.IsNullOrEmpty(FlyoutTheme) || Themes.Find(FlyoutTheme) == null) FlyoutTheme = "";
         if (IconBackground != "none" && !Themes.IsColor(IconBackground)) IconBackground = "";
+        IconBackgroundOpacity = Math.Clamp(IconBackgroundOpacity, 0, 100);
+        AutoGroupExcluded ??= new();
+        if (!Ui.Languages.Any(l => l.Code == Language)) Language = "en";
+        if (LastReleaseCheckUtc > DateTime.UtcNow) LastReleaseCheckUtc = default;
+        if (!AutoGroupNew) AutoGroupSeen = null;
         IconSize = new[] { 16, 20, 24, 32 }.OrderBy(s => Math.Abs(s - IconSize)).First();
         Columns = Math.Clamp(Columns, 0, 8);
         if (!Themes.IsColor(FolderIconColor)) FolderIconColor = "";
+        FolderIconTransparency = Math.Clamp(FolderIconTransparency, 0, 100);
         if (FolderIconStyle == "color" ? FolderIconColor == "" : FolderIconStyle != "plain") FolderIconStyle = "tile";
         HoverDelayMs = Math.Clamp(HoverDelayMs, 0, 2000);
         Folders ??= new();
+        foreach (var folder in Folders.OfType<Folder>())
+            if (!Themes.IsColor(folder.SymbolColor)) folder.SymbolColor = "";
         foreach (var item in Folders.SelectMany(f => f?.Items ?? new()).OfType<FolderItem>())
             item.Name = FolderItem.CleanName(item.Name);
+        SettleSingleIcons();
         LearnedNames ??= new();
         HiddenKeys ??= new();
         ClickLayouts ??= new();
@@ -477,6 +527,42 @@ internal sealed class AppConfig
 
     [System.Text.Json.Serialization.JsonIgnore]
     public IEnumerable<FolderItem> AllItems => Folders.SelectMany(f => f.Items);
+
+    /// <summary>
+    /// The icons that are kept out of the tray while "Hide grouped icons" is on: those of every folder but the
+    /// ones that show their single icon itself (<see cref="Folder.ShowsItsIcon"/>).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IEnumerable<FolderItem> GroupedItems => Folders.Where(f => !f.ShowsItsIcon).SelectMany(f => f.Items);
+
+    /// <summary>The folders that get an icon of their own in the tray (<see cref="Folder.HasTrayIcon"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<Folder> FoldersInTray => Folders.Where(f => f.HasTrayIcon).ToList();
+
+    /// <summary>
+    /// Live icons (<see cref="ShowLiveIcons"/>) are wanted now: only while a folder in the tray holds icons, since
+    /// only its pop-up and its icon show them. Before anything is grouped nothing stands in front of the taskbar.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool WantsLiveIcons => ShowLiveIcons && Folders.Any(f => f.HasTrayIcon && f.Items.Count > 0);
+
+    /// <summary>
+    /// The app has something to do in the tray: a folder icon to show, or a hidden folder whose icons it keeps out
+    /// of the tray. Without, it is as if there were no folder (see App.OpensWindow and App.ExitsWhenWindowCloses).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasTrayWork => AutoGroupNew || Folders.Any(f => f.HasTrayIcon || f.Hidden);
+
+    /// <summary>
+    /// A folder that holds two or more icons is an ordinary folder from then on: the setting to show its single
+    /// icon itself ends when a second icon joins, so it does not come back by itself if one leaves again.
+    /// </summary>
+    public void SettleSingleIcons()
+    {
+        // a file edited by hand can hold a null folder or a null list of icons: Tidy lets those through
+        foreach (var f in Folders)
+            if (f?.Items is { Count: > 1 }) f.ShowSingleIcon = false;
+    }
 
     /// <summary>Remember a tooltip pattern for a key. Returns true when something new was learned.</summary>
     public bool Learn(string regKey, string pattern)

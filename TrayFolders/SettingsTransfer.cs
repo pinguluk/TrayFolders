@@ -24,6 +24,7 @@ internal static class SettingsTransfer
     {
         nameof(AppConfig.HiddenKeys), nameof(AppConfig.NextUid), nameof(AppConfig.LearnedNames),
         nameof(AppConfig.ClickLayouts), nameof(AppConfig.CleanExit), nameof(AppConfig.SeenIntro),
+        nameof(AppConfig.AutoGroupSeen), nameof(AppConfig.LastReleaseCheckUtc),
     };
 
     /// <summary>A file larger than this holds no settings: one with a hundred full folders is far smaller.</summary>
@@ -178,6 +179,8 @@ internal static class SettingsTransfer
     internal static void KeepThisPc(AppConfig got, AppConfig current)
     {
         got.HiddenKeys = new List<string>(current.HiddenKeys);
+        got.AutoGroupSeen = got.AutoGroupNew ? current.AutoGroupSeen?.ToList() : null;
+        got.LastReleaseCheckUtc = current.LastReleaseCheckUtc;
         got.LearnedNames = current.LearnedNames;
         got.ClickLayouts = current.ClickLayouts;
         got.CleanExit = current.CleanExit;

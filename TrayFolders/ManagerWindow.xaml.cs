@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
@@ -11,6 +12,8 @@ namespace TrayFolders;
 internal sealed class IconRow
 {
     public required TrayRegEntry Entry { get; init; }
+    public bool Excluded { get; init; }
+    public string SkipName => Ui.Text("Skip") + " " + Title;
     public string Title => Entry.Title;
     public string Sub { get; init; } = "";
     public ImageSource? Picture { get; init; }
@@ -61,17 +64,35 @@ internal sealed class FolderCard
     public ImageSource? Preview { get; init; }
     public string IconTip { get; init; } = "";
     public Visibility EmptyVisibility => Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>What an empty folder's card says. One set to show its single icon itself has no icon in the tray yet.</summary>
+    public string EmptyText => Folder.ShowSingleIcon && !Hidden
+        ? "Empty, so it has no icon in the tray. Add icons from the list on the left."
+        : "Empty. Add icons from the list on the left.";
     // hidden: the folder has no icon in the tray
     public bool Hidden => Folder.Hidden;
     public string EyeGlyph => Hidden ? "\uED1A" : "\uE7B3";
     public Brush EyeBrush => Themes.Brush(Hidden ? "AccentText" : "InkSoft");
     public string EyeTip => Hidden ? "Hidden: this folder has no icon in the tray. Click to show it again."
+                          : Folder.ShowsItsIcon ? "No icon of its own in the tray: this folder shows its single icon itself (the box below).\nClick to hide the folder: the icons in it stay out of the tray too."
+                          : !Folder.HasTrayIcon ? "Empty, so it has no icon in the tray: an icon put in it shows itself until a second one joins.\nClick to hide this folder."
                                    : "Shown in the tray. Click to hide this folder: no icon for it in the tray,\nand the icons in it stay out of the tray too.";
     /// <summary>What a screen reader calls the eye: what a press does.</summary>
     public string EyeName => Hidden ? $"Show {Name} in the tray again" : $"Hide {Name} from the tray";
-    public double IconOpacity => Hidden ? 0.4 : 1;
+    // faded while the folder has no icon of its own in the tray: hidden, or showing its one icon itself
+    public double IconOpacity => Folder.HasTrayIcon ? 1 : 0.4;
     public string HiddenNote { get; init; } = "";
     public Visibility HiddenVisibility => Hidden ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>
+    /// The box "Show the icon itself": only on a folder that holds a single icon and is not hidden. Ticked, that
+    /// icon is in the tray as it is and the folder has no icon of its own.
+    /// </summary>
+    public bool ShowsSingle => Folder.ShowSingleIcon;
+    public Visibility SingleVisibility => Folder.Items.Count == 1 && !Hidden ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>What a screen reader calls the box: which icon and which folder.</summary>
+    public string SingleName => $"Show {Folder.Items.FirstOrDefault()?.ShownName ?? "the icon"} itself in the tray, not the folder {Name}";
+    public string SingleTip => ShowsSingle
+        ? "Ticked: this one icon is in the tray as it is, and the folder has no icon of its own.\nOnce a second icon joins, it is an ordinary folder from then on.\nUntick to show the folder now."
+        : "Unticked: the folder is shown in the tray with this one icon in it.\nTick to have the icon itself in the tray until a second one joins.";
     /// <summary>Under the folder's icons, when one of them is security software: it is named, and that it stays in the tray.</summary>
     public string SecurityNote { get; init; } = "";
     public Visibility SecurityVisibility => SecurityNote.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -129,7 +150,9 @@ internal partial class ManagerWindow : Window
     private const string DragFormat = "TrayFolders.IconRows";
     private const string FolderFormat = "TrayFolders.Folder", ChipFormat = "TrayFolders.Chip";
     private List<TrayRegEntry> _entries = new();
-    private List<string> _behindArrow = new();   // icons behind Windows' ^ arrow that are in no folder
+    private List<string> _behindArrow = new();   // icons behind Windows' ^ arrow with no folder icon to reach them by
+    private string? _folderNote;                 // the "no folder icon in the tray" note as last worked out (see Changed)
+    private string? _folderNotePutAway;          // that note, put away with OK: not said again while it holds
     private string _rowsSignature = "";
     private string _cardsSignature = "";  // everything the folder cards on screen show (see CardsSignature)
     private bool _cardsForce = true;      // a change made in this window: draw the cards anew at the next reload
@@ -155,18 +178,28 @@ internal partial class ManagerWindow : Window
 
     public ManagerWindow()
     {
+        Ui.Apply(App.Config.Language);
         InitializeComponent();
         ShowSelection();
         SyncOptions();
         ShowIntro();
         VersionText.Text = $"Tray Folders {AppInfo.Version}";
         ShowOnline();
+        if (App.Instance.AvailableRelease is string release) ShowUpdate(release);
+        SourceInitialized += (_, _) => ShowDetails();
+        DpiChanged += (_, _) => ShowDetails();
+        ShowDetails();
         ShowCategories();
         _loading = false;
-        PreviewNote.Text = PreviewHint;
+        PreviewNote.Text = Ui.Text(PreviewHint);
         SizeChanged += (_, _) => FitPreview();
         SourceInitialized += (_, _) => ApplyTitleBar();
-        Loaded += (_, _) => Reload();
+        Loaded += (_, _) =>
+        {
+            RecheckTray();
+            if (!App.Config.SeenIntro) StartTour();
+        };
+        Closed += (_, _) => _recheck?.Stop();
         Activated += (_, _) =>
         {
             ShowChevron();   // it can be changed in Windows' settings too
@@ -184,7 +217,7 @@ internal partial class ManagerWindow : Window
     /// <summary>Said on a folder's card, and in the tooltip of the icon it is about (see <see cref="Categorizer.IsSecuritySoftware(FolderItem)"/>).</summary>
     internal const string SecurityStays = "Security software always stays in the tray.";
 
-    private static Folder? FolderFor(IEnumerable<TrayRegEntry> group, AppConfig cfg)
+    internal static Folder? FolderFor(IEnumerable<TrayRegEntry> group, AppConfig cfg)
     {
         foreach (var e in group)
             foreach (var f in cfg.Folders)
@@ -238,7 +271,12 @@ internal partial class ManagerWindow : Window
             });
         }
         catch { return; }
-        if (ver != _version) return;
+        if (ver != _version || !ReferenceEquals(cfg, App.Config)) return;
+        if (TrayRegistry.Relink(cfg, entries))
+        {
+            SaveAndShow();
+            return;
+        }
         bool first = _entries.Count == 0 && entries.Count > 0;
         _entries = entries;
         if (first) ShowPreview(fade: false);   // the preview's pictures come from these records
@@ -256,8 +294,9 @@ internal partial class ManagerWindow : Window
             bool isRunning = running.Contains(rep.ExePath);
             bool hasIcon = g.Any(e => placed.Contains(e.Key));
             Folder? folder = FolderFor(g, cfg);
-            // behind Windows' ^ arrow and in no folder: out of reach while that arrow is switched off
-            if (hasIcon && folder == null && g.Where(e => placed.Contains(e.Key)).All(e => e.IsPromoted != true))
+            // behind Windows' ^ arrow and in no folder, or in one that shows its single icon itself (no folder icon
+            // to reach it by): out of reach while that arrow is switched off
+            if (hasIcon && (folder == null || folder.ShowsItsIcon) && g.Where(e => placed.Contains(e.Key)).All(e => e.IsPromoted != true))
                 behind.Add(Matcher.FirstLine(rep.Title));
             if (!isRunning && !showAll && folder == null) continue;
             if (filter.Length > 0 &&
@@ -266,11 +305,12 @@ internal partial class ManagerWindow : Window
             rows.Add((new IconRow
             {
                 Entry = rep,
-                Sub = rep.ExeName + (hasIcon ? "" : isRunning ? "  ·  running, no icon found" : "  ·  not running"),
+                Excluded = AutoGrouping.Excluded(cfg, rep),
+                Sub = rep.ExeName + (hasIcon ? "" : "  ·  " + Ui.Text(isRunning ? "running, no icon found" : "not running")),
                 Picture = Gfx.Picture(rep),
                 Badge = folder?.Name ?? "",
                 IconOpacity = hasIcon ? 1 : isRunning ? 0.75 : 0.55,
-                Group = hasIcon ? TrayNow : NotInTray,
+                Group = Ui.Text(hasIcon ? TrayNow : NotInTray),
             }, (hasIcon ? 0 : 4) + (folder != null ? 2 : 0) + (isRunning ? 0 : 1)));
         }
         _behindArrow = behind.Distinct(StringComparer.CurrentCultureIgnoreCase).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -279,7 +319,7 @@ internal partial class ManagerWindow : Window
                          .Select(r => r.row).ToList();
 
         // only swap the list when something changed, so selection and scroll position survive
-        string signature = string.Join("|", sorted.Select(r => $"{r.Entry.Key}:{r.Badge}:{r.IconOpacity}:{r.Group}"));
+        string signature = string.Join("|", sorted.Select(r => $"{r.Entry.Key}:{r.Badge}:{r.IconOpacity}:{r.Group}:{r.Excluded}"));
         if (signature != _rowsSignature)
         {
             var selected = IconList.SelectedItems.Cast<IconRow>().Select(r => r.Entry.Key).ToHashSet();
@@ -360,24 +400,27 @@ internal partial class ManagerWindow : Window
     /// <summary>
     /// Everything the folder cards show, in one string: the settings that shape a folder's icon and notes, the
     /// theme's colours a card takes when it is made, and per folder and per icon what is written or drawn.
-    /// An icon's picture counts by the size of the snapshots Windows keeps of it, so a new picture counts too.
+    /// An icon's picture counts by the size of the snapshots Windows keeps of it, so a new picture counts too, and
+    /// so does a new picture its app gave it (live icons).
     /// </summary>
     private static string CardsSignature(List<FolderCard> cards, List<TrayRegEntry> entries, int size, bool light, bool arrowOff)
     {
         var cfg = App.Config;
         var s = new System.Text.StringBuilder();
-        s.Append($"{size}|{light}|{arrowOff}|{cfg.HideGrouped}|{cfg.HideClosedApps}|{cfg.FolderIconStyle}|{cfg.FolderIconColor}");
+        s.Append($"{size}|{light}|{arrowOff}|{cfg.HideGrouped}|{cfg.HideClosedApps}");
+        s.Append($"|{cfg.FolderIconStyle}|{cfg.FolderIconColor}|{cfg.FolderIconTransparency}|{cfg.FolderIconPadding}");
         foreach (string key in new[] { "Accent", "AccentSoft", "AccentText", "PanelBg", "Edge", "InkSoft" })
             s.Append('|').Append(Themes.Brush(key));
         foreach (var card in cards)
         {
             var f = card.Folder;
-            s.Append($"\n{f.Id}|{f.Name}|{f.Hidden}|{f.Icon}|{card.Marked}|{card.IconTip}|{card.HiddenNote}|{card.SecurityNote}");
+            s.Append($"\n{f.Id}|{f.Name}|{f.Hidden}|{f.ShowSingleIcon}|{f.Icon}|{f.SymbolColor}|{card.Marked}|{card.IconTip}|{card.HiddenNote}|{card.SecurityNote}");
             foreach (var chip in card.Items)
             {
                 var i = chip.Item;
                 s.Append($"\n  {i.RegKey}|{i.ExePath}|{i.Title}|{i.Name}|{chip.IconOpacity}|{chip.Hides}|{chip.EyeEnabled}|{chip.Tip}|")
-                 .Append(TrayRegistry.Siblings(entries, i).Sum(e => e.IconPng?.Length ?? 0));
+                 .Append(TrayRegistry.Siblings(entries, i).Sum(e => e.IconPng?.Length ?? 0)).Append('|')
+                 .Append(Gfx.LiveFor(i, entries) is { } live ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(live) : 0);
             }
         }
         return s.ToString();
@@ -470,6 +513,7 @@ internal partial class ManagerWindow : Window
         var cfg = App.Config;
         if (cfg.Folders.Count == 0)
         {
+            App.Instance.TrayRetried = false;
             Banner.Visibility = Visibility.Collapsed;
             return;
         }
@@ -484,27 +528,38 @@ internal partial class ManagerWindow : Window
 
         int foldersHidden = FoldersBehindArrow(cfg.Folders, visibleNames);
         // icons that show because Windows refused to hide them are the other strip's to explain: no restart helps.
-        // Security software shows on purpose: the folder's card says so.
+        // Security software shows on purpose: the folder's card says so. So does the one icon of a folder that
+        // shows it itself.
         int itemsShowing = cfg.HideGrouped && App.TrayProblem == null
-            ? cfg.AllItems.Count(i => !Categorizer.IsSecuritySoftware(i) && TrayRegistry.Siblings(entries, i).Any(e => visibleKeys.Contains(e.Key)))
+            ? cfg.GroupedItems.Count(i => !Categorizer.IsSecuritySoftware(i) && TrayRegistry.Siblings(entries, i).Any(e => visibleKeys.Contains(e.Key)))
             : 0;
         // Explorer often applies a change by itself within a few seconds: only speak up once it clearly has not
         bool settling = Environment.TickCount64 - _lastChange < SettleMs;
         if ((foldersHidden == 0 && itemsShowing == 0) || settling)
         {
+            if (!settling) App.Instance.TrayRetried = false;
             Banner.Visibility = Visibility.Collapsed;
             return;
         }
-        BannerText.Text = BannerMessage(foldersHidden, itemsShowing, TrayChevron.IsHidden);
+        ShowTrayWarning(foldersHidden, itemsShowing, TrayChevron.IsHidden);
+    }
+
+    private void ShowTrayWarning(int foldersHidden, int itemsShowing, bool arrowOff)
+    {
+        bool retried = App.Instance.TrayRetried;
+        RestartButton.Content = Ui.Text(retried ? "Restart Explorer…" : "Restart Tray Folders");
+        BannerText.Text = retried ? BannerMessage(foldersHidden, itemsShowing, arrowOff)
+            : Ui.Text("Windows has not applied the tray changes. Restart Tray Folders to try again. This window will reopen.");
         Banner.Visibility = Visibility.Visible;
     }
 
     /// <summary>
     /// The folders whose icon should be in the tray and is not among the names the tray shows. A folder the user
-    /// hid has no icon on purpose. The tray shows a name cut where the folder icon's tooltip is cut.
+    /// hid has no icon on purpose, nor has one that shows its single icon itself. The tray shows a name cut where
+    /// the folder icon's tooltip is cut.
     /// </summary>
     internal static int FoldersBehindArrow(IEnumerable<Folder> folders, ICollection<string> visibleNames) =>
-        folders.Count(f => !f.Hidden && !visibleNames.Contains(f.Name.Length <= TrayHost.TipMax ? f.Name : f.Name[..TrayHost.TipMax]));
+        folders.Count(f => f.HasTrayIcon && !visibleNames.Contains(f.Name.Length <= TrayHost.TipMax ? f.Name : f.Name[..TrayHost.TipMax]));
 
     /// <summary>
     /// What the yellow banner says. Dragging the icons is the gentle way and comes first; restarting Explorer
@@ -532,6 +587,19 @@ internal partial class ManagerWindow : Window
     {
         _cardsForce = true;
         SaveAndShow();
+        // whatever took the last folder icon out of the tray (hiding, the box, a removed, moved or deleted icon or
+        // folder, Auto-group), the window says what that means, and takes it back once a folder icon is there
+        // again. Another message on the line, such as an error just said, is not covered over. Put away with OK, it
+        // is not said again while it holds, and the same note is not said (nor read out) again at each change.
+        string? note = NoFolderIconNote();
+        bool lineIsNote = _folderNote != null && StatusLine.Text == _folderNote;
+        if (note != null && note != _folderNotePutAway && (StatusLine.Text.Length == 0 || lineIsNote))
+        {
+            if (StatusLine.Text != note) Say(note);
+        }
+        else if (note == null && lineIsNote) Say(null);
+        if (note != _folderNotePutAway) _folderNotePutAway = null;   // another note, or none: it may be said again later
+        _folderNote = note;
     }
 
     /// <summary>
@@ -541,6 +609,11 @@ internal partial class ManagerWindow : Window
     private void SaveAndShow()
     {
         App.Instance.ConfigChanged();
+        RecheckTray();
+    }
+
+    internal void RecheckTray()
+    {
         _lastChange = Environment.TickCount64;
         Reload();
         // look again while Explorer settles, and once more after, so the banner reflects what really happened
@@ -556,7 +629,7 @@ internal partial class ManagerWindow : Window
     }
 
     /// <summary>
-    /// The strip under both pages that says what Windows refused: changes to the tray icons, the switch of its
+    /// The strip above both pages that says what Windows refused: changes to the tray icons, the switch of its
     /// ^ arrow, or saving the settings. Each of the three is forgotten where it is kept as soon as a later try
     /// works, so the strip goes away by itself.
     /// </summary>
@@ -596,6 +669,7 @@ internal partial class ManagerWindow : Window
 
     private void NoticeOk_Click(object sender, RoutedEventArgs e)
     {
+        KeepKeyboard(NoticeOk);
         AppConfig.LoadNotice = null;
         App.StartNotice = null;
         ShowNotice();
@@ -603,12 +677,25 @@ internal partial class ManagerWindow : Window
 
     /// <summary>
     /// The card at the top of the Folders page that says what the app changes in Windows and how to undo it.
-    /// It is there from the first start (settings made new) until "Got it" puts it away.
+    /// Also available from Help and feedback after the first-run tour.
     /// </summary>
-    private void ShowIntro() => IntroCard.Visibility = App.Config.SeenIntro ? Visibility.Collapsed : Visibility.Visible;
+    private bool _showChanges;
+
+    private void WindowsChanges_Click(object sender, RoutedEventArgs e)
+    {
+        _showChanges = true;
+        FoldersTab.IsChecked = true;
+        ShowIntro();
+        IntroOk.Focus();
+    }
+
+    private void ShowIntro() => IntroCard.Visibility = (!_showChanges && App.Config.SeenIntro) || Tour.Visibility == Visibility.Visible
+        ? Visibility.Collapsed : Visibility.Visible;
 
     private void IntroOk_Click(object sender, RoutedEventArgs e)
     {
+        KeepKeyboard(IntroOk);
+        _showChanges = false;
         App.Config.SeenIntro = true;
         App.Config.Save();
         ShowIntro();
@@ -621,10 +708,32 @@ internal partial class ManagerWindow : Window
         where.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    /// <summary>
+    /// Says in the line above both pages what came of what was just done, or why it did nothing; null takes it
+    /// away. A screen reader reads it out (the line is a live region).
+    /// </summary>
     private void Say(string? text)
     {
         StatusLine.Text = text ?? "";
-        StatusLine.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        StatusBar.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        if (!string.IsNullOrEmpty(text) && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            UIElementAutomationPeer.CreatePeerForElement(StatusLine)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private void StatusOk_Click(object sender, RoutedEventArgs e)
+    {
+        if (_folderNote != null && StatusLine.Text == _folderNote) _folderNotePutAway = _folderNote;
+        KeepKeyboard(StatusOk);
+        Say(null);
+    }
+
+    /// <summary>
+    /// Before the part a button is on goes away (OK on a message, "Got it" on the intro), the keyboard moves on to
+    /// the next control, rather than to the window, where it would lose its place.
+    /// </summary>
+    private static void KeepKeyboard(Button gone)
+    {
+        if (gone.IsKeyboardFocused) gone.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
     }
 
     private void AddToFolder(Folder folder, IReadOnlyList<IconRow> rows)
@@ -668,56 +777,123 @@ internal partial class ManagerWindow : Window
     /// <summary>Sort the ungrouped icons that are visible in the tray into folders by kind of app, after a preview.</summary>
     private async void AutoGroup_Click(object sender, RoutedEventArgs e)
     {
+        bool keyboard = AutoGroupButton.IsKeyboardFocused;   // the button is switched off meanwhile, which takes the keyboard off it
         AutoGroupButton.IsEnabled = false;
         try
         {
             var cfg = App.Config;
-            string self = Environment.ProcessPath ?? "";
             List<TrayRegEntry> visible;
             try { visible = await Task.Run(() => TrayAutomation.EntriesVisibleInTray(cfg)); }
-            catch
+            catch { visible = new(); }
+            if (visible.Count == 0)
             {
-                Say("Couldn't read the tray. Try again in a moment.");
+                // Auto-group answers in a dialog, as with its preview: the answer to the button, where it is seen.
+                // No icon at all is not "all grouped": every icon is behind the arrow (where Windows 11 puts new
+                // ones), or the tray could not be read (Explorer starting, or not answering)
+                MessageBox.Show(this, "Auto-group found no icons in the tray itself, so it did nothing. It sorts the icons " +
+                                      "shown in the tray, not those behind Windows' ^ arrow: drag the ones you want sorted out " +
+                                      "of the ^ area first. If there are icons in the tray, Windows did not answer: try again " +
+                                      "in a moment.",
+                                "Tray Folders – Auto-group", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            var loose = visible.Where(en => !Same(en.ExePath, self) && FolderFor(new[] { en }, cfg) == null)
-                               .GroupBy(en => en.ExePath.ToLowerInvariant() + "\n" + en.Title.ToLowerInvariant())
-                               .Select(g => g.First()).ToList();
+            if (cfg != App.Config) return;
+            var loose = AutoGrouping.Candidates(cfg, visible);
             var plan = Categorizer.Plan(loose, cfg.Folders);
             if (plan.Folders.Count == 0)
             {
-                Say(loose.Count == 0
-                    ? "Auto-group found no ungrouped icons in the tray."
-                    : "Auto-group found nothing to combine: no two ungrouped icons are the same kind of app.");
+                MessageBox.Show(this, loose.Count == 0
+                        ? "All visible icons are already grouped or excluded. Untick Skip to include an icon."
+                        : "Auto-group left every ungrouped icon where it is: security software, Windows' own icons and " +
+                          "those on the leave-alone list stay in the tray.",
+                    "Tray Folders – Auto-group", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-
-            int count = plan.Folders.Sum(p => p.Icons.Count);
-            var text = new System.Text.StringBuilder();
-            text.AppendLine($"Auto-group would put {count} icons into {plan.Folders.Count} folder{(plan.Folders.Count == 1 ? "" : "s")}:");
-            text.AppendLine();
-            foreach (var p in plan.Folders)
-                text.AppendLine($"{p.Folder}{(p.Target != null ? " (your existing folder)" : "")}:  {string.Join(", ", p.Icons.Select(i => i.Title))}");
-            if (plan.Left.Count > 0)
-            {
-                text.AppendLine();
-                text.AppendLine($"Left in the tray:  {string.Join(", ", plan.Left.Select(i => i.Title))}");
-            }
-            text.AppendLine();
-            text.Append("Go ahead? You can rename the folders, move icons between them or delete them afterwards.");
-            if (MessageBox.Show(this, text.ToString(), "Tray Folders – Auto-group",
+            if (MessageBox.Show(this, PlanPreview(plan), "Tray Folders – Auto-group",
                     MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
 
-            foreach (var p in plan.Folders)
-            {
-                var folder = p.Target != null && cfg.Folders.Contains(p.Target) ? p.Target : cfg.AddFolder(p.Folder);
-                foreach (var en in p.Icons)
-                    folder.Items.Add(new FolderItem { RegKey = en.Key, ExePath = en.ExePath, Title = en.Title });
-            }
+            // A background scan may have grouped one of these while the confirmation was open.
+            if (cfg != App.Config) return;
+            foreach (var group in plan.Folders)
+                group.Icons.RemoveAll(icon => AutoGrouping.Excluded(cfg, icon) || FolderFor(new[] { icon }, cfg) != null);
+            plan.Folders.RemoveAll(group => group.Icons.Count == 0);
+            ApplyPlan(plan, cfg);
             Say(null);
             Changed();
         }
-        finally { AutoGroupButton.IsEnabled = true; }
+        finally
+        {
+            AutoGroupButton.IsEnabled = true;
+            if (keyboard) AutoGroupButton.Focus();
+        }
+    }
+
+    /// <summary>What Auto-group asks before it changes anything: each folder and what goes in it, and what stays.</summary>
+    internal static string PlanPreview(GroupPlan plan)
+    {
+        int count = plan.Folders.Sum(p => p.Icons.Count);
+        var text = new System.Text.StringBuilder();
+        text.AppendLine($"Auto-group would put {count} icon{(count == 1 ? "" : "s")} into {plan.Folders.Count} " +
+                        $"folder{(plan.Folders.Count == 1 ? "" : "s")}:");
+        text.AppendLine();
+        foreach (var p in plan.Folders)
+        {
+            string what = p.Target != null ? " (your existing folder)" : p.Icons.Count == 1 ? " (new, one icon)" : "";
+            text.AppendLine($"{p.Folder}{what}:  {string.Join(", ", p.Icons.Select(i => i.Title))}");
+        }
+        if (plan.Folders.Any(p => p.Target == null && p.Icons.Count == 1))
+        {
+            text.AppendLine();
+            text.AppendLine("A new folder with one icon shows that icon itself in the tray, as it is now, until a second " +
+                            "icon joins it. To see it as a folder anyway, untick “Show the icon itself” on its card.");
+        }
+        if (plan.Left.Count > 0)
+        {
+            text.AppendLine();
+            text.AppendLine($"Left in the tray:  {string.Join(", ", plan.Left.Select(i => i.Title))}");
+        }
+        text.AppendLine();
+        text.Append("Go ahead? You can rename the folders, move icons between them or delete them afterwards.");
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// Carry out what Auto-group proposed: the icons go into the user's folders, or into new ones. A new folder
+    /// made for a single icon shows that icon itself in the tray (<see cref="Folder.ShowSingleIcon"/>).
+    /// </summary>
+    internal static void ApplyPlan(GroupPlan plan, AppConfig cfg)
+    {
+        foreach (var p in plan.Folders)
+        {
+            var folder = p.Target != null && cfg.Folders.Contains(p.Target) ? p.Target : null;
+            if (folder == null)
+            {
+                folder = cfg.AddFolder(p.Folder);
+                folder.ShowSingleIcon = p.Icons.Count == 1;
+            }
+            foreach (var en in p.Icons)
+                folder.Items.Add(new FolderItem { RegKey = en.Key, ExePath = en.ExePath, Title = en.Title });
+        }
+    }
+
+    /// <summary>
+    /// Said when there are folders and none has an icon of its own in the tray any more. With a hidden folder the
+    /// app keeps running, and with no icon of it to click, the way back to this window is to start it again.
+    /// With only folders that show their single icon itself, it has nothing to do in the tray, and closing the
+    /// window closes it (<see cref="App.ExitsWhenWindowCloses"/>). Null while a folder has an icon in the tray.
+    /// </summary>
+    internal static string? NoFolderIconNote()
+    {
+        var cfg = App.Config;
+        if (cfg.AutoGroupNew && !cfg.Folders.Any(f => f.HasTrayIcon))
+            return Ui.Text("Tray Folders will keep checking for new icons. Start it again to reopen this window.");
+        if (cfg.Folders.Count == 0 || cfg.Folders.Any(f => f.HasTrayIcon)) return null;
+        const string keepsRunning = " It keeps running: start Tray Folders again to get back to this window, or press “Exit Tray Folders” above to stop it.";
+        if (cfg.Folders.All(f => f.Hidden)) return "Every folder is hidden now, so nothing of Tray Folders is in the tray." + keepsRunning;
+        if (cfg.HasTrayWork) return "No folder has an icon of its own in the tray now, so nothing of Tray Folders is in the tray." + keepsRunning;
+        string each = cfg.Folders.Any(f => f.Items.Count == 0) ? "each shows its single icon itself or is empty" : "each shows its single icon itself";
+        return $"No folder has an icon of its own in the tray now: {each}. Tray Folders has nothing to do in the tray, " +
+               "so closing this window closes it too.";
     }
 
     private void AddSelected_Click(object sender, RoutedEventArgs e)
@@ -732,7 +908,8 @@ internal partial class ManagerWindow : Window
     private void ShowSelection()
     {
         int n = IconList.SelectedItems.Count;
-        Resources["AddSelText"] = n == 0 ? "Add selected icons" : n == 1 ? "Add the selected icon" : $"Add the {n} selected icons";
+        Resources["AddSelText"] = n == 0 ? Ui.Text("Add selected icons") : n == 1 ? Ui.Text("Add the selected icon")
+            : string.Format(Ui.Text("Add the {0} selected icons"), n);
         Resources["AddSelOn"] = n > 0;
     }
 
@@ -741,10 +918,22 @@ internal partial class ManagerWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not FolderCard card) return;
         card.Folder.Hidden = !card.Folder.Hidden;
-        Say(card.Folder.Hidden && App.Config.Folders.All(f => f.Hidden)
-            ? "Every folder is hidden now, so nothing of Tray Folders is in the tray. It keeps running: start Tray Folders again " +
-              "to get back to this window, or press “Exit Tray Folders” above to stop it."
-            : null);
+        Say(null);   // Changed() says it if no folder icon is left in the tray
+        Changed();
+    }
+
+    /// <summary>
+    /// The box on a folder that holds a single icon: show that icon itself in the tray, or the folder. It goes by
+    /// the box being ticked or not, which a click, the space bar and a screen reader's "toggle" all change
+    /// (the last raises no Click). A card drawn with the box already ticked changes nothing.
+    /// </summary>
+    private void SingleIcon_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.CheckBox { DataContext: FolderCard card } box) return;
+        bool want = box.IsChecked == true;
+        if (card.Folder.ShowSingleIcon == want || !App.Config.Folders.Contains(card.Folder)) return;
+        card.Folder.ShowSingleIcon = want;
+        Say(null);
         Changed();
     }
 
@@ -760,6 +949,7 @@ internal partial class ManagerWindow : Window
                                   " back to where Windows had " + (card.Items.Count == 1 ? "it" : "them") + " before.",
                 "Tray Folders", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         App.Config.Folders.Remove(card.Folder);
+        Say(null);
         Changed();
     }
 
@@ -767,6 +957,7 @@ internal partial class ManagerWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not Chip chip) return;
         chip.Folder.Items.Remove(chip.Item);
+        Say(null);
         Changed();
     }
 
@@ -925,19 +1116,19 @@ internal partial class ManagerWindow : Window
     {
         if (sender is not FrameworkElement { DataContext: FolderCard card } button) return;
         _iconFolder = card.Folder;
+        ShowSymbolColour(card.Folder);
         string spec = card.Folder.Icon ?? "";
         var symbol = FolderIcons.BuiltIn(spec);
         bool file = FolderIcons.IsFile(spec);
 
         IconAutoButton.Background = symbol == null && !file ? ChosenFill : Brushes.Transparent;
         IconAutoPreview.Source = Preview(Gfx.RenderFolderIcon(card.Items.Select(c => c.Picture).ToList(), PreviewPixels(),
-                                                               Gfx.TaskbarIsLight(), App.Config.FolderIconStyle != "plain",
-                                                               Gfx.FolderTile(App.Config)));
+                                                               Gfx.TaskbarIsLight(), App.Config));
         IconChoices.ItemsSource = FolderIcons.List
             .Select(i => new IconChoice { Icon = i, Fill = ReferenceEquals(i, symbol) ? ChosenFill : Brushes.Transparent }).ToList();
         IconFileButton.Background = file ? ChosenFill : Brushes.Transparent;
         // the name first: the line is cut short at its end
-        IconFileText.Text = !file ? "A picture, an icon (.ico) or a program"
+        IconFileText.Text = !file ? Ui.Text("A picture, an icon (.ico) or a program")
                           : $"{Path.GetFileName(spec)}{(File.Exists(spec) ? "" : " (not found)")}  ·  {Path.GetDirectoryName(spec)}";
         IconFileButton.ToolTip = file ? spec : null;
         OpenNear(IconPopup, button, IconAutoButton);
@@ -1025,7 +1216,8 @@ internal partial class ManagerWindow : Window
     private void IconList_MouseDown(object sender, MouseButtonEventArgs e)
     {
         _dragStart = e.GetPosition(IconList);
-        _dragArmed = FindParent<ListBoxItem>(e.OriginalSource as DependencyObject) != null;
+        _dragArmed = FindParent<CheckBox>(e.OriginalSource as DependencyObject) == null &&
+                     FindParent<ListBoxItem>(e.OriginalSource as DependencyObject) != null;
     }
 
     private void IconList_MouseMove(object sender, MouseEventArgs e)
@@ -1309,6 +1501,10 @@ internal partial class ManagerWindow : Window
             NamesBox.IsChecked = cfg.ShowNames;
             CloseBox.IsChecked = cfg.CloseAfterClick;
             HideClosedBox.IsChecked = cfg.HideClosedApps;
+            LiveBox.IsChecked = cfg.ShowLiveIcons;
+            AutoGroupNewBox.IsChecked = cfg.AutoGroupNew;
+            AutoUpdateBox.IsChecked = cfg.CheckUpdates;
+            ShowLanguage();
             try { AutostartBox.IsChecked = Autostart.IsEnabled; } catch { }
             Pick(IconSizeSeg, cfg.IconSize.ToString());
             Pick(ColumnsSeg, cfg.Columns.ToString());
@@ -1351,7 +1547,7 @@ internal partial class ManagerWindow : Window
     private const string PickColor = "pick";
     private const string PickGlyph = "\uE790";
     /// <summary>What a screen reader says of the theme card or the colour that is in use.</summary>
-    private const string InUse = "in use";
+    private static string InUse => Ui.Text("in use");
 
     private static Brush Opaque(Color c) => Frozen(Color.FromRgb(c.R, c.G, c.B));
 
@@ -1365,7 +1561,7 @@ internal partial class ManagerWindow : Window
         ThemeChoice Card(string key, string name, string tip, Theme? look) => new()
         {
             Key = key,
-            Name = name,
+            Name = Ui.Text(name),
             Tip = tip,
             Window = look != null ? Frozen(Themes.Parse(look.Window)) : Rainbow,
             Panel = look != null ? Frozen(Themes.Parse(look.Panel)) : Brushes.Transparent,
@@ -1422,12 +1618,10 @@ internal partial class ManagerWindow : Window
         ThemeChoice Fly(string key, string name, string tip, Color? colour)
         {
             bool light = colour is Color c && Themes.Luma(c) > 0.4;
-            Brush behind = colour == null || cfg.IconBackground == "none" ? Brushes.Transparent
-                : Themes.IsColor(cfg.IconBackground) ? Frozen(Themes.Parse(cfg.IconBackground))
-                : light == taskbarLight ? Brushes.Transparent : Frozen(Themes.Parse(taskbarLight ? "#E9E9EE" : "#2B2B30"));
+            Brush behind = colour == null ? Brushes.Transparent : Frozen(Themes.IconBackdrop(cfg, light, taskbarLight));
             return new ThemeChoice
             {
-                Key = key, Name = name, Tip = tip,
+                Key = key, Name = Ui.Text(name), Tip = tip,
                 Window = colour is Color fill ? Opaque(fill) : Rainbow,
                 Panel = behind,
                 Ink = colour == null ? Brushes.Transparent : iconInk,
@@ -1454,6 +1648,8 @@ internal partial class ManagerWindow : Window
         Pick(IconBgSeg, ownBehind ? "color" : cfg.IconBackground == "none" ? "none" : "");
         IconBgFill.Visibility = ownBehind ? Visibility.Visible : Visibility.Collapsed;
         if (ownBehind) IconBgFill.Background = Frozen(Themes.Parse(cfg.IconBackground));
+        IconOpacitySlider.IsEnabled = cfg.IconBackground != "none";
+        IconOpacitySlider.Value = IconOpacitySlider.IsEnabled ? cfg.IconBackgroundOpacity : 0;
     }
 
     private void ApplyTitleBar() =>
@@ -1569,7 +1765,7 @@ internal partial class ManagerWindow : Window
         }
         if (!Themes.IsColor(cfg.IconBackground))
             Use(Themes.Parse(_iconBgColor ?? (Themes.FlyoutLight ? "#D9DDE6" : "#3A3E48")));
-        OpenPicker(IconBgSeg, "Colour behind each icon", Themes.Parse(cfg.IconBackground), Use);
+        OpenPicker((UIElement)sender, "Colour behind each icon", Themes.Parse(cfg.IconBackground), Use);
     }
 
     private string? _iconBgColor;
@@ -1591,7 +1787,9 @@ internal partial class ManagerWindow : Window
             ShowFolderBg();
             Reload();                       // the folder cards show the icon
             ShowPreview();
-            PreviewNote.Text = "The folder's icon in the taskbar sits on a tile in your colour.";
+            PreviewNote.Text = cfg.FolderIconTransparency == 100
+                ? "Lower Transparency to see your colour behind the icons."
+                : "The folder's icon in the taskbar sits on a tile in your colour.";
         }
         if (cfg.FolderIconStyle != "color" || !Themes.IsColor(cfg.FolderIconColor))
         {
@@ -1600,7 +1798,7 @@ internal partial class ManagerWindow : Window
                         : Themes.Parse("#2F6FDE");
             Use(start);
         }
-        OpenPicker(IconStyleSeg, "Colour behind folder icons", Themes.Parse(cfg.FolderIconColor), Use);
+        OpenPicker((UIElement)sender, "Colour behind folder icons", Themes.Parse(cfg.FolderIconColor), Use);
     }
 
     /// <summary>The choice of what is behind folder icons, and the sample of the colour when it is one.</summary>
@@ -1609,11 +1807,63 @@ internal partial class ManagerWindow : Window
         var cfg = App.Config;
         bool was = _syncing;
         _syncing = true;
-        try { Pick(IconStyleSeg, cfg.FolderIconStyle); }
+        try
+        {
+            Pick(IconStyleSeg, cfg.FolderIconStyle);
+            FolderTransparency.IsEnabled = cfg.FolderIconStyle != "plain";
+            FolderTransparency.Value = cfg.FolderIconStyle == "plain" ? 100 : cfg.FolderIconTransparency;
+            FolderPaddingBox.IsChecked = cfg.FolderIconPadding;
+        }
         finally { _syncing = was; }
-        bool own = Gfx.FolderTile(cfg) != null;
+        bool own = cfg.FolderIconStyle == "color" && Themes.IsColor(cfg.FolderIconColor);
         FolderBgFill.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
         if (own) FolderBgFill.Background = Frozen(Themes.Parse(cfg.FolderIconColor));
+    }
+
+    // While dragging, redraw just the example. Save and update Explorer once on release.
+    // Keyboard changes and clicks on the track take effect immediately.
+    private bool _transparencyPending;
+
+    private void FolderTransparency_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_loading || _syncing || App.Config.FolderIconStyle == "plain") return;
+        int percent = (int)Math.Round(e.NewValue);
+        if (percent == App.Config.FolderIconTransparency) return;
+        App.Config.FolderIconTransparency = percent;
+        _transparencyPending = true;
+        if (PreviewInView) DrawTraySample();
+        PreviewNote.Text = percent == 100 ? "Only the icons are visible." : $"The folder background is {percent}% transparent.";
+        if (!FolderTransparency.IsMouseCaptureWithin) SaveFolderTransparency();
+    }
+
+    private void FolderTransparency_CaptureChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!FolderTransparency.IsMouseCaptureWithin) SaveFolderTransparency();
+    }
+
+    private void SaveFolderTransparency()
+    {
+        if (!_transparencyPending) return;
+        _transparencyPending = false;
+        SaveFolderAppearance();
+    }
+
+    private void FolderPadding_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _syncing) return;
+        App.Config.FolderIconPadding = FolderPaddingBox.IsChecked == true;
+        if (PreviewInView) DrawTraySample();
+        PreviewNote.Text = App.Config.FolderIconPadding
+            ? "A margin surrounds the icons inside the folder."
+            : "The icons use the full space inside the folder.";
+        SaveFolderAppearance();
+    }
+
+    private void SaveFolderAppearance()
+    {
+        App.Config.Save();
+        App.Instance.SyncTray();
+        Reload();
     }
 
     // ---- Windows' ^ arrow ----
@@ -1621,8 +1871,9 @@ internal partial class ManagerWindow : Window
     /// <summary>
     /// The box is ticked when the arrow is off in Windows (it can be switched there too) or when this app is
     /// asked to keep it off; the two differ while a click borrows the arrow, or after it was switched on in
-    /// Windows' settings. The note under it names the icons that sit behind the arrow without being in a
-    /// folder: those are out of reach while it is off.
+    /// Windows' settings. The note under it names the icons that sit behind the arrow with no folder icon to
+    /// reach them by (in no folder, or alone in one that shows its single icon itself): those are out of reach
+    /// while it is off.
     /// </summary>
     private void ShowChevron()
     {
@@ -1631,10 +1882,10 @@ internal partial class ManagerWindow : Window
         int n = _behindArrow.Count;
         string names = string.Join(", ", _behindArrow.Take(4)) + (n > 4 ? $" and {n - 4} more" : "");
         string loose = n == 0 ? ""
-            : (n == 1 ? " 1 icon behind it is in no folder and " : $" {n} icons behind it are in no folder and ") +
+            : (n == 1 ? " 1 icon behind it has no folder icon to reach it by and " : $" {n} icons behind it have no folder icon to reach them by and ") +
               (off ? "cannot be reached now: " : "could not be reached then: ") + names + ".";
         ChevronNote.Text =
-            (off ? ours ? "The arrow is off while Tray Folders runs, and back when it exits."
+            Ui.Text(off ? ours ? "The arrow is off while Tray Folders runs, and back when it exits."
                         : "The arrow is switched off in Windows. Tray Folders leaves it that way when it exits."
                  : ours ? "The arrow is showing right now: it was switched on in Windows, or a click needed it. Tray Folders " +
                           "switches it off again, at its next start at the latest. Untick to keep it."
@@ -1650,7 +1901,7 @@ internal partial class ManagerWindow : Window
 
     /// <summary>
     /// Switch Windows' ^ arrow off or on, as asked for with the box. If Windows refuses, the setting stays as
-    /// it was, the box goes back to how the arrow really is, and the strip under the page says what happened.
+    /// it was, the box goes back to how the arrow really is, and the strip above the page says what happened.
     /// </summary>
     private void SetArrow(bool hide)
     {
@@ -1700,9 +1951,14 @@ internal partial class ManagerWindow : Window
     /// </summary>
     private void OpenPicker(UIElement near, string title, Color start, Action<Color> use)
     {
+        if (near != FoldersPage)
+        {
+            ColorPopup.HorizontalOffset = 0;
+            ColorPopup.VerticalOffset = 4;
+        }
         _colorUse = use;
         _colorUsed = Color.FromRgb(start.R, start.G, start.B);
-        ColorTitle.Text = title;
+        ColorTitle.Text = Ui.Text(title);
         (_hue, _sat, _val) = Hsv(_colorUsed, _hue);
         ShowPicked();
         OpenNear(ColorPopup, near, ColorHex);
@@ -1841,8 +2097,8 @@ internal partial class ManagerWindow : Window
             }
             ShowPreview();
             PreviewNote.Text = choice.GroupName == "IconStyle"
-                    ? value == "plain" ? "Nothing is behind the folder's icon in the taskbar: the icons alone, a little larger."
-                                       : "The folder's icon in the taskbar sits on a soft tile in the taskbar's tone."
+                    ? value == "plain" || cfg.FolderIconTransparency == 100 ? "Nothing is behind the folder's icon in the taskbar."
+                                       : "The app icons sit on a soft blue tile in the taskbar."
                 : choice.GroupName != "IconBg" ? PreviewHint
                 : value == "none" ? "Nothing is behind the icons in the folder."
                 : "The app decides: a soft square behind each icon only where they would be hard to see.";
@@ -1853,7 +2109,7 @@ internal partial class ManagerWindow : Window
 
     /// <summary>
     /// The buttons that go online, and those that open a page in the browser, say what they fetch or open and
-    /// from where. Nothing goes online before one of them is pressed.
+    /// from where. Scheduled release checks use the same endpoint as the manual button.
     /// </summary>
     private void ShowOnline()
     {
@@ -1865,7 +2121,7 @@ internal partial class ManagerWindow : Window
             : "Asks GitHub for the number of the newest release:\n" + AppInfo.LatestReleaseApi +
               "\nNothing is downloaded or installed, and nothing about your PC is sent.";
         ProjectPageButton.ToolTip = "Opens the project's page in your browser:\n" + AppInfo.RepoUrl;
-        ReportButton.ToolTip = "Opens the project's list of problems in your browser:\n" + AppInfo.IssuesUrl;
+        ReportButton.ToolTip = Ui.Text("Open a bug report form on GitHub");
     }
 
     private void ShowCategories()
@@ -1877,6 +2133,8 @@ internal partial class ManagerWindow : Window
             (table.Downloaded ? ", fetched from GitHub." : ", as built into this version.") +
             (table.OwnProblem != null ? $" Your own list can't be read ({table.OwnProblem}), so it is not used."
              : table.OwnNames > 0 ? $" Your own list adds {table.OwnNames}." : "");
+        if (Ui.Translated && table.OwnProblem == null)
+            CategoryInfo.Text = string.Format(Ui.Text("{0} categories, {1} app names · {2}"), names.Count, table.Names, table.Updated);
         CategoryNames.Text = string.Join("  ·  ", names);
     }
 
@@ -1902,7 +2160,17 @@ internal partial class ManagerWindow : Window
 
     private void CategoryPage_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.CategoriesPage);
     private void ProjectPage_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.RepoUrl);
-    private void ReportProblem_Click(object sender, RoutedEventArgs e) => AppInfo.Open(AppInfo.IssuesUrl);
+    private void ReportProblem_Click(object sender, RoutedEventArgs e) => OpenReport(false);
+    private void Feedback_Click(object sender, RoutedEventArgs e) => OpenReport(true);
+
+    internal void ShowUpdate(string message)
+    {
+        _updateFound = true;
+        UpdateButton.Content = Ui.Text("Open the download page");
+        ReleaseLink.Visibility = Visibility.Visible;
+        Tell(UpdateStatus, message);
+        ShowOnline();
+    }
 
     private async void UpdateCheck_Click(object sender, RoutedEventArgs e)
     {
@@ -1911,14 +2179,9 @@ internal partial class ManagerWindow : Window
         Tell(UpdateStatus, "Asking GitHub…");
         try
         {
-            var (text, newer) = await Categories.CheckForUpdate();
-            Tell(UpdateStatus, text);
-            if (newer)
-            {
-                _updateFound = true;
-                UpdateButton.Content = "Open the download page";
-                ShowOnline();
-            }
+            var (text, newer) = await App.Instance.CheckRelease();
+            if (newer) ShowUpdate(text);
+            else Tell(UpdateStatus, text);
         }
         finally { UpdateButton.IsEnabled = true; }
     }
@@ -1933,13 +2196,16 @@ internal partial class ManagerWindow : Window
         cfg.ShowNames = NamesBox.IsChecked == true;
         cfg.CloseAfterClick = CloseBox.IsChecked == true;
         cfg.HideClosedApps = HideClosedBox.IsChecked == true;
+        cfg.ShowLiveIcons = LiveBox.IsChecked == true;
         HoverSeg.IsEnabled = cfg.OpenOnHover;
+        const string autostartFailed = "Couldn't change the “Start with Windows” setting.";
         try
         {
             bool want = AutostartBox.IsChecked == true;
             if (Autostart.IsEnabled != want) Autostart.Set(want);
+            if (StatusLine.Text == autostartFailed) Say(null);   // a later try worked
         }
-        catch { Say("Couldn't change the “Start with Windows” setting."); }
+        catch { Say(autostartFailed); }
         Changed();
 
         // show what the setting just changed does
@@ -1962,7 +2228,7 @@ internal partial class ManagerWindow : Window
     /// "Put all icons back now": what --restore does, without leaving the app. Every icon the app hid shows in
     /// the tray again, "Hide grouped icons" is unticked so that they stay, and Windows' ^ arrow is switched on
     /// if the app had it off. The folders stay as they are. The line under the button says what was done or
-    /// what Windows refused; the strip under the page says the second too.
+    /// what Windows refused; the strip above the page says the second too.
     /// </summary>
     private void PutBack_Click(object sender, RoutedEventArgs e)
     {
@@ -1974,7 +2240,7 @@ internal partial class ManagerWindow : Window
         PreviewNote.Text = "The grouped icons stay in the tray, next to their folder.";
         Tell(PutBackStatus, said.Replace("\n\n", " ") + " “Hide grouped icons from the tray” is unticked now" +
                             (App.TrayProblem == null && AppConfig.SaveError == null ? ", so they stay there. Tick it to hide them again."
-                                                     : ". “Try again” below tries once more."));
+                                                     : ". “Try again” in the strip at the top tries once more."));
     }
 
     // ---- your settings in a file ----
@@ -2033,6 +2299,7 @@ internal partial class ManagerWindow : Window
         if (loaded.Config is not { } cfg) return;
         SettingsTransfer.KeepThisPc(cfg, App.Config);   // as it is now, after the question
         App.UseConfig(cfg);
+        App.Instance.BackgroundOptionsChanged();
         _iconFolder = null;
         IconPopup.IsOpen = false;
         Changed();
@@ -2092,6 +2359,15 @@ internal partial class ManagerWindow : Window
         return (folder, new HashSet<string>(items.Take(items.Count - stopped).Select(i => i.ExePath), StringComparer.OrdinalIgnoreCase));
     }
 
+    private IReadOnlyList<ImageSource?> _traySample = Array.Empty<ImageSource?>();
+    private bool _sampleLight;
+
+    private void DrawTraySample()
+    {
+        int size = Math.Max(16, (int)Math.Round(16 * VisualTreeHelper.GetDpi(this).DpiScaleX));
+        PrevFolderIcon.Source = Preview(Gfx.RenderFolderIcon(_traySample, size, _sampleLight, App.Config));
+    }
+
     /// <summary>Draw the preview anew, with the settings as they are. A change fades in over the old picture.</summary>
     private void ShowPreview(bool fade = true)
     {
@@ -2105,13 +2381,13 @@ internal partial class ManagerWindow : Window
             var pics = folder.Items.Select(i => Gfx.PictureFor(i, _entries)).ToList();
 
             // the taskbar's corner: the folder's icon, and the grouped icons beside it while those are not hidden
-            bool light = Gfx.TaskbarIsLight();
-            PrevTaskbar.Background = Frozen(Themes.Parse(light ? "#EDEDF0" : "#1C1C1F"));
-            System.Windows.Documents.TextElement.SetForeground(PrevTray, light ? Brushes.Black : Brushes.White);
+            _sampleLight = Gfx.TaskbarIsLight();
+            PrevTaskbar.Background = Frozen(Themes.TaskbarColor(_sampleLight));
+            System.Windows.Documents.TextElement.SetForeground(PrevTray, _sampleLight ? Brushes.Black : Brushes.White);
             PrevClock.Text = DateTime.Now.ToString("t");
             PrevDate.Text = DateTime.Now.ToString("d");
-            PrevFolderIcon.Source = Preview(Gfx.RenderFolderIcon(pics, Math.Max(16, (int)Math.Round(16 * dpi.DpiScaleX)), light,
-                                                                 cfg.FolderIconStyle != "plain", Gfx.FolderTile(cfg)));
+            _traySample = pics;
+            DrawTraySample();
             PrevChevron.Visibility = TrayChevron.IsHidden ? Visibility.Collapsed : Visibility.Visible;
             PrevLoose.ItemsSource = cfg.HideGrouped ? null : pics.Where(p => p != null).Take(4).ToList();
 
@@ -2264,6 +2540,12 @@ internal partial class ManagerWindow : Window
 
     private async void RestartExplorer_Click(object sender, RoutedEventArgs e)
     {
+        if (!App.Instance.TrayRetried)
+        {
+            if (!App.Instance.RestartForTray())
+                Say(Ui.Text("Could not restart Tray Folders. Close and reopen it to try again."));
+            return;
+        }
         var answer = MessageBox.Show(this,
             "Restart Windows Explorer now?\n\n" +
             "The taskbar disappears for a few seconds and open File Explorer windows close. Your apps keep running.\n\n" +

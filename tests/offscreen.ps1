@@ -17,6 +17,8 @@ Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase
 $asm = [Reflection.Assembly]::LoadFrom($Dll)
 $BF = [Reflection.BindingFlags]'Public,NonPublic,Static,Instance'
 function T($n) { $asm.GetType("TrayFolders.$n", $true) }
+# no check puts a window in front of the real taskbar, whatever it switches on (see part Y)
+(T 'LiveIcons').GetField('NoStandIn', $BF).SetValue($null, $true)
 function Call($method, $target, [object[]]$a) {
   $raw = [object[]]::new($a.Length)
   for ($i = 0; $i -lt $a.Length; $i++) { $v = $a[$i]; if ($null -ne $v -and $v -is [psobject]) { $v = $v.psobject.BaseObject }; $raw[$i] = $v }
@@ -114,13 +116,20 @@ try {
 # ---------- A. categories ----------
 "== A. categories"
 $table = $catsT.GetProperty('Current', $BF).GetValue($null)
-# 285 names until the 13 antivirus names moved from "Security" to the leave-alone list
+# 285 names until the 13 antivirus names moved from "Security" to the leave-alone list; 272 until 59 apps found
+# with tools/suggest-categories.ps1 were added and the keywords that caught the wrong apps were narrowed
 Check "built-in list: $($table.Rules.Count) categories, $($table.Names) app names, $($table.LeaveAlone.Count) left alone, dated $($table.Updated), downloaded=$($table.Downloaded)" `
-  ($table.Rules.Count -eq 12 -and $table.Names -eq 272 -and $table.LeaveAlone.Count -eq 18 -and -not $table.Downloaded)
+  ($table.Rules.Count -eq 12 -and $table.Names -eq 342 -and $table.LeaveAlone.Count -eq 18 -and -not $table.Downloaded)
 $cat = $catzT.GetMethod('CategoryOf', $BF, $null, [Type[]]@([string], [string], [string]), $null)
 $expect = [ordered]@{ 'C:\Program Files (x86)\Steam\steam.exe|Steam' = 'Games'; 'C:\Apps\Discord\Discord.exe|Discord' = 'Chat'
   'C:\Program Files\NordVPN\NordVPN.exe|NordVPN' = 'Network'; 'C:\Apps\ShareX\ShareX.exe|ShareX' = 'Screenshots'
-  'C:\Apps\Acme\timesheet.exe|Acme Timesheet' = $null }
+  'C:\Apps\Acme\timesheet.exe|Acme Timesheet' = $null
+  # keywords that caught the wrong apps: '=zoom' and '=signal' hit the CamelCase copies 'zoom it' and 'signal rgb',
+  # 'hotspot' the folder of a Java runtime, 'radmin' the remote-control tools and '=flux' a download manager
+  'C:\Apps\ZoomIt\ZoomIt64.exe|ZoomIt' = 'Desktop tools'; 'C:\Apps\Zoom\bin\Zoom.exe|Zoom Workplace' = 'Chat'
+  'C:\Apps\SignalRgb\SignalRgb.exe|SignalRGB' = 'Hardware'; 'C:\Apps\signal-desktop\Signal.exe|Signal' = 'Chat'
+  'C:\Apps\jdk-21.0.5.11-hotspot\bin\planner.exe|Planner' = $null
+  'C:\Apps\Radmin Viewer 3\Radmin.exe|Radmin Viewer' = 'Remote access'; 'C:\Apps\fluxdown\current\flux_down.exe|FluxDown' = 'Network' }
 foreach ($k in $expect.Keys) {
   $p, $t = $k -split '\|'; $got = (Call $cat $null @($p, $t, ''))
   Check "'$t' -> $(if ($null -eq $got) { 'no category' } else { $got })" ($got -eq $expect[$k])
@@ -200,7 +209,7 @@ function Over($top, $under) { $a = $top.A / 255.0   # a see-through colour as it
   [System.Windows.Media.Color]::FromRgb([byte]($top.R * $a + $under.R * (1 - $a)), [byte]($top.G * $a + $under.G * (1 - $a)), [byte]($top.B * $a + $under.B * (1 - $a))) }
 function Ratio($a, $b) { $la = Lum $a; $lb = Lum $b; ([Math]::Max($la, $lb) + 0.05) / ([Math]::Min($la, $lb) + 0.05) }
 $keys = 'WinBg', 'PanelBg', 'SunkenBg', 'Edge', 'Ink', 'InkSoft', 'InkFaint', 'Accent', 'AccentInk', 'AccentHover', 'AccentPress', 'AccentText', 'FocusRing', 'AccentSoft', 'AccentSoftInk',
-        'ChosenFill', 'ControlBg', 'ControlEdge', 'ControlHover', 'ControlPress', 'HoverTint', 'PressTint', 'ScrollThumb', 'IconBackdrop', 'WarnBg', 'WarnEdge', 'WarnInk', 'StatusInk',
+        'ChosenFill', 'ControlBg', 'ControlEdge', 'ControlHover', 'ControlPress', 'HoverTint', 'PressTint', 'ScrollThumb', 'IconBackdrop', 'WarnBg', 'WarnEdge', 'WarnInk',
         'FlyBg', 'FlyEdge', 'FlyInk', 'FlyInkSoft', 'FlyStatus', 'TileHover', 'TilePressed', 'TileBackdrop'
 $apply = M $themesT 'Apply'
 $themeList = $themesT.GetField('List', $BF).GetValue($null)
@@ -230,7 +239,6 @@ function Text-Pairs([bool]$builtIn) {
   , @('the ring of the keyboard', 'a yellow strip', $c['FocusRing'], $c['WarnBg'], 3)
   , @('a folder name on its badge', 'the badge', $c['AccentSoftInk'], $c['AccentSoft'], 4.5)
   , @('text in a yellow strip', 'the strip', $c['WarnInk'], $c['WarnBg'], 7)
-  , @('status line', 'the window', $c['StatusInk'], $c['WinBg'], 4.5)
   foreach ($desk in @(@('a black desktop', $black), @('a white desktop', $white))) {
     $fly = Over $c['FlyBg'] $desk[1]
     , @('pop-up text', "the pop-up over $($desk[0])", $c['FlyInk'], $fly, $(if ($builtIn) { 7 } else { 4.5 }))
@@ -325,6 +333,11 @@ $usable = @($entries | Where-Object { $_.ExePath -and (Test-Path $_.ExePath) -an
 "      tray records read: $($entries.Count); with a picture and a program that exists: $($usable.Count)"
 $pic = $gfx.GetMethod('Picture', $BF, $null, [Type[]]@((T 'TrayRegEntry')), $null)
 $render = $gfx.GetMethod('RenderFolderIcon', $BF)
+function Tile-Settings($tile) {
+  $config = [Activator]::CreateInstance($cfgT)
+  if (-not $tile) { $config.FolderIconStyle = 'plain' }
+  $config
+}
 $dv = [System.Windows.Media.DrawingVisual]::new(); $dc = $dv.RenderOpen()
 $dc.DrawRectangle([System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(0x20, 0x20, 0x24)), $null, [System.Windows.Rect]::new(0, 0, 420, 50))
 $dc.DrawRectangle([System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromRgb(0xEE, 0xEE, 0xF2)), $null, [System.Windows.Rect]::new(0, 50, 420, 50))
@@ -334,7 +347,7 @@ foreach ($count in 0, 1, 2, 3, 4) {
     foreach ($light in $false, $true) {
       $pics = [System.Collections.Generic.List[System.Windows.Media.ImageSource]]::new()
       for ($i = 0; $i -lt $count -and $i -lt $usable.Count; $i++) { $pics.Add((Call $pic $null @($usable[$i]))) }
-      $h = (Call $render $null @($pics, 32, $light, $tile, $null))
+      $h = (Call $render $null @($pics, 32, $light, (Tile-Settings $tile)))
       if ($h -ne [IntPtr]::Zero) {
         $made++
         $src = [System.Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($h, [System.Windows.Int32Rect]::Empty, [System.Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
@@ -352,6 +365,61 @@ $dc2 = $dv2.RenderOpen(); $dc2.DrawImage($sheet, [System.Windows.Rect]::new(0, 0
 $zoom = [System.Windows.Media.Imaging.RenderTargetBitmap]::new(1260, 300, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32); $zoom.Render($dv2)
 Save-Png $zoom (Join-Path $OutDir 'folder-icons.png')
 Check "folder icons drawn for 0-4 members, with and without tile, dark and light taskbar: $made of 20" ($made -eq 20)
+# A single icon stays centred at three quarters of the folder size, with or without a tile.
+function Solid-Pic($color) {
+  $g = [System.Windows.Media.GeometryDrawing]::new([System.Windows.Media.SolidColorBrush]::new($color), $null, [System.Windows.Media.RectangleGeometry]::new([System.Windows.Rect]::new(0, 0, 32, 32)))
+  $im = [System.Windows.Media.DrawingImage]::new($g); $im.Freeze(); $im }
+function Red-Box($pics, $px, $tile, $padding = $false) {   # where the red square is drawn: x, y, width, height
+  $list = [System.Collections.Generic.List[System.Windows.Media.ImageSource]]::new(); foreach ($p in $pics) { $list.Add($p) }
+  $drawSettings = Tile-Settings $tile
+  $drawSettings.FolderIconPadding = $padding
+  $h = Call $render $null @($list, $px, $false, $drawSettings)
+  $src = [System.Windows.Interop.Imaging]::CreateBitmapSourceFromHIcon($h, [System.Windows.Int32Rect]::Empty, [System.Windows.Media.Imaging.BitmapSizeOptions]::FromEmptyOptions())
+  [void](Call (M (T 'Native') 'DestroyIcon') $null @($h))
+  $bgra = [System.Windows.Media.Imaging.FormatConvertedBitmap]::new($src, [System.Windows.Media.PixelFormats]::Bgra32, $null, 0)
+  $w = $bgra.PixelWidth; $px32 = [byte[]]::new($w * $bgra.PixelHeight * 4); $bgra.CopyPixels($px32, $w * 4, 0)
+  $x0 = $w; $y0 = $w; $x1 = -1; $y1 = -1
+  for ($i = 0; $i -lt $px32.Length; $i += 4) {
+    if ($px32[$i + 3] -gt 200 -and $px32[$i + 2] -gt 200 -and $px32[$i + 1] -lt 60 -and $px32[$i] -lt 60) {
+      $x = ($i / 4) % $w; $y = [Math]::Floor(($i / 4) / $w)
+      if ($x -lt $x0) { $x0 = $x }; if ($x -gt $x1) { $x1 = $x }; if ($y -lt $y0) { $y0 = $y }; if ($y -gt $y1) { $y1 = $y } } }
+  [pscustomobject]@{ X = $x0; Y = $y0; W = $x1 - $x0 + 1; H = $y1 - $y0 + 1; Px = $w } }
+$redPic = Solid-Pic ([System.Windows.Media.Colors]::Red); $bluePic = Solid-Pic ([System.Windows.Media.Colors]::Blue)
+$loneSizes = foreach ($px in 16, 20, 24, 32) { foreach ($tile in $true, $false) {
+  $one = Red-Box @($redPic) $px $tile; $two = Red-Box @($redPic, $bluePic) $px $tile
+  $mid = [Math]::Abs(($one.X + $one.W / 2) - $px / 2) -le 1 -and [Math]::Abs(($one.Y + $one.H / 2) - $px / 2) -le 1
+  $want = [Math]::Round($px * 0.75)
+  [pscustomobject]@{ Text = "$px px $(if ($tile) { 'tile' } else { 'none' }): $($one.W)x$($one.H) at $($one.X),$($one.Y), among two $($two.W)x$($two.H)"
+                     Ok = $one.W -eq $want -and $one.H -eq $want -and $one.W -gt $two.W -and $mid } } }
+Check "a folder of one icon draws it at three quarters of the size, in the middle: $(($loneSizes | ForEach-Object Text) -join '; ')" `
+  (@($loneSizes | Where-Object { -not $_.Ok }).Count -eq 0)
+
+# Use a bitmap too: a red rectangle, off-centre in a larger transparent image.
+$padded = [System.Windows.Media.Imaging.RenderTargetBitmap]::new(48, 48, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+$dv = [System.Windows.Media.DrawingVisual]::new(); $dc = $dv.RenderOpen()
+$dc.DrawRectangle([System.Windows.Media.Brushes]::Red, $null, [System.Windows.Rect]::new(7, 9, 24, 12))
+$dc.Close(); $padded.Render($dv); $padded.Freeze()
+$fits = foreach ($px in 16, 20, 24, 32) { foreach ($tile in $true, $false) {
+  $single = Red-Box @($padded) $px $tile
+  $pair = Red-Box @($redPic, $bluePic) $px $tile
+  $third = Red-Box @($bluePic, $bluePic, $redPic) $px $tile
+  $last = Red-Box @($bluePic, $bluePic, $bluePic, $redPic) $px $tile
+  $side = [Math]::Round($px * 0.75)
+  [pscustomobject]@{
+    Trim = $single.W -eq $side -and [Math]::Abs(2 * $single.H - $side) -le 1
+    Layout = $pair.W -eq ($px / 2 - 1) -and $last.W -eq $pair.W -and [Math]::Abs(2 * $pair.Y + $pair.H - $px) -le 1 -and
+             $third.Y -ge $px / 2 -and [Math]::Abs(2 * $third.X + $third.W - $px) -le 1 -and
+             $last.X -ge $px / 2 -and $last.Y -eq $last.X -and $last.W -eq $third.W
+  } } }
+Check "tray miniatures fill their cells without the transparent margins and keep their proportions" (@($fits | Where-Object { -not $_.Trim }).Count -eq 0)
+Check "two icons sit across the centre, three form a triangle and four fill the grid" (@($fits | Where-Object { -not $_.Layout }).Count -eq 0)
+$paddingFits = foreach ($tile in $true, $false) {
+  $one = Red-Box @($redPic) 24 $tile $true
+  $pair = Red-Box @($redPic, $bluePic) 24 $tile $true
+  $four = Red-Box @($redPic, $bluePic, $bluePic, $bluePic) 24 $tile $true
+  $one.W -eq 16 -and $one.X -eq 4 -and $pair.W -eq 10 -and $pair.X -eq 1 -and $four.W -eq 9 -and $four.X -eq 2
+}
+Check "padding restores the previous size for one, two and four icons with and without a background" ($paddingFits -notcontains $false)
 
 # ---------- E. the pop-up: looks, and dragging an icon to another place ----------
 "== E. folder pop-up"
@@ -568,10 +636,11 @@ $fly.Close()
 # the yellow banner: which folder icons count as still inside the ^ area, and what it says (no window needed)
 $behindM = M $mgrT 'FoldersBehindArrow'; $bannerM = M $mgrT 'BannerMessage'
 $bcfg = [Activator]::CreateInstance($cfgT)
-foreach ($n in 'Shown', 'Behind', 'Hidden') { [void](Call (M $cfgT 'AddFolder') $bcfg @($n)) }; $bcfg.Folders[2].Hidden = $true
+foreach ($n in 'Shown', 'Behind', 'Hidden', 'Single') { [void](Call (M $cfgT 'AddFolder') $bcfg @($n)) }; $bcfg.Folders[2].Hidden = $true
+$bcfg.Folders[3].ShowSingleIcon = $true; $bcfg.Folders[3].Items.Add([Activator]::CreateInstance($itemT))
 $visible = [System.Collections.Generic.HashSet[string]]::new([string[]]@('Shown'))
 $n1 = Call $behindM $null @($bcfg.Folders, $visible); [void]$visible.Add('Behind'); $n2 = Call $behindM $null @($bcfg.Folders, $visible)
-Check "folder icons still inside the ^ area, with Shown in the tray: $n1; with Behind there too: $n2 (the folder the user hid has no icon on purpose and is not counted)" ($n1 -eq 1 -and $n2 -eq 0)
+Check "folder icons still inside the ^ area, with Shown in the tray: $n1; with Behind there too: $n2 (the folder the user hid, and the one that shows its single icon itself, have no icon on purpose and are not counted)" ($n1 -eq 1 -and $n2 -eq 0)
 $long = [Activator]::CreateInstance($cfgT); [void](Call (M $cfgT 'AddFolder') $long @('x' * 130))
 $n3 = Call $behindM $null @($long.Folders, [System.Collections.Generic.HashSet[string]]::new([string[]]@('x' * 120)))
 Check "a folder named with 130 letters, seen in the tray by the first 120 (where its icon's tooltip is cut): counted $n3" ($n3 -eq 0)
@@ -763,6 +832,68 @@ Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-folder-hidden.pn
 $eyeA = @(Find-All $folderList ([System.Windows.Controls.Button])) | Where-Object { [object]::ReferenceEquals($_.DataContext, $cardA2) -and $_.ToolTip -like 'Hidden:*' } | Select-Object -First 1
 Raise0 $eyeA; Pump 1200
 Check "the eye again: hidden=$($A.Hidden)" (-not $A.Hidden)
+# the box on a folder with a single icon (C holds only b2): that icon itself in the tray, or the folder. It is
+# toggled here as a screen reader or voice control does (UI Automation), which raises no Click
+function Single-Box { @(Find-All $folderList ([System.Windows.Controls.CheckBox])) | Where-Object { $_.Visibility -eq 'Visible' } }
+function Toggle-Box($b) { $peer = [System.Windows.Automation.Peers.UIElementAutomationPeer]::CreatePeerForElement($b)
+  [void]$peer.GetType().GetInterface('System.Windows.Automation.Provider.IToggleProvider').GetMethod('Toggle').Invoke($peer, @()) }
+function Boxes-On { (@(Single-Box) | ForEach-Object { $_.DataContext.Name }) -join ' ' }
+$boxes = @(Single-Box); $boxOn = Boxes-On
+Toggle-Box $boxes[0]; Pump 1500
+$cardC = @($folderList.ItemsSource) | Where-Object Name -eq 'C'; $boxC = @(Single-Box)[0]
+$savedSingle = (@((Get-Content $settings -Raw | ConvertFrom-Json).Folders | Where-Object ShowSingleIcon) | ForEach-Object Name) -join ','
+$inTray1 = ($cfg.FoldersInTray | ForEach-Object Name) -join ' '; $said1 = $win.FindName('StatusLine').Text
+$boxName = [System.Windows.Automation.AutomationProperties]::GetName($boxC)
+Render $win $win.ActualWidth 420 1.5 (Join-Path $OutDir 'window-folder-single.png')
+Check "the box '$($boxes[0].Content)' is on the one-icon folder only ($boxOn), named for a screen reader '$boxName'; ticked: C shows its icon itself $($C.ShowsItsIcon), its card's icon faded to $($cardC.IconOpacity), box ticked $($boxC.IsChecked), saved for '$savedSingle'; folder icons in the tray: $inTray1; said '$said1'; the eye's tooltip: '$($cardC.EyeTip -replace "`n", ' / ')'" `
+  ($boxOn -eq 'C' -and $boxes[0].Content -eq 'Show the icon itself, not the folder' -and $boxName -like 'Show * itself in the tray, not the folder C' -and $C.ShowsItsIcon -and
+   $cardC.IconOpacity -eq 0.4 -and $boxC.IsChecked -eq $true -and $savedSingle -eq 'C' -and $inTray1 -eq 'B A' -and $said1 -eq '' -and $cardC.EyeTip -like 'No icon of its own in the tray: *')
+$A.Hidden = $true; $B.Hidden = $true
+Toggle-Box (@(Single-Box)[0]); Pump 1200; $off = "$($C.ShowSingleIcon)/$($C.HasTrayIcon)/'$($win.FindName('StatusLine').Text)'"
+Toggle-Box (@(Single-Box)[0]); Pump 1200; $said2 = $win.FindName('StatusLine').Text
+# a folder icon back by another change: the note is taken back; an error said just before a change is not covered over
+$changedM = M $mgrT 'Changed'; $sayM = M $mgrT 'Say'
+$A.Hidden = $false; Call $changedM $win @() | Out-Null; Pump 1200; $taken = $win.FindName('StatusLine').Text
+$A.Hidden = $true; Call $sayM $win @('Something else went wrong.') | Out-Null; Call $changedM $win @() | Out-Null; Pump 1200; $kept = $win.FindName('StatusLine').Text
+$A.Hidden = $false; $B.Hidden = $false
+Toggle-Box (@(Single-Box)[0]); Pump 1200; $said3 = $win.FindName('StatusLine').Text
+Check "unticked: $off; ticked again while A and B are hidden: '$said2'; A shown again: '$taken'; hidden again right after another message: '$kept'; A and B shown again and C unticked: shows its icon itself $($C.ShowsItsIcon), said '$said3'" `
+  ($off -eq "False/True/''" -and $said2 -like 'No folder has an icon of its own in the tray now, so nothing of Tray Folders is in the tray. It keeps running:*' -and
+   $taken -eq '' -and $kept -eq 'Something else went wrong.' -and -not $C.ShowSingleIcon -and $said3 -eq '')
+# what the window says is above both pages, in sight whatever is scrolled: the line, then the three strips; OK puts the
+# line away, and a screen reader reads it out (a live region)
+Call $sayM $win @('Something to see.') | Out-Null; Pump 300
+$statusBar = $win.FindName('StatusBar'); $pageRow = [System.Windows.Controls.Grid]::GetRow($win.FindName('FoldersPage'))
+$rows = (@('StatusBar', 'ProblemStrip', 'Banner', 'NoticeStrip', 'SettingsPage') | ForEach-Object { "$_ $([System.Windows.Controls.Grid]::GetRow($win.FindName($_)))" }) -join ', '
+$barTop = $statusBar.TranslatePoint([System.Windows.Point]::new(0, 0), $win).Y; $listTop = $folderList.TranslatePoint([System.Windows.Point]::new(0, 0), $win).Y
+$live = [System.Windows.Automation.AutomationProperties]::GetLiveSetting($win.FindName('StatusLine'))
+$order = (@($statusBar.Parent.Children) | Where-Object { $_.Name } | ForEach-Object Name) -join ' '   # the order Tab and a screen reader go by
+$shown = "$($statusBar.Visibility)"; Render $win $win.ActualWidth 300 1.5 (Join-Path $OutDir 'window-status-line.png')
+Raise0 ($win.FindName('StatusOk')); Pump 300
+Check "the line about what was just done is above the folders ($barTop px from the top, the list at $listTop px), as are the strips (rows: $rows, the pages in row $pageRow), and so in the order Tab and a screen reader go: $order; shown $shown, read out '$live'; OK puts it away: '$($win.FindName('StatusLine').Text)' $($statusBar.Visibility)" `
+  ($barTop -lt $listTop -and $rows -eq 'StatusBar 1, ProblemStrip 2, Banner 3, NoticeStrip 4, SettingsPage 5' -and $pageRow -eq 5 -and $shown -eq 'Visible' -and
+   $order -like '*StatusBar ProblemStrip Banner NoticeStrip FoldersPage SettingsPage*' -and
+   "$live" -eq 'Polite' -and $win.FindName('StatusLine').Text -eq '' -and "$($statusBar.Visibility)" -eq 'Collapsed')
+# the note that no folder icon is left: put away with OK, it stays away while it holds, through other changes too;
+# said again once it held no more and holds again
+$A.Hidden = $true; $B.Hidden = $true; $C.Hidden = $true; Call $changedM $win @() | Out-Null; Pump 900; $n1 = $win.FindName('StatusLine').Text
+Raise0 ($win.FindName('StatusOk')); Pump 300
+Call $changedM $win @() | Out-Null; Pump 900; $n2 = $win.FindName('StatusLine').Text
+$A.Hidden = $false; Call $changedM $win @() | Out-Null; Pump 900; $A.Hidden = $true; Call $changedM $win @() | Out-Null; Pump 900; $n3 = $win.FindName('StatusLine').Text
+$A.Hidden = $false; $B.Hidden = $false; $C.Hidden = $false; Call $changedM $win @() | Out-Null; Pump 900; $n4 = $win.FindName('StatusLine').Text
+Check "every folder hidden: '$n1'; put away with OK, then another change: '$n2'; a folder shown and hidden again: '$n3'; all shown: '$n4'" `
+  ($n1 -like 'Every folder is hidden now*' -and $n2 -eq '' -and $n3 -like 'Every folder is hidden now*' -and $n4 -eq '')
+# C ticked again, then a3 dragged from A into it: two icons, so C is an ordinary folder from then on; dragged back,
+# C holds one icon again and stays a folder (the box is there again, unticked)
+Toggle-Box (@(Single-Box)[0]); Pump 1200
+$cardA = @($folderList.ItemsSource) | Where-Object Name -eq 'A'; $a3 = $cardA.Items[0].Item
+Call $moveItem $win @($cardA.Items[0], $C, $null, $true) | Out-Null; Pump 1200
+$joined = "$(State) single=$($C.ShowSingleIcon) icon=$($C.HasTrayIcon) boxes on [$(Boxes-On)]"
+$cardC = @($folderList.ItemsSource) | Where-Object Name -eq 'C'; $chipBack = @($cardC.Items | Where-Object { [object]::ReferenceEquals($_.Item, $a3) })[0]
+Call $moveItem $win @($chipBack, $A, $A.Items[0], $false) | Out-Null; Pump 1200
+$back = "$(State) single=$($C.ShowSingleIcon) icon=$($C.HasTrayIcon) boxes on [$(Boxes-On)] ticked $((@(Single-Box))[0].IsChecked)"
+Check "a second icon joins C, which showed its icon itself: $joined; taken out again: $back" `
+  ($joined -eq 'B[a2 b1] A[a1] C[b2 a3] single=False icon=True boxes on [A]' -and $back -eq 'B[a2 b1] A[a3 a1] C[b2] single=False icon=True boxes on [C] ticked False')
 
 # the Exit button at the top right, on both pages. Pressed, it asks the app to exit (here that is only counted)
 $exit = $win.FindName('ExitButton'); $onFolders = $exit -and $exit.IsVisible
@@ -789,6 +920,14 @@ $atSessionEnd = $script:exitAsked - $before; SetF $app '_sessionEnding' $false
 Set-Config $cfg
 Check "the window closed with no folder, one folder, one hidden folder: exits $rule, asked to exit $($asks -join '/') time(s); with no folder while Windows ends the session: $atSessionEnd" `
   ($rule -eq 'True/False/False' -and ($asks -join '/') -eq '1/0/0' -and $atSessionEnd -eq 0)
+# only folders that show their single icon itself: the app has nothing to do in the tray, as with no folder
+$singleCfg = [Activator]::CreateInstance($cfgT); $sf = Call (M $cfgT 'AddFolder') $singleCfg @('Solo'); $sf.ShowSingleIcon = $true; $sf.Items.Add([Activator]::CreateInstance($itemT))
+$mixCfg = [Activator]::CreateInstance($cfgT); (Call (M $cfgT 'AddFolder') $mixCfg @('Away')).Hidden = $true; $mf = Call (M $cfgT 'AddFolder') $mixCfg @('Solo'); $mf.ShowSingleIcon = $true; $mf.Items.Add([Activator]::CreateInstance($itemT))
+$exitSingle = [bool](Call $whenClosed $null @($singleCfg)); $exitMix = [bool](Call $whenClosed $null @($mixCfg))
+Set-Config $singleCfg; $note3 = Call (M $mgrT 'NoFolderIconNote') $null @(); Set-Config $mixCfg; $note4 = Call (M $mgrT 'NoFolderIconNote') $null @(); Set-Config $cfg
+Check "only a folder that shows its single icon itself: closing the window exits $exitSingle, and the window says '$note3'; with a hidden folder too: exits $exitMix, says '$note4'" `
+  ($exitSingle -and -not $exitMix -and $note3 -eq 'No folder has an icon of its own in the tray now: each shows its single icon itself. Tray Folders has nothing to do in the tray, so closing this window closes it too.' -and
+   $note4 -like 'No folder has an icon of its own in the tray now, so nothing of Tray Folders is in the tray. It keeps running:*')
 # every folder hidden: the app keeps running (closing the window does not end it), and the window says how to stop it
 $B.Hidden = $true; $C.Hidden = $true
 $cardA = @($folderList.ItemsSource) | Where-Object Name -eq 'A'
@@ -934,6 +1073,10 @@ $own = "$($cfg.IconBackground) $((Brush 'TileBackdrop').Color) sample $($win.Fin
 $picker.IsOpen = $false
 Check "icon background: none -> [$none]; a colour -> at once [$first], then picked [$own], in the preview behind the first icon: $behind; saved: $((Get-Content $settings -Raw | ConvertFrom-Json).IconBackground)" `
   ($none -like "none #00FFFFFF 'Nothing is behind*" -and $first -eq '#D9DDE6 open=True sample=Visible' -and $own -eq '#66CC66 #FF66CC66 sample #FF66CC66' -and (Get-Content $settings -Raw | ConvertFrom-Json).IconBackground -eq '#66CC66')
+$iconSwatch = $win.FindName('IconBgFill')
+Raise $iconSwatch; Pump 400
+Check "the pop-up swatch reopens its colour" ($picker.IsOpen -and $picker.PlacementTarget -eq $iconSwatch -and $hexBox.Text -eq '#66CC66')
+$picker.IsOpen = $false
 (Seg 'IconBgSeg' '').IsChecked = $true; Pump 500
 Check "icon background back to automatic: '$($cfg.IconBackground)', sample $($win.FindName('IconBgFill').Visibility), choice shown: '$(Picked 'IconBgSeg')'" ($cfg.IconBackground -eq '' -and $win.FindName('IconBgFill').Visibility -eq 'Collapsed' -and (Picked 'IconBgSeg') -eq '')
 # ---- what is behind the folder icons in the taskbar: automatic, none, a colour
@@ -949,7 +1092,7 @@ $fc = Seg 'IconStyleSeg' 'color'; $fc.IsChecked = $true; Raise $fc; Pump 700
 $accentNow = '#{0:X2}{1:X2}{2:X2}' -f (Brush 'Accent').Color.R, (Brush 'Accent').Color.G, (Brush 'Accent').Color.B
 $t1 = "$($cfg.FolderIconStyle) $($cfg.FolderIconColor) open=$($picker.IsOpen) '$($title.Text)' sample=$($fbFill.Visibility) edge=$(TileTop)"
 Check "folder icon background: at first [$t0]; 'A colour…' puts the highlight colour ($accentNow) there at once and opens the picker: [$t1]" `
-  ($t0 -match '^(tile|plain) sample=Collapsed edge=#' -and $t0 -notlike '*edge=#FF' -and $t1 -eq "color $accentNow open=True 'Colour behind folder icons' sample=Visible edge=#FF$($accentNow.Substring(1))")
+  ($t0 -match '^(tile sample=Collapsed edge=#FF|plain sample=Collapsed edge=#00)$' -and $t1 -eq "color $accentNow open=True 'Colour behind folder icons' sample=Visible edge=#FF$($accentNow.Substring(1))")
 $hexBox.Text = 'C2416B'; Call $typed $win @() | Out-Null; Pump 900
 $cards = @($win.FindName('FolderList').ItemsSource)
 $cardEdge = ($cards | ForEach-Object { $p = $_.Preview; Px $p ([int]($p.PixelWidth / 2)) 1 }) -join ','
@@ -962,9 +1105,9 @@ $picker.IsOpen = $false
 $symbols = (T 'FolderIcons').GetField('List', $BF).GetValue($null)
 $sym = $symbols[3]; $spec = "builtin:$($sym.Key)"
 $ownM = M (T 'FolderIcons') 'Own'
-$plainSym = Call $ownM $null @($spec, 32, $false, $null)
-$onTile = Call $ownM $null @($spec, 32, $false, [System.Windows.Media.Color]::FromRgb(0xC2, 0x41, 0x6B))
-$onPale = Call $ownM $null @($spec, 32, $false, [System.Windows.Media.Color]::FromRgb(0xFF, 0xE9, 0xD6))
+$plainSym = Call $ownM $null @($spec, 32, $false, $null, $false)
+$onTile = Call $ownM $null @($spec, 32, $false, [System.Windows.Media.Color]::FromRgb(0xC2, 0x41, 0x6B), $false)
+$onPale = Call $ownM $null @($spec, 32, $false, [System.Windows.Media.Color]::FromRgb(0xFF, 0xE9, 0xD6), $false)
 function Inks($bmp) {   # the opaque colours in a picture, most frequent first
   $c = [System.Windows.Media.Imaging.FormatConvertedBitmap]::new($bmp, [System.Windows.Media.PixelFormats]::Bgra32, $null, 0)
   $buf = [byte[]]::new($c.PixelWidth * $c.PixelHeight * 4); $c.CopyPixels($buf, $c.PixelWidth * 4, 0); $n = @{}
@@ -979,7 +1122,7 @@ $t2 = "$($cfg.FolderIconStyle) colour kept: $($cfg.FolderIconColor) sample=$($fb
 (Seg 'IconStyleSeg' 'tile').IsChecked = $true; Pump 700
 $t3 = "$($cfg.FolderIconStyle) sample=$($fbFill.Visibility) edge=$((TileTop).Substring(0, 3)) '$($note.Text)'"
 Check "folder icon background 'None': [$t2]; 'Automatic': [$t3]" `
-  ($t2 -like "plain colour kept: #C2416B sample=Collapsed edge=#00* 'Nothing is behind*" -and $t3 -like "tile sample=Collapsed edge=#* 'The folder's icon in the taskbar sits on a soft tile*" -and $t3 -notlike '*edge=#FF *' -and $t3 -notlike '*edge=#00 *')
+  ($t2 -like "plain colour kept: #C2416B sample=Collapsed edge=#00* 'Nothing is behind*" -and $t3 -like "tile sample=Collapsed edge=#FF 'The app icons sit on a soft blue tile*")
 $fc = Seg 'IconStyleSeg' 'color'; $fc.IsChecked = $true; Raise $fc; Pump 700; $picker.IsOpen = $false
 Check "'A colour…' again uses the colour picked before at once: $($cfg.FolderIconStyle) $($cfg.FolderIconColor), edge $(TileTop), choice shown '$(Picked 'IconStyleSeg')'" ($cfg.FolderIconStyle -eq 'color' -and (TileTop) -eq '#FFC2416B' -and (Picked 'IconStyleSeg') -eq 'color')
 $t4 = [Activator]::CreateInstance($cfgT); $t4.FolderIconStyle = 'color'; [void]$t4.Tidy(); $a = "$($t4.FolderIconStyle)"
@@ -987,6 +1130,29 @@ $t4.FolderIconStyle = 'color'; $t4.FolderIconColor = 'zzz'; [void]$t4.Tidy(); $b
 $t4.FolderIconStyle = 'color'; $t4.FolderIconColor = '#123456'; [void]$t4.Tidy(); $c = "$($t4.FolderIconStyle)/$($t4.FolderIconColor)"
 $t4.FolderIconStyle = 'plain'; [void]$t4.Tidy(); $d = "$($t4.FolderIconStyle)/$($t4.FolderIconColor)"
 Check "a settings file edited by hand: 'color' without a colour -> $a; with nonsense -> $b; with one -> $c; plain keeps the colour -> $d" ($a -eq 'tile' -and $b -eq "tile/''" -and $c -eq 'color/#123456' -and $d -eq 'plain/#123456')
+
+Raise $fbFill; Pump 400
+Check "the tray swatch reopens its colour" ($picker.IsOpen -and $picker.PlacementTarget -eq $fbFill -and $hexBox.Text -eq '#C2416B')
+$picker.IsOpen = $false
+$padBox = $win.FindName('FolderPaddingBox')
+$startedUnpadded = $padBox.IsChecked -eq $false
+$padBox.IsChecked = $true; Raise $padBox; Pump 500
+$transparency = $win.FindName('FolderTransparency')
+$transparency.Value = 50; Pump 600
+$halfAlpha = (TileTop).Substring(0, 3)
+$savedTransparency = (Get-Content $settings -Raw | ConvertFrom-Json).FolderIconTransparency
+(Seg 'IconStyleSeg' 'plain').IsChecked = $true; Pump 500
+$disabled = -not $transparency.IsEnabled -and $transparency.Value -eq 100
+(Seg 'IconStyleSeg' 'tile').IsChecked = $true; Pump 500
+Check "the slider saves 50% transparency and remembers it across None and Automatic" `
+  ($savedTransparency -eq 50 -and $halfAlpha -in @('#7F', '#80') -and $disabled -and $transparency.IsEnabled -and
+   $transparency.Value -eq 50 -and (TileTop).Substring(0, 3) -in @('#7F', '#80'))
+$transparency.Value = 100; Pump 500
+Check "100% transparency removes the background" ((TileTop) -like '#00*')
+$transparency.Value = 0; Pump 500
+Check "padding starts off and stays on across colour, transparency and background changes" `
+  ($startedUnpadded -and $padBox.IsChecked -and $cfg.FolderIconPadding -and (Get-Content $settings -Raw | ConvertFrom-Json).FolderIconPadding)
+$padBox.IsChecked = $false; Raise $padBox; Pump 500
 
 # ---- Windows' ^ arrow (the registry value is the test key set at the top: the real tray is not touched)
 $tcT = T 'TrayChevron'; $isHidden = $tcT.GetProperty('IsHidden', $BF); $setArrow = M $tcT 'Set'
@@ -1152,6 +1318,14 @@ try {
     ((Problem) -eq 'Windows refused 1 of 1 change to the tray icons (access denied), so icons could not be put back in the tray.' -and (Switches) -eq 'chat=0 mail=0 mail2=0 other=1 sync=0' -and (Kept $cfg) -eq 'chat mail mail2 sync')
   $script:refuse = $null; Call $hide $null @() | Out-Null
   Check "the next pass puts it back: problem '$(Problem)'; switches: $(Switches); remembered [$(Kept $cfg)]" ($null -eq (Problem) -and (Switches) -eq 'chat=1 mail=0 mail2=0 other=1 sync=0' -and (Kept $cfg) -eq 'mail mail2 sync')
+  # a folder that holds one icon and shows that icon itself: the icon stays in the tray; shown as a folder, it is hidden
+  $solo = (Call (M $cfgT 'AddFolder') $cfg @('Solo')); $solo.Items.Add((Example-Item 'other')); $solo.ShowSingleIcon = $true
+  Call $hide $null @() | Out-Null; $s8 = Switches; $k8 = Kept $cfg
+  $solo.ShowSingleIcon = $false; Call $hide $null @() | Out-Null; $s9 = Switches; $k9 = Kept $cfg
+  [void]$cfg.Folders.Remove($solo); Call $hide $null @() | Out-Null
+  Check "a folder whose one icon shows itself: [$s8], remembered [$k8]; shown as a folder: [$s9], remembered [$k9]; the folder gone: [$(Switches)], remembered [$(Kept $cfg)]" `
+    ($s8 -eq 'chat=1 mail=0 mail2=0 other=1 sync=0' -and $k8 -eq 'mail mail2 sync' -and $s9 -eq 'chat=1 mail=0 mail2=0 other=0 sync=0' -and $k9 -eq 'mail mail2 other sync' -and
+     (Switches) -eq 'chat=1 mail=0 mail2=0 other=1 sync=0' -and (Kept $cfg) -eq 'mail mail2 sync')
   # "Hide grouped icons" unticked with one icon refused; then that icon's record is gone (its program was removed)
   $cfg.HideGrouped = $false; $script:refuse = '*\sync'; Call $hide $null @() | Out-Null
   $p5 = Problem; $s5 = Switches; $k5 = Kept $cfg
@@ -1219,7 +1393,7 @@ try {
     ($said -like "All grouped icons are set to show in the tray again.`n`nThey normally reappear within a few seconds. If one does not, sign out and in again.`n`nThe settings could not be saved, so the next start of Tray Folders hides the icons again: *not-a-folder.txt*" -and
      $code10 -eq 1 -and $r10 -eq 'switches chat=1 mail=1 mail2=1 other=1 sync=1, remembered [], in the file: hide grouped=True hidden [mail mail2 sync]' -and $code11 -eq 0)
 
-  # the window says it in a strip under both pages, until a later try gets through
+  # the window says it in a strip above both pages, until a later try gets through
   $cfg.HideGrouped = $true; $fo.Items.Insert(1, (Example-Item 'chat'))
   $script:refuse = '*'; Call $hide $null @() | Out-Null   # as the app's start does
   $win = [Activator]::CreateInstance($mgrT)
@@ -1473,7 +1647,7 @@ Check "a file held by another program for a moment: $($r -join '; ')" `
   (@($r | Where-Object { $_ -match "held: saved after (\d+) ms, error '', names saved=True, backup the same=True, in the folder: \[settings\.backup\.json settings\.json\]$" -and [int]$Matches[1] -ge 100 }).Count -eq 2)
 Put-Files $null $null
 
-# the window says it in a strip of its own, under both pages, until OK is pressed
+# the window says it in a strip of its own, above both pages, until OK is pressed
 Put-Files $v010 $mineText
 $c = Call $load $null @(); $c.HideGrouped = $false; $c.HideChevron = $false; $c.HiddenKeys.Clear(); $c.Theme = 'light'   # made-up apps, and nothing to hide or put back
 Set-Config $c; Call $apply $null @($c) | Out-Null
@@ -1524,19 +1698,31 @@ try {
   # a first start: no settings file yet. The Folders page has a card that says what the app changes in Windows
   Put-Files $null $null
   $c = Call $load $null @(); $c.Theme = 'light'
+  $c.Language = 'en'   # make visible label checks independent of the test PC
   $fresh = "card seen=$($c.SeenIntro) left properly=$($c.CleanExit)"
   Started $c
   $win = New-Window
+  $tour = $win.FindName('Tour')
+  Check "new settings open the tour and enable only the update check" ($tour.IsVisible -and $c.CheckUpdates -and -not $c.AutoGroupNew)
+  Raise $win.FindName('TourNext'); Pump 250
+  Check "the tour points to New folder without creating one" ($win.FindName('TourRing').Data -and $c.Folders.Count -eq 0)
+  Raise $win.FindName('TourSkip'); Pump 250
+  Check "skipping persists and keeps the tray unchanged" (-not $tour.IsVisible -and (Saved).SeenIntro -and $c.Folders.Count -eq 0)
+  Raise $win.FindName('ReplayTour'); Pump 250
+  Check "the tour can be replayed" ($tour.IsVisible)
+  Raise $win.FindName('TourSkip')
+  Raise $win.FindName('WindowsChanges'); Pump 300
   $card = $win.FindName('IntroCard'); $lines = @($win.FindName('IntroText').Text -split "`n"); $undo = $win.FindName('IntroUndo').Text
   Render $win $win.ActualWidth $win.ActualHeight 1.25 (Join-Path $OutDir 'window-first-start.png')
   Check "a first start (no settings file): [$fresh]; the Folders page ($($win.FindName('FoldersPage').Visibility)) has the card in view ($($card.IsVisible), $([int]$card.ActualHeight) high) with $($lines.Count) lines on what the app changes: $(($lines | ForEach-Object { "'$_'" }) -join ' ')" `
-    ($fresh -eq 'card seen=False left properly=True' -and $card.IsVisible -and $card.ActualHeight -gt 60 -and $lines.Count -eq 3 -and
+    ($fresh -eq 'card seen=False left properly=True' -and $card.IsVisible -and $card.ActualHeight -gt 60 -and $lines.Count -eq 4 -and
      $lines[0] -like '*icons you put in a folder are switched to hidden and each folder''s own icon is switched to shown.' -and
-     $lines[1] -like '*Windows'' ^ arrow is switched off while the app runs.' -and $lines[2] -like '*the app is added to the programs that start with Windows.')
+     $lines[1] -like '*a hidden stand-in for the taskbar''s window stays in front of the taskbar*untick *Show icons as their apps draw them now* on the Settings page.' -and
+     $lines[2] -like '*Windows'' ^ arrow is switched off while the app runs.' -and $lines[3] -like '*the app is added to the programs that start with Windows.')
   # Exit switches the arrow on whatever that box says (App.ExitApp); the card names the box as the Settings page does
   $boxName = $win.FindName('RestoreBox').Content; $named = $undo.Contains([string][char]0x201C + $boxName + [char]0x201D)
   Check "the card says how that is undone: '$undo'; it names the box '$boxName' as the Settings page has it: $named" `
-    ($undo -like 'To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon''s menu). That switches the arrow back on, and puts the icons back too unless you unticked *Put the icons back in the tray when Tray Folders exits* on the Settings page. *Put all icons back now* on the Settings page puts both back without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings * Personalization * Taskbar * Other system tray icons.' -and $named)
+    ($undo -like 'To undo: Exit Tray Folders (the button at the top right of this window, or in a folder icon''s menu). That switches the arrow back on, takes the stand-in away, and puts the icons back too unless you unticked *Put the icons back in the tray when Tray Folders exits* on the Settings page. *Put all icons back now* on the Settings page puts both back without exiting. Last resort, if the app is gone while icons are still hidden: switch them on yourself in Windows under Settings * Personalization * Taskbar * Other system tray icons.' -and $named)
   $ok = $win.FindName('IntroOk'); Raise $ok; Pump 300
   $gone = "$($card.Visibility), saved as seen=$((Saved).SeenIntro)"
   Call (M $mgrT 'Reload') $win @() | Out-Null; Pump 1200; $again = "$($card.Visibility)"
@@ -1645,10 +1831,10 @@ try {
   $b2 = "$(Switches), remembered [$(Kept $k)], $(Boxes)"
   $script:refuse = '*'; Raise $button; Pump 1500
   $b3 = "$(Switches), remembered [$(Kept $k)], $(Boxes)"; $t3 = $status.Text; $strip3 = Strip
-  Check "'Hide grouped icons' and the arrow's box ticked again: [$b2]. The button while Windows refuses: [$b3]; it says: '$t3'; the strip under the page: '$strip3'" `
+  Check "'Hide grouped icons' and the arrow's box ticked again: [$b2]. The button while Windows refuses: [$b3]; it says: '$t3'; the strip above the page: '$strip3'" `
     ($b2 -eq 'chat=0 mail=0 mail2=0 other=1 sync=0, remembered [chat mail mail2 sync], hide box=True setting=True, arrow off=True arrow box=True setting=True' -and
      $b3 -eq 'chat=0 mail=0 mail2=0 other=1 sync=0, remembered [chat mail mail2 sync], hide box=False setting=False, arrow off=True arrow box=True setting=True' -and
-     $t3 -like 'Windows refused 4 of 4 changes to the tray icons (access denied), so icons could not be put back in the tray. Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden. Security software can block these changes: see *Antivirus* on the project''s Troubleshooting page. You can also switch them on yourself in Windows: Settings * Other system tray icons. *Hide grouped icons from the tray* is unticked now. *Try again* below tries once more.' -and
+     $t3 -like 'Windows refused 4 of 4 changes to the tray icons (access denied), so icons could not be put back in the tray. Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden. Security software can block these changes: see *Antivirus* on the project''s Troubleshooting page. You can also switch them on yourself in Windows: Settings * Other system tray icons. *Hide grouped icons from the tray* is unticked now. *Try again* in the strip at the top tries once more.' -and
      $strip3 -like 'Windows refused 4 of 4 changes to the tray icons (access denied), so icons could not be put back in the tray. / Windows refused to switch its ^ arrow on (access denied), so the arrow is still hidden. / Security software*')
   $script:refuse = $null; Raise $win.FindName('ProblemRetry'); Pump 1500
   Check "'Try again' once Windows lets the changes through: [$(Switches), remembered [$(Kept $k)], $(Boxes)], strip '$(Strip)'" `
@@ -1704,6 +1890,52 @@ Remove-Item -LiteralPath $downloaded, $ownList; Call (M $catsT 'Reload') $null @
 Check "a downloaded list (dated $($t5.Updated), in use: $($t5.Downloaded)) with them under 'Security' again, and the user's own list with a category 'Antivirus': still $withLists" `
   ($t5.Downloaded -and $t5.Updated -eq '2099-01-01' -and $t5.OwnNames -eq 3 -and $withLists -eq $wantPlan)
 Check "'=word' on the user's own leave-alone list is a whole word: '=acme' leaves Acme Timesheet alone ($acme), Acmeplex not ($acmeplex)" ($acme -and -not $acmeplex)
+
+# a kind of app with a single icon gets a folder too, made to show that icon itself until a second one joins it
+$mixed = New-List $entT
+foreach ($x in @(@('m1', 'C:\TrayFoldersTest\Steam\steam.exe', 'Steam'), @('m2', 'C:\TrayFoldersTest\Epic Games\EpicGamesLauncher.exe', 'Epic Games Launcher'),
+                 @('m3', 'C:\TrayFoldersTest\Discord\Discord.exe', 'Discord'), @('m4', 'C:\TrayFoldersTest\Kaspersky Lab\avpui.exe', 'Kaspersky'))) { $mixed.Add((Reg-Entry $x[0] $x[1] $x[2])) }
+$pm = Call $planM $null @($mixed, $noFolders)
+$pmText = ((@($pm.Folders) | ForEach-Object { "$($_.Folder)[" + ((@($_.Icons) | ForEach-Object Title) -join ', ') + ']' }) -join ' ') + ' left[' + ((@($pm.Left) | ForEach-Object Title) -join ', ') + ']'
+$preview = (Call (M $mgrT 'PlanPreview') $null @($pm)) -replace "(`r?`n)+", ' / '
+$pcfg = [Activator]::CreateInstance($cfgT); Call (M $mgrT 'ApplyPlan') $null @($pm, $pcfg) | Out-Null
+$made = ($pcfg.Folders | ForEach-Object { "$($_.Name)[$($_.Items.Count)] single=$($_.ShowSingleIcon) itself=$($_.ShowsItsIcon) icon=$($_.HasTrayIcon)" }) -join '; '
+$inTray = ($pcfg.FoldersInTray | ForEach-Object Name) -join ' '; $grouped = (@($pcfg.GroupedItems) | ForEach-Object Title) -join ', '
+$pjson = [System.Text.Json.JsonSerializer]::Serialize($pcfg, $cfgT)
+Check "Auto-group with two game launchers, one chat app and an antivirus: $pmText; made: $made; folder icons in the tray: $inTray; kept out of the tray: $grouped" `
+  ($pmText -eq 'Chat[Discord] Games[Steam, Epic Games Launcher] left[Kaspersky]' -and
+   $made -eq 'Chat[1] single=True itself=True icon=False; Games[2] single=False itself=False icon=True' -and $inTray -eq 'Games' -and $grouped -eq 'Steam, Epic Games Launcher' -and
+   $pjson -match '"ShowSingleIcon":true' -and $pjson -notmatch 'ShowsItsIcon|HasTrayIcon|GroupedItems|FoldersInTray')
+Check "its preview: '$preview'" `
+  ($preview -like 'Auto-group would put 3 icons into 2 folders: / Chat (new, one icon):  Discord / Games:  Steam, Epic Games Launcher / A new folder with one icon shows that icon itself in the tray, as it is now, until a second icon joins it. To see it as a folder anyway, untick *Show the icon itself* on its card. / Left in the tray:  Kaspersky / Go ahead?*')
+# the user's folder "Games" shows its one icon (Steam) itself; Auto-group adds Epic to it, and it is a folder again
+$own = [Activator]::CreateInstance($cfgT); $ownG = Call (M $cfgT 'AddFolder') $own @('Games'); $ownG.ShowSingleIcon = $true
+$st = [Activator]::CreateInstance($itemT); $st.ExePath = 'C:\TrayFoldersTest\Steam\steam.exe'; $st.Title = 'Steam'; $ownG.Items.Add($st)
+$was = "itself=$($ownG.ShowsItsIcon) icon=$($ownG.HasTrayIcon)"
+$epic = New-List $entT; $epic.Add((Reg-Entry 'm5' 'C:\TrayFoldersTest\Epic Games\EpicGamesLauncher.exe' 'Epic Games Launcher'))
+$pe = Call $planM $null @($epic, $own.Folders); $pvE = (Call (M $mgrT 'PlanPreview') $null @($pe)) -replace "(`r?`n)+", ' / '
+Call (M $mgrT 'ApplyPlan') $null @($pe, $own) | Out-Null
+$now = "Games[$($ownG.Items.Count)] itself=$($ownG.ShowsItsIcon) icon=$($ownG.HasTrayIcon)"
+$ownG.Hidden = $true; $hid = "itself=$($ownG.ShowsItsIcon) icon=$($ownG.HasTrayIcon)"; $ownG.Hidden = $false
+Check "the user's 'Games' showing Steam itself ($was) takes Epic: '$pvE'; then $($own.Folders.Count) folder, $now; hidden: $hid" `
+  ($was -eq 'itself=True icon=False' -and $pe.Folders.Count -eq 1 -and [object]::ReferenceEquals($pe.Folders[0].Target, $ownG) -and
+   $pvE -like 'Auto-group would put 1 icon into 1 folder: / Games (your existing folder):  Epic Games Launcher / Go ahead?*' -and
+   $own.Folders.Count -eq 1 -and $now -eq 'Games[2] itself=False icon=True' -and $hid -eq 'itself=False icon=False')
+# the one-icon folder emptied (its icon moved elsewhere) gets no empty folder icon; a folder of two is an ordinary
+# folder from then on, the setting ends (as every change in the window settles it, and as a file is loaded)
+$chatF = $pcfg.Folders[0]; $chatItem = $chatF.Items[0]; [void]$chatF.Items.Remove($chatItem)
+$emptyCardT = T 'FolderCard'; $emptyCard = [Activator]::CreateInstance($emptyCardT); $emptyCardT.GetProperty('Folder').SetValue($emptyCard, $chatF)
+$emptied = "itself=$($chatF.ShowsItsIcon) icon=$($chatF.HasTrayIcon) work=$($pcfg.HasTrayWork) emptyNote='$($emptyCard.EmptyText)'"
+$emptyEye = $emptyCard.EyeTip -replace "`n", ' / '
+$chatF.Items.Add($chatItem)
+$flagBefore = $ownG.ShowSingleIcon; Call (M $cfgT 'SettleSingleIcons') $own @() | Out-Null; $flagAfter = $ownG.ShowSingleIcon
+$loadedS = Call (M $cfgT 'Tidy') ([System.Text.Json.JsonSerializer]::Deserialize('{"Folders":[{"Name":"Two","ShowSingleIcon":true,"Items":[{"Title":"a"},{"Title":"b"}]},{"Name":"One","ShowSingleIcon":true,"Items":[{"Title":"c"}]}]}', $cfgT)) @()
+$tidied = ($loadedS.Folders | ForEach-Object { "$($_.Name)=$($_.ShowSingleIcon)" }) -join ' '
+try { $nullsCfg = Call (M $cfgT 'Tidy') ([System.Text.Json.JsonSerializer]::Deserialize('{"Folders":[null,{"Name":"x","Items":null}]}', $cfgT)) @(); $nulls = "loaded, $($nullsCfg.Folders.Count) entries" }
+catch { $nulls = "failed: $($_.Exception.InnerException.Message)" }
+Check "the one-icon folder emptied: $emptied, its eye says '$emptyEye'; the user's 'Games' with two icons: setting $flagBefore, settled $flagAfter; a settings file with it on a folder of two and a folder of one, as loaded: $tidied; one edited by hand with a null folder and a null list of icons: $nulls" `
+  ($emptied -eq "itself=False icon=False work=True emptyNote='Empty, so it has no icon in the tray. Add icons from the list on the left.'" -and $emptyEye -like 'Empty, so it has no icon in the tray: *' -and
+   $flagBefore -and -not $flagAfter -and $tidied -eq 'Two=False One=True' -and $nulls -eq 'loaded, 2 entries')
 
 # the message-number probe of programs with higher rights is gone with its own way of posting messages
 $chT = T 'TrayChannels'
@@ -1827,7 +2059,8 @@ function Held { (@($script:tray) | Sort-Object) -join ' ' }
 function Tray-Lines { if (Test-Path $trayLog) { @(Get-Content $trayLog | ForEach-Object { $_.Substring(13) }) } else { @() } }   # without the time of day
 # folder icons drawn at 20 px, as the app draws them (Gfx.RenderFolderIcon)
 $drawM = $gfx.GetMethod('RenderFolderIcon', $BF); $noPics = [System.Collections.Generic.List[System.Windows.Media.ImageSource]]::new(); $script:drawPx = 20
-$render = [System.Management.Automation.LanguagePrimitives]::ConvertTo({ param($f) Call $script:drawM $null @($script:noPics, $script:drawPx, $false, $true, $null) }, [Func`2].MakeGenericType($folderT, [IntPtr]))
+$script:drawCfg = Tile-Settings $true
+$render = [System.Management.Automation.LanguagePrimitives]::ConvertTo({ param($f) Call $script:drawM $null @($script:noPics, $script:drawPx, $false, $script:drawCfg) }, [Func`2].MakeGenericType($folderT, [IntPtr]))
 $ncfg = [Activator]::CreateInstance($cfgT); $ncfg.HideGrouped = $false
 foreach ($n in 'Chat', 'Games') { [void](Call (M $cfgT 'AddFolder') $ncfg @($n)) }   # folder icons 100 and 101
 Set-Config $ncfg
@@ -1948,6 +2181,13 @@ try {
   $script:tray.Clear(); Send $taskbarCreated 0; Pump 800; $c18 = Calls
   Check "with no one to draw them again, the icons go back as they were after an Explorer restart: [$c18], held [$(Held)]" `
     ($c18 -eq 'add 100 @40, version 100, add 101 @40, version 101' -and (Held) -eq '100 101')
+
+  # an app gave an icon in one folder a new picture (live icons): that folder's icon alone is drawn again, and a folder
+  # the host has no icon for is left to Sync
+  $one = New-List $folderT; $one.Add($rcfg.Folders[1]); Call (M $hostT 'RedrawFolders') $th @($one, $render) | Out-Null; $c19 = Calls
+  $stranger = New-List $folderT; $stranger.Add([Activator]::CreateInstance($folderT)); Call (M $hostT 'RedrawFolders') $th @($stranger, $render) | Out-Null; $c20 = Calls
+  Check "a picture inside 'Games' changed: drawn again [$c19]; a folder without an icon here: [$c20], held [$(Held)]" `
+    ($c19 -eq 'change 101 @40' -and $c20 -eq '' -and (Held) -eq '100 101')
 }
 finally {
   # the stand-in goes last: no host may be left that could reach the real tray
@@ -2215,6 +2455,7 @@ $cfg = [Activator]::CreateInstance($cfgT); $cfg.HideGrouped = $false; $cfg.ShowN
 $qA = New-Folder $cfg 'Desktop tools' '' 0 4
 $qB = New-Folder $cfg 'Closed apps' '' 4 3 -FakePaths
 $qC = New-Folder $cfg 'Hidden' 'builtin:games' 7 2; $qC.Hidden = $true
+$qD = Call (M $cfgT 'AddFolder') $cfg @('One app'); $qD.Items.Add((Example-Item 'solo')); $qD.ShowSingleIcon = $true   # its box is looked at too
 $qFly = Closed-Folder $cfg @('run', 'off', 'run'); [void]$cfg.Folders.Remove($qFly)
 Set-Config $cfg; Call $apply $null @($cfg) | Out-Null
 $win = [Activator]::CreateInstance($mgrT)
@@ -2224,6 +2465,7 @@ $rings = @('Focus', 'RoundFocus', 'RowFocus' | ForEach-Object { $win.Resources[$
 $iconPop = $win.FindName('IconPopup'); $iconBody = $iconPop.Child; $iconPop.Child = $null
 $colorPop = $win.FindName('ColorPopup'); $colorBody = $colorPop.Child; $colorPop.Child = $null
 $win.Show(); Pump 2000
+Call (M $mgrT 'Say') $win @('A line about what was just done, with OK to put it away.') | Out-Null   # its OK button is looked at too
 $iconDeco = Host $iconBody; $colorDeco = Host $colorBody   # (part P)
 $flyQ = [Activator]::CreateInstance($flyT)
 $first = $true
@@ -2495,7 +2737,7 @@ $learned = New-List ([string]); $learned.Add('Example Chat'); $here.LearnedNames
 $here.CleanExit = $false; $here.SeenIntro = $false
 $hereIs = "$(Names-Of $here) | $(Describe $here) | $(Uids-Of $here) | $(This-Pc $here)"
 $text = Call $exportM $null @($here); $json = $text | ConvertFrom-Json; $keys = @($json.PSObject.Properties.Name)
-$pcOnly = @('HiddenKeys', 'NextUid', 'LearnedNames', 'ClickLayouts', 'CleanExit', 'SeenIntro' | Where-Object { $_ -in $keys })
+$pcOnly = @('HiddenKeys', 'NextUid', 'LearnedNames', 'ClickLayouts', 'CleanExit', 'SeenIntro', 'AutoGroupSeen', 'LastReleaseCheckUtc' | Where-Object { $_ -in $keys })
 $withUid = @($json.Folders | Where-Object { $_.PSObject.Properties.Name -contains 'Uid' }).Count
 Check "a file of settings begins with its mark: $($keys[0])='$($json.Kind)', $($keys[1])='$($json.SavedBy)'; then $($keys.Count - 2) settings with $(@($json.Folders).Count) folders; of what belongs to this PC it has [$($pcOnly -join ', ')], folders with their icon's number: $withUid" `
   ($keys[0] -eq 'Kind' -and $json.Kind -eq 'Tray Folders settings' -and $keys[1] -eq 'SavedBy' -and $json.SavedBy -like 'Tray Folders 0.*' -and
@@ -2645,7 +2887,11 @@ Check "the arguments as read: $(($read.Keys | ForEach-Object { "'$_' -> $(if ($r
 $opensM = M $appT 'OpensWindow'; $withFolder = [Activator]::CreateInstance($cfgT); [void](Call (M $cfgT 'AddFolder') $withFolder @('Chat')); $noFolder = [Activator]::CreateInstance($cfgT)
 function Opens([string[]]$a, $cfg) { if (-not $a) { $a = [string[]]::new(0) }; [bool](Call $opensM $null @((Call $parse $null @(, $a)), $cfg)) }
 $w1 = Opens @() $withFolder; $w2 = Opens @('--background') $withFolder; $w3 = Opens @('--background') $noFolder; $w4 = Opens @('--background', '--show') $withFolder; $w5 = Opens @('--show') $noFolder
-Check "the window opens at a start: plain $w1; started with Windows (--background) $w2, with no folder yet $w3; --show --background $w4; --show $w5" ($w1 -and -not $w2 -and $w3 -and $w4 -and $w5)
+$onlySingle = [Activator]::CreateInstance($cfgT); $os = Call (M $cfgT 'AddFolder') $onlySingle @('Chat'); $os.ShowSingleIcon = $true; $os.Items.Add([Activator]::CreateInstance($itemT))
+$onlyHidden = [Activator]::CreateInstance($cfgT); (Call (M $cfgT 'AddFolder') $onlyHidden @('Chat')).Hidden = $true
+$w6 = Opens @('--background') $onlySingle; $w7 = Opens @('--background') $onlyHidden
+Check "the window opens at a start: plain $w1; started with Windows (--background) $w2, with no folder yet $w3, with only a folder that shows its single icon itself $w6, with only a hidden folder $w7; --show --background $w4; --show $w5" `
+  ($w1 -and -not $w2 -and $w3 -and $w4 -and $w5 -and $w6 -and -not $w7)
 $names = @('MutexName', 'ShowEventName', 'QuitEventName', 'ExitEventName' | ForEach-Object { $appT.GetField($_, $BF).GetRawConstantValue() })
 Check "the mark and the three signals have names of their own: $($names -join ', ')" (@($names | Select-Object -Unique).Count -eq 4 -and $names[3] -eq 'TrayFolders.Exit')
 
@@ -2733,7 +2979,18 @@ try {
     ($openedAsked -eq 0 -and $tips['CategoryUpdateButton'] -eq "Downloads one file, the shared list of app categories, from GitHub: / $listUrl / Nothing about your PC or your apps is sent." -and
      $tips['UpdateButton'] -eq "Asks GitHub for the number of the newest release: / $releaseApi / Nothing is downloaded or installed, and nothing about your PC is sent." -and
      $tips['CategoryPageButton'] -like 'Opens the shared list in your browser*https://github.com/*' -and $tips['ProjectPageButton'] -like 'Opens the project''s page in your browser: / https://github.com/*' -and
-     $tips['ReportButton'] -like 'Opens the project''s list of problems in your browser: / https://github.com/*/issues')
+     $tips['ReportButton'] -eq 'Open a bug report form on GitHub')
+  $report = M $infoT 'ReportUrl'
+  $bug = Call $report $null @($false, $true, 150)
+  $idea = Call $report $null @($true, $false, 150)
+  Check "bug reports include only basic diagnostics and feedback can omit them" (
+    $bug -like 'https://github.com/*/issues/new?template=bug_report.yml&version=*&windows=*&display=150%25' -and
+    $idea.EndsWith('/issues/new?template=feature_request.yml'))
+  foreach ($seg in 'IconSizeSeg', 'ColumnsSeg') {
+    foreach ($b in $win.FindName($seg).Children) {
+      Check "$seg $($b.Tag) has a fast tooltip" ($b.ToolTip -and [System.Windows.Controls.ToolTipService]::GetInitialShowDelay($b) -le 250)
+    }
+  }
   $script:answer = { Failing ([System.Net.Http.HttpRequestException]::new('No such host is known.')) }
   Raise $win.FindName('CategoryUpdateButton'); Raise $win.FindName('UpdateButton'); Pump 600
   $s1 = $win.FindName('CategoryStatus').Text; $s2 = $win.FindName('UpdateStatus').Text
@@ -2810,6 +3067,282 @@ $it = [Activator]::CreateInstance($itemT); $it.RegKey = 'w-gone'; $it.ExePath = 
 $noEntries = New-List $entT
 $forItem = Pixels (Call $pictureForM $null @($it, $noEntries))
 Check "an icon in a folder with no record left shows its program's own icon ($forItem)" ($forItem -eq $own)
+
+# ---------- X. tools/suggest-categories.ps1 matches keywords the way the app does ----------
+"== X. tools/suggest-categories.ps1 matches keywords the way the app does"
+# The script carries a copy of Categorizer.Hay and Categorizer.Hit, and reads the fixed list of security software out
+# of Categorizer.cs: both have to keep up with the app.
+$suggest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\tools\suggest-categories.ps1')
+$copy = [regex]::Match($suggest, "(?s)Add-Type -TypeDefinition @'\r?\n(.*?)\r?\n'@").Groups[1].Value
+Check "suggest-categories.ps1 holds its copy of the matcher" ($copy -match 'class CategoryMatch')
+if (-not ('CategoryMatch' -as [type])) { Add-Type -TypeDefinition $copy }
+$catT = T 'Categorizer'; $hayM = M $catT 'Hay'; $hitM = M $catT 'Hit'
+$texts = 'ShareX', 'AcPowerNotification', 'nordvpn | NordVPN', 'Steam Client WebHelper', 'obs64 | OBS Studio', 'AeroZoom',
+  'preset manager', 'SignalRGB', 'Battle.net', 'cpu-z | CPU-Z', 'Ünïcode Ápp', ''
+$keys = 'sharex', 'share', '=x', 'power', '*vpn', 'vpn', '=vpn', 'steam', 'webhelper', '=obs', 'obs', '=zoom', 'zoom', 'eset',
+  '=eset', 'signal', '=signal', 'rgb', 'battle.net', 'net', 'cpu-z', '=z', 'ünïcode', '*ápp'
+$differ = foreach ($t in $texts) {
+  $hay = Call $hayM $null @($t)
+  if ($hay -cne [CategoryMatch]::Hay($t)) { "Hay('$t')" }
+  foreach ($k in $keys) { if ([bool](Call $hitM $null @($hay, $k)) -ne [CategoryMatch]::Hit($hay, $k)) { "Hit('$t', '$k')" } }
+}
+Check "the script's Hay and Hit agree with the app's for $($texts.Count) texts and $($keys.Count) keywords$(if ($differ) { ': differ in ' + ($differ -join ', ') })" (-not $differ)
+$fixed = [string[]]$catT.GetField('SecuritySoftware', $BF).GetValue($null)
+$code = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\TrayFolders\Categorizer.cs')
+# with the pattern the script uses, taken out of the script
+$pattern = [regex]::Match($suggest, "(?m)^\`$securityPattern = '([^']+)'").Groups[1].Value
+$read = [string[]]@(if ($pattern) { [regex]::Matches([regex]::Match($code, $pattern).Groups[1].Value, '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value } })
+Check "the script reads the same $($fixed.Count) names of security software out of Categorizer.cs as the app holds" ($pattern -and ($read -join ',') -ceq ($fixed -join ','))
+# and its copy of how leaveAlone is read leaves alone the icons the app leaves alone (made-up icon records, read
+# by the app's own IdentityText: nothing is read from or written to the registry)
+$identM = M $catT 'IdentityText'; $aloneM = M $catT 'ShouldLeaveAlone'
+$leaveList = [string[]]$catsT.GetProperty('Current', $BF).GetValue($null).LeaveAlone
+$cases = [ordered]@{
+  'C:\TrayFoldersTest\TrafficMonitor\TrafficMonitor.exe' = 'TrafficMonitor'   # a plain keyword on the list
+  'C:\TrayFoldersTest\Tools\mytrafficmonitorplus.exe' = 'Speed'               # a plain one counts anywhere, even inside a word
+  'C:\TrayFoldersTest\Vendor\avgui.exe' = 'AVG'                               # "=avg" is a whole word here
+  'C:\TrayFoldersTest\Avgas\avgas.exe' = 'Avgas Planner'                      # and not here
+  'C:\TrayFoldersTest\Avira\avtray.exe' = 'Avira'                             # security software
+  'C:\TrayFoldersTest\Preset\preset.exe' = 'Preset Manager'                   # "=eset" is not a word in "preset"
+  'C:\TrayFoldersTest\Acme\timesheet.exe' = 'Acme Timesheet'                  # nothing to leave alone
+}
+$n = 0
+$alike = foreach ($p in $cases.Keys) {
+  $e = Reg-Entry "kx$n" $p $cases[$p]; $n++
+  $title = $entT.GetProperty('Title').GetValue($e)
+  [pscustomobject]@{ Exe = Split-Path -Leaf $p; App = [bool](Call $aloneM $null @($e))
+    Mine = [CategoryMatch]::LeftAlone([CategoryMatch]::Hay((Call $identM $null @($p)) + ' | ' + $title), $leaveList, $read) }
+}
+$unlike = @($alike | Where-Object { $_.App -ne $_.Mine } | ForEach-Object Exe)
+Check "the script leaves alone the same made-up icons as the app: $(@($alike | Where-Object App).Count) of $($alike.Count)$(if ($unlike) { '; not for ' + ($unlike -join ', ') })" `
+  (-not $unlike -and @($alike | Where-Object App).Count -eq 4)
+
+# ---------- Y. icons as their apps draw them now ----------
+"== Y. icons as their apps draw them now"
+# Live icons (LiveIcons) come from the window that stands in front of the taskbar while the setting is on. That window
+# is not put up here (LiveIcons.NoStandIn): the requests an app would send to the taskbar are made by hand and handed to
+# TrayChannels.Note as the window hands them over, with the answer the taskbar gave, and nothing is sent to Explorer
+# (other than asking it where an icon is) or to any other program. They name the taskbar's own window, so they count as requests about icons 0xBEEF and so on of
+# Explorer's, which has no such icons. The pictures are plain red and blue squares made here. Last, the window's own
+# procedure is called by hand, with a window of this test playing the taskbar.
+$liveT = T 'LiveIcons'; $nativeT = T 'Native'
+$liveT.GetField('NoStandIn', $BF).SetValue($null, $true)
+$listT = [Collections.Generic.IReadOnlyList`1].MakeGenericType($entT)
+$noteM = (T 'TrayChannels').GetMethod('Note', $BF); $picM = (T 'Gfx').GetMethod('Picture', $BF, $null, [Type[]]@($entT), $null); $setLiveM = M $liveT 'Set'
+$forM = $liveT.GetMethod('For', $BF, $null, [Type[]]@($entT), $null); $forAllM = $liveT.GetMethod('For', $BF, $null, [Type[]]@($entT, $listT), $null)
+$stampM = M $liveT 'Stamp'
+Add-Type -AssemblyName System.Drawing
+function Square($color) { $b = [System.Drawing.Bitmap]::new(16, 16); $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear($color); $g.Dispose(); $h = $b.GetHicon(); $b.Dispose(); $h }
+function Lo32($v) { [BitConverter]::ToInt32([BitConverter]::GetBytes([long]$v), 0) }
+# a Shell_NotifyIcon request as it reaches the taskbar's window: { signature, NIM_ message, NOTIFYICONDATA with 32-bit
+# handles }, handed to $use as the WM_COPYDATA's lParam
+function With-Request([uint32]$what, [IntPtr]$hwnd, [uint32]$uid, [uint32]$flags, [IntPtr]$icon, [scriptblock]$use, [uint32]$version = 0, [uint32]$callback = 0) {
+  $size = 964; $data = [Runtime.InteropServices.Marshal]::AllocHGlobal($size); $cds = [Runtime.InteropServices.Marshal]::AllocHGlobal(24)
+  try {
+    [Runtime.InteropServices.Marshal]::Copy([byte[]]::new($size), 0, $data, $size)
+    foreach ($f in @(@(0, 0x34753423), @(4, $what), @(8, 956), @(12, $hwnd.ToInt64()), @(16, $uid), @(20, $flags), @(24, $callback), @(28, $icon.ToInt64()), @(808, $version))) {
+      [Runtime.InteropServices.Marshal]::WriteInt32($data, $f[0], (Lo32 $f[1])) }
+    [Runtime.InteropServices.Marshal]::WriteInt64($cds, 0, 1); [Runtime.InteropServices.Marshal]::WriteInt32($cds, 8, $size)
+    [Runtime.InteropServices.Marshal]::WriteIntPtr($cds, 16, $data)
+    & $use $cds
+  } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($cds); [Runtime.InteropServices.Marshal]::FreeHGlobal($data) }
+}
+# as the window hands it over, with the taskbar's answer: Explorer turns down an add for an icon it has already
+function Tray-Request([uint32]$what, [IntPtr]$hwnd, [uint32]$uid, [uint32]$flags, [IntPtr]$icon, [bool]$accepted = $false) {
+  With-Request $what $hwnd $uid $flags $icon { param($cds) [bool](Call $noteM $null @($cds, $accepted)) }
+}
+$script:liveAll = New-List $entT   # the records the app knows of, for the pictures (filled below)
+function Live-Of($e) { Call $forM $null @($e) }
+function Stamp-Of($e) { [long](Call $stampM $null @($e, $script:liveAll)) }
+# wait (at most 2 s) for the picture to be drawn on its own thread
+function Wait-Stamp($e, [long]$after) { for ($i = 0; $i -lt 40 -and (Stamp-Of $e) -le $after; $i++) { Pump 50 }; Stamp-Of $e }
+function Middle($bmp) { if (-not $bmp) { return 'none' }; $px = [byte[]]::new(4); $bmp.CopyPixels([System.Windows.Int32Rect]::new(8, 8, 1, 1), $px, 4, 0); "$($px[2]),$($px[1]),$($px[0])" }
+$taskbar = Call (M $nativeT 'FindTopLevel') $null @('Shell_TrayWnd', $false)
+if ($taskbar -eq [IntPtr]::Zero) { Check "live icons: no taskbar window to make requests about (no Explorer): skipped" $true }
+else {
+  $pidArgs = [object[]]@($taskbar, [uint32]0); [void]$nativeT.GetMethod('GetWindowThreadProcessId', $BF).Invoke($null, $pidArgs)
+  $shellPath = Call (M $nativeT 'ProcessPath') $null @([uint32]$pidArgs[1])
+  function Live-Entry($key, $exe, $tip, [uint32]$uid) { $e = Reg-Entry $key $exe $tip; $entT.GetProperty('Uid').SetValue($e, [Nullable[uint32]]$uid); $e }
+  $le = Live-Entry 'live1' $shellPath 'Live test' 0xBEEF; $script:liveAll.Add($le)
+  $red = Square ([System.Drawing.Color]::Red); $blue = Square ([System.Drawing.Color]::Blue)
+  try {
+    Call $setLiveM $null @($false) | Out-Null
+    $offAnswer = Tray-Request 0 $taskbar 0xBEEF 0x3 $red; Pump 300
+    Check "setting off: an icon's new picture is not kept: $(Middle (Live-Of $le)), stamp $(Stamp-Of $le); Explorer's answer is passed on (asked: $offAnswer)" `
+      ($null -eq (Live-Of $le) -and (Stamp-Of $le) -eq 0 -and -not $offAnswer)
+
+    Call $setLiveM $null @($true) | Out-Null
+    $addAnswer = Tray-Request 0 $taskbar 0xBEEF 0x3 $red; $s1 = Wait-Stamp $le 0
+    $shown = Call $picM $null @($le); $live1 = Live-Of $le
+    Check "setting on, the app adds its icon in red: kept ($(Middle $live1), stamp $s1), and the pop-up shows that picture: $([object]::ReferenceEquals($shown, $live1)); Explorer's answer is passed on (asked: $addAnswer)" `
+      ($s1 -gt 0 -and (Middle $live1) -eq '255,0,0' -and [object]::ReferenceEquals($shown, $live1) -and -not $addAnswer)
+    [void](Tray-Request 1 $taskbar 0xBEEF 0x4 ([IntPtr]::Zero)); Pump 300; $s2 = Stamp-Of $le
+    [void](Tray-Request 1 $taskbar 0xBEEF 0x2 $blue); $s3 = Wait-Stamp $le $s2
+    Check "a change of its tooltip only keeps the picture (stamp $s1 -> $s2); a new picture in blue replaces it: $(Middle (Live-Of $le)), stamp $s3" `
+      ($s2 -eq $s1 -and $s3 -gt $s2 -and (Middle (Live-Of $le)) -eq '0,0,255')
+    $otherId = Live-Entry 'live2' $shellPath 'Live test' 0xBEF0
+    $otherApp = Live-Entry 'live3' 'C:\TrayFoldersTest\Other\other.exe' 'Live test' 0xBEEF
+    $guarded = Live-Entry 'live4' $shellPath 'Windows Security' 0xBEEF
+    Check "another icon of the same program, the same id of another program, and an icon that is security software get nothing: $(Middle (Live-Of $otherId)), $(Middle (Live-Of $otherApp)), $(Middle (Live-Of $guarded))" `
+      ($null -eq (Live-Of $otherId) -and $null -eq (Live-Of $otherApp) -and $null -eq (Live-Of $guarded))
+
+    # A program whose icon id changes with every start: its record names an old id (0xB0B). Its one icon goes with
+    # it, also when another record of the same icon (same name) names that icon's id, but not an icon whose id a
+    # record of another icon of the program names, nor one of two.
+    $moved = Live-Entry 'live6' $shellPath 'Live test' 0xB0B
+    $named = Live-Entry 'live8' $shellPath 'Another icon' 0xBEEF
+    $alone = New-List $entT; $alone.Add($moved)
+    $both = New-List $entT; $both.Add($moved); $both.Add($named)
+    $twin = New-List $entT; $twin.Add($moved); $twin.Add($le)
+    $m1 = Call $forAllM $null @($moved, $alone); $m2 = Call $forAllM $null @($moved, $both); $m4 = Call $forAllM $null @($moved, $twin)
+    $second = Live-Entry 'live7' $shellPath 'Live test' 0xBEF1
+    [void](Tray-Request 0 $taskbar 0xBEF1 0x3 $red); for ($i = 0; $i -lt 40 -and $null -eq (Live-Of $second); $i++) { Pump 50 }
+    $m3 = Call $forAllM $null @($moved, $alone)
+    [void](Tray-Request 2 $taskbar 0xBEF1 0 ([IntPtr]::Zero)); Pump 300
+    Check "an icon whose id changed since its record was made: its program's one icon $(Middle $m1), also with a record of it under that id: $(Middle $m4); not when another icon's record names that id: $(Middle $m2); not when the program has two icons: $(Middle $m3)" `
+      ((Middle $m1) -eq '0,0,255' -and (Middle $m4) -eq '0,0,255' -and $null -eq $m2 -and $null -eq $m3)
+
+    # a request about an icon of this program (the folder icons are ours) is not kept
+    $own = [System.Windows.Interop.HwndSource]::new(0, 0, 0, 0, 0, 'live test', [IntPtr]::Zero)
+    try {
+      $ownPath = Call (M $nativeT 'ProcessPath') $null @([uint32][Environment]::ProcessId)
+      $oe = Live-Entry 'live5' $ownPath 'Live test' 0xBEEF
+      [void](Tray-Request 0 $own.Handle 0xBEEF 0x3 $red); Pump 300
+      Check "a request about an icon of the app's own is not kept: $(Middle (Live-Of $oe))" ($null -eq (Live-Of $oe))
+    } finally { $own.Dispose() }
+
+    [void](Tray-Request 2 $taskbar 0xBEEF 0 ([IntPtr]::Zero)); Pump 300; $afterDelete = Live-Of $le
+    [void](Tray-Request 0 $taskbar 0xBEEF 0x3 $red); $s4 = Wait-Stamp $le $s3; $live2 = Live-Of $le
+    # many apps give the same picture again with each change of the tooltip: nothing to draw again
+    [void](Tray-Request 1 $taskbar 0xBEEF 0x6 $red); Pump 500; $s5 = Stamp-Of $le; $same = [object]::ReferenceEquals((Live-Of $le), $live2)
+    Call $setLiveM $null @($false) | Out-Null; $afterOff = Live-Of $le
+    $fallback = Call $picM $null @($le)
+    Check "the app takes its icon away: $(Middle $afterDelete); added again: kept (stamp $s4); the same picture again: stamp $s5, the same picture kept: $same; the setting off: $(Middle $afterOff), and the picture is Windows' again: $(-not [object]::ReferenceEquals($fallback, $live2))" `
+      ($null -eq $afterDelete -and $s4 -gt $s3 -and $s5 -eq $s4 -and $same -and $null -eq $afterOff -and (Stamp-Of $le) -eq 0 -and
+       $null -ne $live2 -and -not [object]::ReferenceEquals($fallback, $live2))
+  }
+  finally {
+    Call $setLiveM $null @($false) | Out-Null
+    [void](T 'Native').GetMethod('DestroyIcon', $BF).Invoke($null, @($red)); [void](T 'Native').GetMethod('DestroyIcon', $BF).Invoke($null, @($blue))
+  }
+
+  # The window's own procedure, with a window of this test as the taskbar (TrayChannels._real): what it answers to
+  # icon requests decides what the app hears and how the icon is called from then on.
+  if (-not ('PretendTaskbar' -as [type])) {
+    Add-Type -ReferencedAssemblies ([System.Windows.Interop.HwndSource].Assembly.Location), ([System.Windows.Threading.DispatcherObject].Assembly.Location) -TypeDefinition @'
+using System; using System.Windows.Interop;
+public sealed class PretendTaskbar : IDisposable {
+    public readonly HwndSource Window = new HwndSource(0, 0, 0, 0, 0, "pretend taskbar", IntPtr.Zero);
+    public int Answer, Requests, Closes;
+    public PretendTaskbar() { Window.AddHook(Hook); }
+    public IntPtr Handle { get { return Window.Handle; } }
+    private IntPtr Hook(IntPtr h, int m, IntPtr w, IntPtr l, ref bool handled) {
+        if (m != 0x4A && m != 0x10) return IntPtr.Zero;   // WM_COPYDATA, WM_CLOSE
+        if (m == 0x4A) Requests++; else Closes++;
+        handled = true;
+        return m == 0x4A ? new IntPtr(Answer) : IntPtr.Zero;
+    }
+    public void Dispose() { Window.Dispose(); }
+}
+'@
+  }
+  $chT2 = T 'TrayChannels'; $realF = $chT2.GetField('_real', $BF); $oldReal = $realF.GetValue($null); $wndM = $chT2.GetMethod('WndProc', $BF)
+  $channelsF = $chT2.GetField('Channels', $BF)
+  function Channel([uint32]$uid) { @($channelsF.GetValue($null)) | Where-Object { $_.Uid -eq $uid -and $_.Hwnd -eq $taskbar } | Select-Object -First 1 }
+  $pretend = [PretendTaskbar]::new(); $sink = [System.Windows.Interop.HwndSource]::new(0, 0, 0, 0, 0, 'stand-in test', [IntPtr]::Zero)
+  function Through-Window([uint32]$what, [uint32]$uid, [int]$answer, [uint32]$version = 0) {
+    $pretend.Answer = $answer
+    With-Request $what $taskbar $uid 0x1 ([IntPtr]::Zero) { param($cds) (Call $wndM $null @($sink.Handle, [uint32]0x4A, [IntPtr]::Zero, $cds)).ToInt64() } $version 0x8123
+  }
+  try {
+    $realF.SetValue($null, $pretend.Handle)
+    $a1 = Through-Window 0 0xC0DE 1; [void](Through-Window 4 0xC0DE 1 4); $c = Channel 0xC0DE; $k1 = "$($c.Announced) v$($c.Version)"
+    $a2 = Through-Window 0 0xC0DE 0; $k2 = "$($c.Announced) v$($c.Version)"
+    $a3 = Through-Window 0 0xC0DE 1; $k3 = "$($c.Announced) v$($c.Version)"
+    Check "an icon added and set to layout 4: answered $a1, $k1; added again and turned down (it is there): the app hears $a2, the layout stays: $k2; added and taken (a fresh start): $a3, $k3; all passed on: $($pretend.Requests)" `
+      ($a1 -eq 1 -and $k1 -eq 'True v4' -and $a2 -eq 0 -and $k2 -eq 'True v4' -and $a3 -eq 1 -and $k3 -eq 'True v0' -and $pretend.Requests -eq 4)
+    $a4 = Through-Window 0 0xC0DF 0; $d = Channel 0xC0DF
+    Check "an add turned down for an icon not heard of before: the app hears $a4; its message is noted (0x$('{0:X}' -f $d.Callback)), its layout is left to the first right click: announced $($d.Announced), '$($d.Source)'" `
+      ($a4 -eq 0 -and $null -ne $d -and $d.Callback -eq 0x8123 -and -not $d.Announced)
+
+    $wp = [Runtime.InteropServices.Marshal]::AllocHGlobal(40)
+    try {
+      [Runtime.InteropServices.Marshal]::Copy([byte[]]::new(40), 0, $wp, 40); [Runtime.InteropServices.Marshal]::WriteIntPtr($wp, 0, $sink.Handle)
+      [Runtime.InteropServices.Marshal]::WriteInt32($wp, 32, 0x43)   # SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE
+      [void](Call $wndM $null @($sink.Handle, [uint32]0x46, [IntPtr]::Zero, $wp)); $shown = [Runtime.InteropServices.Marshal]::ReadInt32($wp, 32)
+    } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($wp) }
+    $closed = (Call $wndM $null @($sink.Handle, [uint32]0x10, [IntPtr]::Zero, [IntPtr]::Zero)).ToInt64()
+    $alive = [bool](Call (M $nativeT 'IsWindow') $null @($sink.Handle))
+    # a close is not passed on: one meant for this app (ending it gently closes each of its windows) would make the
+    # taskbar ask to shut Windows down
+    Check "a program that shows 'the taskbar' does not show the stand-in: flags 0x43 -> 0x$('{0:X}' -f $shown); one that closes it does not reach the taskbar ($($pretend.Closes)) and the stand-in stays: $alive" `
+      ($shown -eq 0x3 -and $closed -eq 0 -and $pretend.Closes -eq 0 -and $alive)
+  }
+  finally {
+    $realF.SetValue($null, $oldReal); $pretend.Dispose(); $sink.Dispose()
+    $list = $channelsF.GetValue($null)
+    foreach ($c in @($list)) { if ($c.Hwnd -eq $taskbar) { [void]$list.Remove($c) } }
+  }
+}
+$cfgXaml = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\TrayFolders\ManagerWindow.xaml')
+$liveDefault = ([Activator]::CreateInstance($cfgT)).ShowLiveIcons
+# a file of version 0.1.0 has no such setting: it is on there too
+$oldFile = [System.Text.Json.JsonSerializer]::Deserialize('{ "Folders": [] }', $cfgT, [System.Text.Json.JsonSerializerOptions]$null)
+Check "the setting is on unless the user unticks it (new settings: $liveDefault, a file without it: $($oldFile.ShowLiveIcons)), and the settings page has its box: $($cfgXaml -match 'x:Name="LiveBox"')" `
+  ($liveDefault -eq $true -and $oldFile.ShowLiveIcons -eq $true -and $cfgXaml -match 'x:Name="LiveBox"')
+# it acts only while a folder in the tray holds icons: before anything is grouped nothing stands in front of the taskbar
+function Wants($folders, [bool]$on = $true) {
+  $c = [Activator]::CreateInstance($cfgT); $c.ShowLiveIcons = $on
+  foreach ($f in $folders) { $c.Folders.Add($f) }
+  $c.WantsLiveIcons
+}
+function Test-Folder([int]$items, [bool]$hidden = $false, [bool]$single = $false) {
+  $f = [Activator]::CreateInstance($folderT); $f.Name = 'live'; $f.Hidden = $hidden; $f.ShowSingleIcon = $single
+  for ($i = 0; $i -lt $items; $i++) { $it = [Activator]::CreateInstance($itemT); $it.RegKey = "live$i"; $it.ExePath = "C:\TrayFoldersTest\live$i.exe"; $f.Items.Add($it) }
+  $f
+}
+$wNone = Wants @(); $wEmpty = Wants @((Test-Folder 0)); $wHidden = Wants @((Test-Folder 2 $true)); $wSingle = Wants @((Test-Folder 1 $false $true))
+$wFolder = Wants @((Test-Folder 0), (Test-Folder 2)); $wOff = Wants @((Test-Folder 2)) $false
+$holdNothing = [bool](Call (M (T 'TrayChannels') 'Hold') $null @(0)); $holds = (T 'TrayChannels').GetField('_holds', $BF).GetValue($null)
+Check "live icons act only while a folder in the tray holds icons: no folder $wNone, an empty one $wEmpty, a hidden one $wHidden, one that shows its single icon itself $wSingle, a folder of two $wFolder, unticked $wOff; and in these checks nothing is held in front of the taskbar ($holdNothing, holds $holds)" `
+  (-not $wNone -and -not $wEmpty -and -not $wHidden -and -not $wSingle -and $wFolder -and -not $wOff -and -not $holdNothing -and $holds -eq 0)
+
+# ---------- Z. tray records after an app update ----------
+"== Z. versioned app paths"
+$fakeRoot = "$testKey\Updates"
+$rootF.SetValue($null, $fakeRoot)
+try {
+  $c = [Activator]::CreateInstance($cfgT); Set-Config $c
+  $folder = $c.AddFolder('Updates')
+  $chat = Example-Item 'chat'; $chat.Name = 'Work'; $chat.HideWhenClosed = $true
+  $chat.ExePath = "$dataDir\WindowsApps\Example.Chat_1.2.3.0_x64__publisher\app\chat.exe"
+  $mail = Example-Item 'mail'; $mail.ExePath = "$dataDir\Mail\app-1.2.3\mail.exe"
+  $folder.Items.Add($chat); $folder.Items.Add($mail)
+  $newChat = $chat.ExePath.Replace('1.2.3', '2.0.0')
+  $newMail = $mail.ExePath.Replace('1.2.3', '1.2.4')
+  function Updated-Record($key, $tip, $path, $uid = 1) {
+    New-Record $key $tip $uid
+    Set-ItemProperty -LiteralPath "HKCU:\$fakeRoot\$key" -Name ExecutablePath -Value $path
+    New-Item -ItemType File -Path $path -Force | Out-Null
+  }
+  Updated-Record 'mail' 'New mail title' $newMail
+  Updated-Record 'other' $chat.Title ($newChat.Replace('publisher', 'another'))
+  Call $hide $null @() | Out-Null
+  Check "a stable tray key follows the new program folder, a different publisher is ignored" `
+    ($mail.ExePath -eq $newMail -and $mail.Title -eq 'New mail title' -and $chat.RegKey -eq 'chat' -and (Switches) -eq 'mail=0 other=1')
+  Updated-Record 'new' $chat.Title $newChat
+  Updated-Record 'second' $chat.Title $newChat 2
+  Call $hide $null @() | Out-Null
+  Check "two matching icons leave the old link alone" ($chat.RegKey -eq 'chat' -and (Kept $c) -eq 'mail')
+  Set-ItemProperty -LiteralPath "HKCU:\$fakeRoot\second" -Name InitialTooltip -Value 'Other icon'
+  Call $hide $null @() | Out-Null
+  $savedChat = (Saved).Folders[0].Items[0]
+  $again = Call (M $regT 'Relink') $null @($c, (Call (M $regT 'ReadAll') $null @()))
+  Check "a new tray key is saved once, keeping the folder, name and eye setting, and only its icon is hidden" `
+    ($savedChat.RegKey -eq 'new' -and $savedChat.ExePath -eq $newChat -and $savedChat.Name -eq 'Work' -and $savedChat.HideWhenClosed -and
+     (Switches) -eq 'mail=0 new=0 other=1 second=1' -and -not $again)
+}
+finally { $rootF.SetValue($null, $realRoot) }
 }
 finally {
   $appT.GetField('ExitOverride', $BF).SetValue($null, $null); (T 'TrayRegistry').GetField('RefuseWrite', $BF).SetValue($null, $null)

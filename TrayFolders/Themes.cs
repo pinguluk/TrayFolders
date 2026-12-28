@@ -192,6 +192,22 @@ internal static class Themes
     public static Color InkOn(Color surface) =>
         Contrast(Colors.White, surface) >= Contrast(Colors.Black, surface) ? Colors.White : Colors.Black;
 
+    internal static Color IconBackdrop(AppConfig cfg, bool light, bool taskbarLight)
+    {
+        if (cfg.IconBackground == "none" || cfg.IconBackgroundOpacity == 0) return Colors.Transparent;
+        Color background;
+        if (IsColor(cfg.IconBackground)) background = Parse(cfg.IconBackground);
+        else if (light == taskbarLight) return Colors.Transparent;
+        else background = Parse(taskbarLight ? "#E9E9EE" : "#2B2B30");
+        return Alpha(background, (byte)Math.Round(cfg.IconBackgroundOpacity * 255.0 / 100));
+    }
+
+    internal static Color TaskbarColor(bool light) =>
+        light ? Color.FromRgb(0xED, 0xED, 0xF0) : Color.FromRgb(0x1C, 0x1C, 0x1F);
+
+    internal static Color TrayInk(Color? tile, bool light) =>
+        InkOn(Over(tile ?? Colors.Transparent, TaskbarColor(light)));
+
     public static void Apply(AppConfig cfg)
     {
         var theme = Resolve(cfg.Theme, cfg.ThemeColor);
@@ -269,9 +285,7 @@ internal static class Themes
         if (Worst(flyStatus, flyOn) < 4.5) flyStatus = flyInk;
         // Behind each icon in the pop-up. Left to the app: tray icons are drawn for the taskbar, so a light
         // pop-up over a dark taskbar's white icons (or the other way round) gets a soft square behind them.
-        Color backdrop = cfg.IconBackground == "none" ? Colors.Transparent
-            : IsColor(cfg.IconBackground) ? Parse(cfg.IconBackground)
-            : flyLight == taskbarLight ? Colors.Transparent : Parse(taskbarLight ? "#E9E9EE" : "#2B2B30");
+        Color backdrop = IconBackdrop(cfg, flyLight, taskbarLight);
 
         Current = theme;
         AccentColor = accent;
@@ -307,7 +321,6 @@ internal static class Themes
             ["WarnBg"] = warnBg,
             ["WarnEdge"] = Parse(dark ? "#6A5522" : "#EBD88A"),
             ["WarnInk"] = Parse(dark ? "#F5E7BD" : "#2B2620"),
-            ["StatusInk"] = Legible(Parse(dark ? "#FFB36B" : "#A14A00"), window, dark, 4.5),
             ["FlyBg"] = fly,
             ["FlyEdge"] = Alpha(flyInk, 0x33),
             ["FlyInk"] = flyInk,

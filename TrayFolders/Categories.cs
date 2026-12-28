@@ -263,6 +263,28 @@ internal static class AppInfo
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
         ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0";
 
+    private static string WindowsBuild
+    {
+        get
+        {
+            var version = Environment.OSVersion.Version;
+            string windows = version.Build >= 22000 ? "Windows 11" : "Windows " + version.Major;
+            return $"{windows} (build {version.Build}, {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})";
+        }
+    }
+    internal static string Details(int scale) => $"Tray Folders {Version} · {WindowsBuild} · {scale}%";
+
+    // Field IDs match the issue forms in .github/ISSUE_TEMPLATE. Never include log contents or tray data.
+    internal static string ReportUrl(bool feedback, bool details, int scale)
+    {
+        string form = feedback ? "feature_request.yml" : "bug_report.yml";
+        string url = IssuesUrl + "/new?template=" + form;
+        if (!details) return url;
+        if (feedback) return url + "&idea=" + Uri.EscapeDataString("\n\n" + Details(scale));
+        return url + "&version=" + Uri.EscapeDataString(Version) + "&windows=" + Uri.EscapeDataString(WindowsBuild)
+                   + "&display=" + Uri.EscapeDataString($"{scale}%");
+    }
+
     /// <summary>Open a web page or a file with the program Windows uses for it.</summary>
     public static void Open(string target)
     {

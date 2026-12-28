@@ -19,7 +19,18 @@ internal sealed class FlyoutTile : INotifyPropertyChanged
     /// <summary>Only for an icon with a name of the user's own: that name, and what the app calls it.</summary>
     public string? Tip => Item.HasOwnName ? $"{Item.Name}\nThe app calls it: {Item.Title}" : null;
     public string AppName => Item.HasOwnName ? $"The app calls it: {Item.Title}" : "";
-    public ImageSource? Picture { get; init; }
+    private ImageSource? _picture;
+    /// <summary>Set again while the folder is open when the app gives its icon a new picture (live icons).</summary>
+    public ImageSource? Picture
+    {
+        get => _picture;
+        set
+        {
+            if (ReferenceEquals(_picture, value)) return;
+            _picture = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Picture)));
+        }
+    }
 
     private double _opacity = 1;
     public double Opacity
@@ -190,6 +201,12 @@ internal partial class FlyoutWindow : Window
         else Opacity = 1;
     }
 
+    /// <summary>Show the icons' pictures as they are now: an app gave its icon a new one (<see cref="LiveIcons"/>).</summary>
+    internal void RefreshPictures(IReadOnlyList<TrayRegEntry> entries)
+    {
+        foreach (var tile in _tiles) tile.Picture = Gfx.PictureFor(tile.Item, entries);
+    }
+
     /// <summary>
     /// A picture of a folder as it would open with the settings as they are now, for the preview on the settings
     /// page. Nothing comes on screen: a pop-up of its own is filled, laid out in memory, drawn and dropped.
@@ -254,8 +271,8 @@ internal partial class FlyoutWindow : Window
                 Opacity = given && !running!.Contains(i.ExePath) ? 0.4 : 1,
             }));
         int n = _tiles.Count;
-        EmptyText.Text = folder.Items.Count == 0 ? "Empty folder. Right-click its icon, then Folder settings."
-                                                 : "None of this folder's apps is open right now.";
+        EmptyText.Text = Ui.Text(folder.Items.Count == 0 ? "Empty folder. Right-click its icon, then Folder settings."
+                                                         : "None of this folder's apps is open right now.");
         ApplyLook(n);
         Tiles.ItemsSource = _tiles;
         Tiles.Width = _cols * _tileW;
@@ -536,7 +553,7 @@ internal partial class FlyoutWindow : Window
         _ghost = CarryIcon();   // before the icon fades
         _pressTile.Dragging = true;
         _closeTimer?.Stop();
-        Header.Text = "Drop where it should go";
+        Header.Text = Ui.Text("Drop where it should go");
         // Last, with everything in place: taking the mouse makes WPF report a mouse move at once, which comes
         // back into Tiles_MouseMove before this call returns. It also takes the press away from the icon's
         // button, so letting go is not a click.

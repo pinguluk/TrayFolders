@@ -11,7 +11,7 @@
     <RootNamespace>TrayFolders</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>0.2.0</Version>
+    <Version>1.0.0</Version>
     <Product>Tray Folders</Product>
     <!-- the file description Windows shows for the exe (Task Manager, the file's Properties) -->
     <AssemblyTitle>Tray Folders</AssemblyTitle>
@@ -30,6 +30,7 @@
   <ItemGroup>
     <Resource Include="app.ico" />
     <EmbeddedResource Include="categories.json" LogicalName="categories.json" />
+    <EmbeddedResource Include="Languages.tsv" LogicalName="Languages.tsv" />
   </ItemGroup>
 
 </Project>

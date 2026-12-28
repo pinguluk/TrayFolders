@@ -4,7 +4,7 @@
 
 `tests/offscreen.ps1` checks what can be checked without a real tray and a real mouse. It loads the built app
 into PowerShell, creates its windows far outside the screen (or only lays them out in memory), works their
-buttons and boxes the way a click would, and compares what comes out. It reports 305 checks, in parts:
+buttons and boxes the way a click would, and compares what comes out. It reports 366 checks, in parts:
 
 - **A** the category list: sample apps land in the expected categories, a list of your own is asked first,
   a broken one is reported, and the list in the repository passes the same check the build runs
@@ -12,13 +12,18 @@ buttons and boxes the way a click would, and compares what comes out. It reports
 - **C** themes: every colour is there in every theme, and every text colour keeps its contrast on every
   surface it is drawn on, also under the pointer and pressed, over every theme, every highlight colour and
   colours of one's own
-- **D** folder icons in the tray, with and without their tile, on a dark and a light taskbar
+- **D** folder icons in the tray, with and without their tile, on a dark and a light taskbar, and the size of
+  a single icon in a folder (three quarters of the width by default, centred) at four tray sizes.
+  The checks also measure the layout of two to four icons, the fit of a picture with transparent margins
+  and the optional padding at 24 pixels.
 - **E** the folder pop-up: its size and layout, reordering by dragging, icons of apps that are not running,
   where it opens
 - **F** the window: both pages in several themes, and **App settings…** and **Folder settings…**
 - **G** the window's controls: reordering folders and icons, the add button, the eye buttons, the Exit
   button, every choice on the Settings page and the saved file, the colour picker, the arrow's box, the
-  preview
+  preview, the box that shows a folder's single icon itself (also toggled as a screen reader does), and the
+  line about what was just done: above both pages with the strips, in that order, its OK, and the note that
+  no folder icon is left in the tray
 - **H** changes that Windows refuses: what the strip says, **Try again**, what `--restore` says and its exit
   code
 - **I** the settings file after an older version of the app rewrote it, and one that is damaged, missing or
@@ -61,6 +66,22 @@ buttons and boxes the way a click would, and compares what comes out. It reports
   connection, no answer in time, an error from GitHub, nothing found and an answer that cannot be read
   (plain words, never the text of the error), the details in the troubleshooting log, the two addresses
   asked, the tooltips, and that opening the window asks nothing
+- **W** a program's own icon, whatever its file is called
+- **X** `tools/suggest-categories.ps1` matches keywords the way the app does
+- **Y** icons as their apps draw them now: the requests an app sends the taskbar are made by hand and handed
+  to the code that reads them, with no window in front of the taskbar and nothing sent to any program. With
+  the setting off nothing is kept; on, a new picture is kept and shown in place of Windows' and a later one
+  replaces it, a change of tooltip keeps it, other icons, other programs, security software and the app's own
+  icons get nothing, and it goes when the app takes its icon away or the setting goes off. A program whose icon
+  id changed gets its one icon's picture, but not one another record names, nor one of two. Then the window's
+  own procedure, with a window of the test as the taskbar: an add the taskbar turns down keeps the layout the
+  app agreed on and the app hears the no, one it takes starts afresh, a request to show the window leaves it
+  hidden, and one to close it neither closes it nor reaches the taskbar. The same picture given again is kept as
+  it was. The setting is on in new settings and in a file without it, and acts only while a folder in the tray
+  holds icons. Part N checks that only the folder whose pictures changed is drawn again. No check puts a window
+  in front of the real taskbar: while the checks run the app holds no such window at all
+- **Z** app updates that change the version in the program path. A folder follows an icon with the same
+  tray key or a new one, keeps its name and eye setting, and skips ambiguous matches and other publishers
 
 Build first, then run it from the repository's folder:
 
@@ -212,7 +233,9 @@ picker, icon background, live preview, the list in two parts). Again without the
 - **Folder icon background, by script**: "A colour…" puts a tile in the highlight colour there at once and
   opens the picker; a typed colour shows in the preview, on every folder card and in the saved file; a
   symbol sits on the tile in white on a dark colour and in black on a pale one; "None" and "Automatic" keep
-  the colour for later; hand-edited values are brought back. Icons at 16, 24 and 32 px in four colours on a
+  the colour for later. The slider changes the background transparency and keeps its value across styles.
+  Both colour squares reopen their pickers. Padding starts off and stays set when the background changes.
+  Hand-edited values are brought back. Icons at 16, 24 and 32 px in four colours on a
   dark and a light taskbar strip were looked at
 - **The arrow's box, by script**: ticking and unticking it changes Windows' value, the saved setting, the
   preview and the note; an arrow switched off in Windows itself shows as ticked without the app taking it

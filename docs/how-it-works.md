@@ -22,8 +22,9 @@ a grouped icon is moved into the `^` hidden-icons area, where the app still reac
   hid is put back.
 - Leaving the app (Exit in a folder icon's menu) puts them back as well, and the next start hides them
   again. Windows keeps its own list of where each tray icon sits (`UIOrderList` in the same registry key),
-  and hiding does not change that list, so an icon returns to the place it had. If Windows refuses to put
-  one back, a message says so before the app goes, since nothing tries again after that.
+  and hiding does not change that list, so an icon returns to the place it had. The taskbar reads that list
+  only when it starts and writes it when an icon is dragged, so editing it moves nothing. If Windows refuses
+  to put one back, a message says so before the app goes, since nothing tries again after that.
 - When Windows shuts down or you sign out and the app starts with Windows, the icons are left hidden on
   purpose: the app is back before anyone looks at the tray.
 - If the app is ended some other way (killed, a crash, the power goes), nothing puts the icons back. They
@@ -43,8 +44,9 @@ a grouped icon is moved into the `^` hidden-icons area, where the app still reac
   also undoes a hidden-icons menu that was left invisible by a kill in the middle of a click, as every
   normal start does. By hand: Settings → Personalization → Taskbar → Other system tray icons, where
   **Hidden icon menu** is the arrow.
-- If the tray still looks wrong a few seconds after a change, the manager shows a yellow banner with a
-  **Restart Explorer…** button. That has not been needed since the app is started the normal way.
+- If the tray still looks wrong after Windows settles, **Restart Tray Folders** starts another copy that
+  waits for the current one to exit. It checks again after startup. If the problem persists, it offers
+  **Restart Explorer…** with a confirmation dialog. A successful check clears the retry state.
 
 ## How clicks are forwarded
 
@@ -77,6 +79,7 @@ gets a program it does not know yet:
   elevated or as a system service, so the question may never arrive. The app does not try to find the
   number another way. Unless such a program refreshes its icon while the app is listening, clicks on its
   icon go through Explorer.
+
 - **Security software** (antivirus, endpoint protection) is never asked, and a click on its icon in a folder
   always goes through Explorer, even when the app heard its number by reading along.
 
@@ -93,6 +96,41 @@ remembered instead.
 
 A program that was asked twice without result, or that reacts to neither layout twice, is left to the
 fallback.
+
+### Icons as they are now
+
+Windows keeps a picture of each tray icon in its record under `NotifyIconSettings` (`IconSnapshot`), but
+writes it only when the record has none, so it never changes. Each new picture an app gives its icon travels
+in the same message as its registration (`Shell_NotifyIcon`, which sends `WM_COPYDATA` to the first top-level
+window of class `Shell_TrayWnd`). With **Show icons as their apps draw them now** on (the default), the hidden
+window used for asking stays in front of the taskbar while a folder in the tray holds icons, on a thread of
+its own. Every tenth of a second it takes the taskbar's place and size and steps back in front of it if a
+click on the taskbar brought that to the front. It goes away at once if the taskbar does (Explorer ended or
+restarts), and stands again once the new taskbar has been up for three seconds (measured from the start of its
+process when the app did not see it come). It is never shown: a request to show it is turned into one that
+leaves it hidden.
+
+It passes every icon request on to the visible taskbar, one at a time and in the order they came, and returns
+the taskbar's answer as soon as it is given (waiting up to ten seconds, and not at all for a taskbar that has
+stopped responding). An add that Explorer turns down because it has the icon already changes nothing about how
+the icon is called. While programs asked to register again are still waiting for an answer, the window stays
+in front (also with the setting off), and the quiet that ends the asking counts from the answer, since what an
+app sends next (the layout it wants) comes after it. Other messages meant for the taskbar are passed on as
+well (appbar messages, commands, and everything from `WM_USER` up). A request to close the window neither
+closes it nor is passed on: ending Tray Folders gently sends one to each of its windows, and the taskbar would
+answer it by asking to shut Windows down. A quit message posted to it does not end its thread's message loop.
+
+From each icon request it copies the icon handle (icons belong to the session, so another program's icon can
+be copied while the program waits for the answer), draws it on another thread and keeps the picture by program
+and icon id, or GUID. The same picture given again (many apps send the icon with each change of the tooltip)
+is no news. An icon whose program ended without taking it away goes back to Windows' picture within five
+seconds. A program whose icon id changes with every start, so that no record of its other icons names the id
+it uses now, gets the picture of its one icon, unless Explorer still has an icon under the record's own id.
+The pop-up and the folder icons use it in place of the snapshot, and the folders whose icons changed are drawn
+again at most twice a second, since some apps animate their icons. Each time the window comes (at the start,
+when the setting goes on, or when the first icon goes into a folder in the tray), the programs of the grouped
+icons are asked to register their icons again (as above), so their pictures are known as they are at that
+moment.
 
 ### Through Explorer (fallback)
 

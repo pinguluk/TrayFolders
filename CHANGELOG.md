@@ -1,16 +1,57 @@
 # Changelog
 
-All notable changes to Tray Folders. Versions follow [Semantic Versioning](https://semver.org/); while the
-version starts with 0, anything may still change.
+All notable changes to Tray Folders. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.2.0 - not released yet
+## 1.0.0 - 2026-12-28
+
+Tray Folders groups Windows 11 tray icons into folders. Hover over a folder to open it, then use the
+icons inside just as you would on the taskbar.
+
+### What's new since 0.1.0
+
+- **Get started** with a skippable walkthrough. Replay it in Settings → Help and feedback.
+  The main interface and tour are available in seven languages.
+- **Keep new icons organised** with optional automatic grouping. Tick **Skip** beside an icon to
+  exclude it from both manual and automatic grouping.
+- **Customise each folder** with a built-in symbol, a colour or your own file. Adjust tray padding,
+  transparency and the background opacity behind icons in the pop-up.
+- **See current icons** as apps update them. Tray Folders also reconnects icons after supported app
+  updates and lets you hide individual closed apps or entire folders.
+- **Keep control of your tray** with settings backups, import and export, and **Put all icons back now**.
+  If Windows delays a tray change, try restarting Tray Folders before restarting Explorer.
+
+### Installing or upgrading
+
+For Windows 11 x64. If you're upgrading, exit Tray Folders and extract the new build to the same folder.
+Your settings are kept in `%AppData%\TrayFolders`. No administrator rights are needed.
+
+Tray Folders checks GitHub for updates once a day by default. You can turn this off under
+**Settings → About**. Downloads and installation are manual. Bug reports and feedback open editable
+GitHub forms with optional version and display details.
+
+[User guide](https://github.com/pinguluk/TrayFolders/blob/v1.0.0/docs/guide.md) ·
+[Full changelog](https://github.com/pinguluk/TrayFolders/blob/v1.0.0/CHANGELOG.md#detailed-changes-in-100)
+
+## Detailed changes in 1.0.0
 
 ### Added
+
+- Skippable first-run tour with an animated example, in-app walkthrough and replay in Settings
+- Language picker for English, Spanish, French, German, Brazilian Portuguese, Simplified Chinese and Japanese
+- Daily GitHub release checks, enabled by default, with manual download and installation
+- Separate GitHub bug and feedback forms with optional basic diagnostics
+- Optional grouping of newly detected tray icons and per-icon exclusions for both grouping modes
+- Per-folder symbol colours, pop-up icon background opacity, faster tooltips and aligned checkbox descriptions
+- A Tray Folders restart and recheck before offering to restart Windows Explorer
 
 - Icons of apps that are not running can be left out of their folder instead of staying in it, faded: for
   all icons (Settings page) or one by one (the eye on an icon's chip). A click on a faded icon starts its app
 - A folder can be hidden: the eye on its card takes its icon out of the tray while the icons in it stay
   grouped
+- A folder that holds a single icon can show that icon itself in the tray instead of the folder: the box
+  **Show the icon itself, not the folder** on its card. Once a second icon joins, it is an ordinary folder
+  from then on. With only such folders the app has nothing to do in the tray, so closing the window closes
+  it and a start with Windows opens the window, as with no folders at all
 - An icon in a folder can have a name of your own: the pencil on its chip, or a double click on the chip.
   The window and the pop-up show it; the app's own name stays in the tooltips, and finding the icon and
   Auto-group still go by it. The name goes along to another folder. Version 0.1.0 does not know these names
@@ -20,19 +61,30 @@ version starts with 0, anything may still change.
   for the highlight colour. It replaces the box for typing `#RRGGBB`; a colour can still be typed in the
   picker
 - Icon background in the pop-up: decided by the app, none, or a colour
-- Background of the folder icons in the tray: a soft tile, none, or a tile in a colour of your own
+- Folder icons in the tray can have a soft blue tile, no background or a tile in a colour of your own.
+  The transparency slider fades the tile without fading the icons or changing their size.
+  **Add padding inside tray folders** restores the previous margins for app icons and built-in symbols.
+  Click the colour square beside **A colour…** to reopen the picker for the tray or the pop-up.
+  The tiny app icons use the space inside more fully. Two are centred side by side, a third sits below
+  them in the middle and four form a grid
 - "Hide Windows' ^ arrow": Windows' own menu of hidden icons is off while the app runs and back when it
   exits. A click that has to go through that menu switches the arrow on for as long as it takes
 - A live preview on the Settings page; changing "open on hover" or "close after a click" is acted out
 - **Exit Tray Folders** is also a button at the top right of the app's window, so the app can be stopped
   when no folder icon is in the tray
-- At the first start, a card on the Folders page says what the app changes in Windows and how to undo it
+- **Help and feedback** explains what the app changes in Windows and how to undo it
+- **Show icons as their apps draw them now** (Settings page): icons in folders and on the folder icons show
+  the picture their app gave them last, a chat app's mark for unread messages for example, instead of the one
+  Windows saved the first time it saw them. For this, a hidden stand-in for the taskbar's window stays in
+  front of the taskbar while a folder in the tray holds icons, and passes everything on; on unless unticked.
+  When it comes, the apps of the grouped icons are asked to register their icons again, so their pictures are
+  current at once. The card at the first start lists it among what the app changes in Windows
 - **Put all icons back now** on the Settings page puts every icon the app hid back in the tray, switches
   Windows' `^` arrow on again if the app switched it off and unticks "Hide grouped icons", without exiting
 - After a run that did not end with Exit or with the Windows session (the app was killed, crashed or lost
   power), the next start says in the window that the grouped icons stayed hidden
 - When Windows refuses the app's changes to the tray (security software can block them), the window says so
-  in a strip under both pages: how many changes were refused and what that means (grouped icons are not
+  in a strip above both pages: how many changes were refused and what that means (grouped icons are not
   hidden, icons could not be put back, the `^` arrow stays as it is), with "Try again" and a button that
   opens the Troubleshooting page. The strip goes away once a later try works. A failed save of the settings
   shows there too. `--restore` says what it could not do, and so does Exit, in a message before the app
@@ -70,13 +122,24 @@ version starts with 0, anything may still change.
   are in use. Lists of choices are no longer stops of their own for Tab
 - For contributors: `tests/offscreen.ps1` checks the windows, the themes, the settings file and more against
   the built app without showing anything on screen, and ends with a count and an exit code;
-  `tools/make-screenshots.ps1` draws the pictures in `docs/images`; `pwsh tools/check-categories.ps1` checks
+  `tools/make-screenshots.ps1` draws the pictures in `docs/images`; `pwsh tools/suggest-categories.ps1`
+  suggests keywords for apps the category list misses, from open lists of Windows programs, for a person to
+  check; `pwsh tools/check-categories.ps1` checks
   `categories.json` before a pull request. The build on GitHub runs that check first, the way the app judges
   a list it fetches: it turns down an `updated` day that has not come yet (every copy that fetched such a
   list would refuse all later ones until that day) and a changed list that kept its old date
 
 ### Changed
 
+- The app takes the visible window of the taskbar's class for the taskbar, so a hidden window of that class
+  that another program keeps in front of it is not mistaken for it
+- While the app asks programs about their icons, an add that Explorer turns down (it has the icon already)
+  no longer counts as a fresh registration, and the stand-in for the taskbar stays until each asked program's
+  answer has come and it has had time to say which layout it wants, so the layout an app agreed on is kept.
+  The stand-in is never shown, is not closed by a request to close it, and keeps working when another program
+  posts a quit message to it. After an Explorer restart it waits for the new taskbar to be three seconds old,
+  also for a question asked much later, and a question that could not be asked does not count against the
+  program
 - A DLL (or other file that stores icons) chosen as a folder's icon shows the first icon stored in it, not
   Windows' plain icon for DLLs. A program chosen as one shows its icon as before
 - The two buttons that go online (**Get the latest list from GitHub**, **Check for a newer version**) say in
@@ -91,6 +154,26 @@ version starts with 0, anything may still change.
   programs count is a fixed list of product names in the app that no category list can change. In
   `categories.json` the antivirus names moved from "Security" to the leave-alone list; password managers
   stay in "Security"
+- The category list knows 59 more tray apps: password managers, an AI client, messengers and mail apps, game
+  launchers, remote-support tools, VPN, proxy and download clients, screenshot tools, sync and backup
+  clients, a music player, a volume control, desktop tools and hardware tools. Keywords that caught the
+  wrong apps are narrower: Zoom is found by its company name or its "Zoom Workplace" title, so ZoomIt and
+  AeroZoom go to "Desktop tools"; Signal by its install folder or its company, so SignalRGB goes to
+  "Hardware"; Java programs no longer land in "Network" because of the `hotspot` in their runtime's folder;
+  Radmin Server, Radmin Viewer and the TiFLUX agent go to "Remote access" and FluxDown to "Network"; NVIDIA
+  PAIR and Lemonade Server go to "AI" instead of "Hardware"; "redis" and "codex" match only as whole words;
+  "mega", "warp" and "origin" are gone
+- Auto-group also sorts an app that is the only one of its kind: it gets a folder too, which shows that icon
+  itself in the tray until a second icon joins it. Before, such an icon was left out, so one game launcher
+  and one chat app were "nothing to combine". The message when Auto-group has nothing to do says why
+- App icons and built-in symbols have the same room with any folder background. A single app icon
+  fills three quarters of the folder's width by default, so it remains recognisable as a folder
+- What the window has to say is at the top, under the tabs, above both pages, in sight however far the
+  folders are scrolled. The line about what was just done was under the list of folders, and only on the
+  Folders page; it now has an OK button to put it away, and a screen reader reads it out. The strips (what
+  Windows refused, a change it has not applied, what was found at the start) were at the bottom. Auto-group
+  answers in a dialog when it has nothing to sort or sees no icon in the tray, as it does with its preview.
+  When OK puts away the note that no folder icon is left in the tray, it stays away while that holds
 - The list of icons the app hid is saved before any icon is hidden, so a copy that is killed half-way loses
   track of none. If the list cannot be saved, the icons are left showing and the window says so. An icon
   that Windows refused to put back stays on the list for the next try
@@ -119,6 +202,9 @@ version starts with 0, anything may still change.
 
 ### Fixed
 
+- A blinking icon with no visible pixels no longer turns into a black square when there is no tile
+- Icons in folders stay linked when apps such as Codex, Claude, Discord and WhatsApp move to a new version
+  folder during an update. Previously they could stay faded and clicks could miss the app
 - An app whose program file does not end in `.exe` (a `.bin`, say) shows its own icon in the pop-up, on its
   chip and in the folder's icon. Before, Windows' small snapshot of the tray icon was swapped for the icon of
   the file's type, a blank page. The icon stored in a program file is now taken whatever the file is called,

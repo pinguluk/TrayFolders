@@ -126,7 +126,7 @@ $imgT = [System.Windows.Media.ImageSource]; $minisT = [System.Collections.Generi
 $preview = M $mgrT 'Preview'; $renderIcon = M $gfx 'RenderFolderIcon'
 function Folder-Icon($folder, [int]$px) {
   $minis = [Activator]::CreateInstance($minisT); foreach ($i in $folder.Items) { $minis.Add((Call $gfxFor $null @($i, $demo))) }
-  (Call $preview $null @((Call $renderIcon $null @($minis, $px, $false, $true, $null))))
+  (Call $preview $null @((Call $renderIcon $null @($minis, $px, $false, $cfg))))
 }
 function Text($dc, $text, $x, $y, $size, $brush, $font = 'Segoe UI', $weight = 'Normal', [switch]$Right) {
   $tf = [System.Windows.Media.Typeface]::new([System.Windows.Media.FontFamily]::new($font), [System.Windows.FontStyles]::Normal, [System.Windows.FontWeights]::$weight, [System.Windows.FontStretches]::Normal)

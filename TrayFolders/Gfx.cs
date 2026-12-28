@@ -93,7 +93,7 @@ internal static class Gfx
     }
 
     /// <summary>A frozen picture of the icon; the icon itself is destroyed.</summary>
-    private static ImageSource? FromIcon(IntPtr icon)
+    internal static ImageSource? FromIcon(IntPtr icon)
     {
         try
         {
@@ -105,11 +105,13 @@ internal static class Gfx
     }
 
     /// <summary>
-    /// Picture for a registry entry: Explorer's own snapshot when it is sharp enough, else the program's own icon. A
-    /// small snapshot still beats the icon of the file's type, which shows nothing of the app.
+    /// Picture for a registry entry: the icon as its app draws it now, when that is known (<see cref="LiveIcons"/>),
+    /// else Explorer's own snapshot when it is sharp enough, else the program's own icon. A small snapshot still
+    /// beats the icon of the file's type, which shows nothing of the app.
     /// </summary>
     public static ImageSource? Picture(TrayRegEntry e)
     {
+        if (LiveIcons.For(e) is { } live) return live;
         string cacheKey = e.Key + ":" + (e.IconPng?.Length ?? 0);
         lock (PictureCache)
         {
@@ -126,7 +128,20 @@ internal static class Gfx
     public static ImageSource? PictureFor(FolderItem item, IReadOnlyList<TrayRegEntry> all)
     {
         var entry = all.FirstOrDefault(e => e.Key == item.RegKey) ?? TrayRegistry.Siblings(all, item).FirstOrDefault();
-        return (entry != null ? Picture(entry) : null) ?? ExeIcon(item.ExePath);
+        return LiveFor(item, all) ?? (entry != null ? Picture(entry) : null) ?? ExeIcon(item.ExePath);
+    }
+
+    /// <summary>
+    /// The icon as its app draws it now (<see cref="LiveIcons"/>), or null: from any record that stands for the
+    /// item (Explorer keeps a new one when the program's path is spelled differently), else from its own.
+    /// </summary>
+    public static BitmapSource? LiveFor(FolderItem item, IReadOnlyList<TrayRegEntry> all)
+    {
+        if (!LiveIcons.On) return null;
+        foreach (var e in TrayRegistry.Siblings(all, item))
+            if (LiveIcons.For(e) is { } live) return live;
+        var own = all.FirstOrDefault(e => e.Key == item.RegKey) ?? TrayRegistry.Siblings(all, item).FirstOrDefault();
+        return own != null ? LiveIcons.For(own, all) : null;
     }
 
     /// <summary>Straight-alpha BGRA pixels of <paramref name="src"/> scaled to size×size.</summary>
@@ -248,73 +263,81 @@ internal static class Gfx
     public static IntPtr FolderIcon(Folder folder, IReadOnlyList<ImageSource?> minis, int size, bool lightTaskbar)
     {
         var cfg = App.Config;
-        Color? color = FolderTile(cfg);
-        var own = FolderIcons.Own(folder.Icon, size, lightTaskbar, color);
+        var own = FolderIcons.RenderOwn(folder.Icon, size, lightTaskbar, SymbolTile(cfg), cfg.FolderIconPadding,
+                                     Themes.IsColor(folder.SymbolColor) ? Themes.Parse(folder.SymbolColor) : null);
         IntPtr icon = own != null ? CreateHIcon(own) : IntPtr.Zero;
-        return icon != IntPtr.Zero ? icon : RenderFolderIcon(minis, size, lightTaskbar, cfg.FolderIconStyle != "plain", color);
+        return icon != IntPtr.Zero ? icon : RenderFolderIcon(minis, size, lightTaskbar, cfg);
     }
 
-    /// <summary>The colour the user picked for the tile behind folder icons; null: the soft tile, or none.</summary>
-    public static Color? FolderTile(AppConfig cfg) =>
-        cfg.FolderIconStyle == "color" && Themes.IsColor(cfg.FolderIconColor) ? Themes.Parse(cfg.FolderIconColor) : null;
+    internal static Color? SymbolTile(AppConfig cfg) => cfg.FolderIconStyle == "color" ? FolderTile(cfg) : null;
+
+    /// <summary>Transparency applies to the background alone. Fully transparent is identical to None.</summary>
+    private static Color? FolderTile(AppConfig cfg)
+    {
+        if (cfg.FolderIconStyle == "plain" || cfg.FolderIconTransparency >= 100) return null;
+        var color = cfg.FolderIconStyle == "color" && Themes.IsColor(cfg.FolderIconColor)
+            ? Themes.Parse(cfg.FolderIconColor) : Color.FromRgb(0x39, 0x5B, 0xA8);
+        color.A = (byte)Math.Round(255 * (100 - cfg.FolderIconTransparency) / 100.0);
+        return color;
+    }
 
     /// <summary>
-    /// Tray-sized folder icon: up to four member icons, on a soft tile or (<paramref name="tile"/> false)
-    /// without one, which leaves the icons more room. With <paramref name="color"/> the tile is in that
-    /// colour. Caller owns the HICON.
+    /// Tray-sized folder icon. Padding changes the size of the pictures without changing the tile.
+    /// A single icon is always inset to distinguish the folder from the app. Caller owns the HICON.
     /// </summary>
-    public static IntPtr RenderFolderIcon(IReadOnlyList<ImageSource?> minis, int size, bool lightTaskbar, bool tile = true,
-                                          Color? color = null)
+    public static IntPtr RenderFolderIcon(IReadOnlyList<ImageSource?> minis, int size, bool lightTaskbar, AppConfig cfg)
     {
-        var pics = minis.Where(m => m != null).Take(4).ToList();
-        double s = size;
-        byte ink = lightTaskbar ? (byte)0 : (byte)255;
-        var fill = new SolidColorBrush(Color.FromArgb(0x38, ink, ink, ink));
-        var edge = new Pen(new SolidColorBrush(Color.FromArgb(0x70, ink, ink, ink)), 1);
-        if (color is { } own)
-        {
-            tile = true;
-            fill = new SolidColorBrush(own);
-            edge = new Pen(fill, 1);
-            ink = Themes.InkOn(own) == Colors.White ? (byte)255 : (byte)0;   // for the dots of an empty folder
-        }
-        fill.Freeze(); edge.Freeze();
+        var pics = minis.OfType<ImageSource>().Take(4).ToList();
+        var tile = FolderTile(cfg);
 
         var dv = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
         using (var dc = dv.RenderOpen())
         {
-            double radius = s * 0.24;
-            // an empty folder keeps its tile either way: three dots alone would hardly be seen
-            if (tile || pics.Count == 0) dc.DrawRoundedRectangle(fill, edge, new Rect(0.5, 0.5, s - 1, s - 1), radius, radius);
-            if (pics.Count == 1)
+            if (tile is { } background)
             {
-                double side = tile ? Math.Round(s * 0.66) : s;
-                double o = Math.Round((s - side) / 2);
-                dc.DrawImage(pics[0], new Rect(o, o, side, side));
-            }
-            else if (pics.Count > 1)
-            {
-                double pad = tile ? Math.Max(2, Math.Round(s * 0.085)) : 0;
-                double gap = Math.Max(1, Math.Round(s * (tile ? 0.085 : 0.06)));
-                double cell = Math.Floor((s - 2 * pad - gap) / 2);
-                pad = Math.Floor((s - (2 * cell + gap)) / 2);
-                // without a tile there is nothing to fill: two icons sit in the middle, a third below them in the middle
-                double lift = !tile && pics.Count == 2 ? Math.Floor((cell + gap) / 2) : 0;
-                for (int i = 0; i < pics.Count; i++)
+                double radius = size * 0.22;
+                // Fade the rim and fill together, so the edge is never more opaque than the tile.
+                dc.PushOpacity(background.A / 255.0);
+                background.A = 255;
+                dc.DrawRoundedRectangle(new SolidColorBrush(background), null, new Rect(0, 0, size, size), radius, radius);
+                if (cfg.FolderIconStyle == "tile")
                 {
-                    double x = pad + (i % 2) * (cell + gap);
-                    double y = pad + (i / 2) * (cell + gap) + lift;
-                    if (!tile && pics.Count == 3 && i == 2) x = Math.Floor((s - cell) / 2);
-                    dc.DrawImage(pics[i], new Rect(x, y, cell, cell));
+                    var rim = lightTaskbar ? Color.FromArgb(24, 0, 0, 0) : Color.FromArgb(35, 255, 255, 255);
+                    dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(rim), 1),
+                                            new Rect(0.5, 0.5, size - 1, size - 1), radius - 0.5, radius - 0.5);
                 }
+                dc.Pop();
+            }
+
+            if (pics.Count == 0)
+            {
+                var dot = new SolidColorBrush(Themes.TrayInk(tile, lightTaskbar));
+                double r = Math.Max(1, size * 0.06);
+                for (int i = -1; i <= 1; i++) dc.DrawEllipse(dot, null, new Point(size * (0.5 + i * 0.2), size / 2.0), r, r);
+            }
+            else if (pics.Count == 1)
+            {
+                int side = (int)Math.Round(size * (cfg.FolderIconPadding ? 0.66 : 0.75));
+                int inset = (size - side) / 2;
+                TrayMiniature.Draw(dc, pics[0], inset, inset, side);
             }
             else
             {
-                // empty folder: three dots
-                var dot = new SolidColorBrush(Color.FromArgb(0xB0, ink, ink, ink));
-                double r = Math.Max(1, s * 0.06);
-                for (int i = -1; i <= 1; i++) dc.DrawEllipse(dot, null, new Point(s / 2 + i * s * 0.2, s / 2), r, r);
+                // Keep the gap on whole pixels. A centred pair has room for slightly larger pictures.
+                int gap = Math.Max(1, (int)Math.Round(size * 0.06));
+                if ((size - gap) % 2 != 0) gap++;
+                int half = (size - gap) / 2;
+                int cell = cfg.FolderIconPadding
+                    ? Math.Min(half - 1, (int)Math.Round(size * (pics.Count == 2 ? 0.42 : 0.39)))
+                    : half;
+                int inset = half - cell, mid = (size - cell) / 2;
+                for (int i = 0; i < pics.Count; i++)
+                {
+                    int x = pics.Count == 3 && i == 2 ? mid : inset + (i % 2) * (cell + gap);
+                    int y = pics.Count == 2 ? mid : inset + (i / 2) * (cell + gap);
+                    TrayMiniature.Draw(dc, pics[i], x, y, cell);
+                }
             }
         }
         var rtb = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
@@ -338,6 +361,11 @@ internal static class Gfx
 
         int maskStride = ((w + 15) / 16) * 2;
         var maskBits = new byte[maskStride * h];
+        // With an entirely transparent frame Windows falls back to the AND mask. A zero mask
+        // would show a black square while a blinking tray picture is off.
+        int alpha = 3;
+        while (alpha < px.Length && px[alpha] == 0) alpha += 4;
+        if (alpha >= px.Length) Array.Fill(maskBits, (byte)0xFF);
         var pin = GCHandle.Alloc(maskBits, GCHandleType.Pinned);
         IntPtr mask = Native.CreateBitmap(w, h, 1, 1, pin.AddrOfPinnedObject());
         pin.Free();

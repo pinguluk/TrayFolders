@@ -7,7 +7,7 @@ settings. Neither means the app does harm, but both have real causes, explained 
 
 - The app was stopped, or its file was taken away: [check the download](#check-the-download), then
   [allow the app, and only the app](#allow-the-app-and-only-the-app).
-- The app runs, and a strip at the bottom of its window says that Windows refused its changes:
+- The app runs, and a strip at the top of its window says that Windows refused its changes:
   [the strip in the window](#the-strip-in-the-window).
 
 ### Why an antivirus may stop it
@@ -27,9 +27,9 @@ Behaviour monitors judge a program by what it does, and Tray Folders does severa
 - It is new, few people run it yet, and its files are not code-signed, so the antivirus has no track record
   to go by.
 
-None of it sends anything off your PC: the app goes online only when you press one of two buttons on its
-Settings page (see [Your data](guide.md#your-data-and-removing-the-app)). The source is here to read and to
-build yourself.
+Tray detection and grouping happen locally. A daily GitHub release check is enabled by default.
+Turn it off under **Settings → About**. See [Your data](guide.md#your-data-and-removing-the-app)
+for details about the optional category download and GitHub feedback forms.
 
 During development, Bitdefender's **Advanced Threat Defense** classed the app as malware about ten seconds
 after the first click it passed on through Explorer, stopped it, and put the exe and the app's settings file
@@ -46,7 +46,7 @@ Before you allow the app, make sure your download is the one that was published.
 the zip you downloaded:
 
 ```powershell
-Get-FileHash "$env:USERPROFILE\Downloads\TrayFolders-0.2.0-win-x64.zip"
+Get-FileHash "$env:USERPROFILE\Downloads\TrayFolders-1.0.0-win-x64.zip"
 ```
 
 The `Hash` it shows must be the one in `SHA256SUMS.txt` for that zip (upper and lower case do not matter).
@@ -91,7 +91,7 @@ everyone.
 
 Security software can also let the app run and block its changes to Windows' tray settings. The app then
 cannot hide grouped icons, put them back or switch the `^` arrow, and its window says so in a strip at the
-bottom, under both pages, for example "Windows refused 12 of 12 changes to the tray icons (access denied), so
+top, above both pages, for example "Windows refused 12 of 12 changes to the tray icons (access denied), so
 grouped icons are not hidden." The strip names each kind of change that was refused (the tray icons, the `^`
 arrow, saving the settings) and what follows from it, and ends with a pointer to this page.
 
@@ -112,7 +112,7 @@ instead of losing the folders silently.
 Do not run an older version of Tray Folders next to a newer one. Both use the same `settings.json`, and an
 older version saves only the options it knows, so everything newer is dropped from the file.
 
-If it happened, start the newer version again. From 0.2.0 on the app keeps a second copy of its last save
+If it happened, start the newer version again. From 1.0.0 on the app keeps a second copy of its last save
 (`settings.backup.json`) and puts the dropped options back from it. What you changed in the older version
 stays: folders and icons you added, moved, renamed or removed there, and every option it has. The window says
 it once: "An older version of Tray Folders rewrote the settings. Options it does not know were put back from
@@ -181,9 +181,10 @@ does to `TrayFolders.log` in the same folder. Delete `TrayFolders.debug` and res
   mouse pointer for a moment; a right click leaves the pointer at the real icon's place, where its menu
   opens. Direct clicks do neither.
 - While the app is asking programs for their message numbers (seconds, at start and when a folder gets a new
-  program), other programs that look for the taskbar window by its class name find the app's stand-in. Tray
-  icon traffic is passed on; a program that expects the real taskbar's inner windows there will not find them
-  during those seconds.
+  program), and all the time while **Show icons as their apps draw them now** is on (as it is unless you
+  untick it) and a folder in the tray holds icons, other programs that look for the taskbar window by its
+  class name find the app's stand-in. Tray icon traffic is passed on; a program
+  that expects the real taskbar's inner windows there will not find them meanwhile.
 - Asking makes the grouped programs register their icons again. Wallpaper Engine creates a new hidden window
   each time; Electron apps remove and re-add their icon.
 - A program that runs with higher rights than the app (as administrator, or as a system service) usually
@@ -196,8 +197,19 @@ does to `TrayFolders.log` in the same folder. Delete `TrayFolders.debug` and res
   see the reaction and would repeat the click through Explorer.
 - After a left click through Explorer on an icon that is still visible in the tray, Explorer shows that
   icon's tooltip.
-- Pictures in the flyout are Windows' stored snapshot of each icon, or the icon stored in the app's program
-  file when the snapshot is small, so animated or status-changing icons look static.
+- Pictures in the flyout and on the folder icons are the snapshot Windows saves of each icon the first time it
+  sees it and never updates, or the icon stored in the app's program file when the snapshot is small. So
+  animated or status-changing icons look as they did then: a chat app's mark for unread messages, for example,
+  does not show there. **Show icons as their apps draw them now** (Settings page, on unless you untick it)
+  shows them as they are, at the cost the [guide](guide.md#icons-as-they-are-now) describes. A folder of one
+  icon that shows that icon itself shows it as its app draws it.
+- With that setting on, an icon whose app does not answer when asked to register it again keeps Windows'
+  picture until its app changes it. A change made in the tenth of a second after a click on the taskbar (which
+  then comes to the front for a moment) is seen only with the app's next change.
+- With that setting on, tools that find the taskbar's window by its class name find the app's hidden
+  stand-in: a tool that styles or rearranges the taskbar, or hides it, does nothing to the real one, and an
+  installer that restarts Explorer by ending the process of the taskbar's window ends Tray Folders instead.
+  Untick the setting if a taskbar or tray tool stops working.
 - After an Explorer restart, the occasional app does not put its tray icon back until that app is restarted.
 - Tools that force "always show all tray icons" will fight the hiding.
 - With Windows' `^` arrow hidden by the app, a click that has to go through Explorer makes the arrow show

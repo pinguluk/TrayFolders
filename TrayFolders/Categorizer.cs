@@ -167,8 +167,10 @@ internal static partial class Categorizer
     }
 
     /// <summary>
-    /// Propose folders for the given icons. A new folder is only made for two or more icons;
-    /// a folder the user already keeps for that kind of app takes any number.
+    /// Propose folders for the given icons: each kind of app goes into the folder the user already keeps for it,
+    /// or else into a new folder named after it, even when it is the only icon of its kind. A new folder for one
+    /// icon shows that icon itself in the tray until a second one joins (see <see cref="Folder.ShowSingleIcon"/>).
+    /// Icons to leave alone stay where they are.
     /// </summary>
     public static GroupPlan Plan(IEnumerable<TrayRegEntry> icons, IReadOnlyList<Folder> folders)
     {
@@ -188,7 +190,6 @@ internal static partial class Categorizer
         {
             if (!byCategory.TryGetValue(cat, out var list)) continue;
             var home = HomeFor(cat, folders);
-            if (home == null && list.Count < 2) { plan.Left.AddRange(list); continue; }
             var p = home == null ? null : plan.Folders.FirstOrDefault(x => x.Target == home);
             if (p == null) plan.Folders.Add(p = new GroupProposal { Folder = home?.Name ?? cat, Target = home });
             p.Icons.AddRange(list);
